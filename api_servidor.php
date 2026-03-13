@@ -370,6 +370,114 @@ function obtenerColumnasTablaMysqli(mysqli $conn, string $tabla): array {
     return $cols;
 }
 
+function asegurarTablaMovimientosCajaMysqli(mysqli $conn): void {
+    static $verificada = false;
+    if ($verificada) {
+        return;
+    }
+
+    $conn->query("CREATE TABLE IF NOT EXISTS balmanz_movimientos_caja (
+        id_movimiento INT PRIMARY KEY AUTO_INCREMENT,
+        id_turno_caja INT NOT NULL,
+        id_cajero INT NOT NULL,
+        id_admin_control INT DEFAULT NULL,
+        tipo ENUM('ingreso','egreso','tirada_buzon') NOT NULL,
+        id_metodo_pago INT DEFAULT NULL,
+        monto DECIMAL(12,2) NOT NULL,
+        numero_sobre INT DEFAULT NULL,
+        referencia VARCHAR(150) DEFAULT NULL,
+        descripcion TEXT DEFAULT NULL,
+        observacion_control TEXT DEFAULT NULL,
+        estado ENUM('pendiente','confirmado','rechazado') NOT NULL DEFAULT 'pendiente',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        controlado_at TIMESTAMP NULL DEFAULT NULL,
+        INDEX idx_mov_caja_turno (id_turno_caja),
+        INDEX idx_mov_caja_estado (estado),
+        INDEX idx_mov_caja_tipo (tipo),
+        INDEX idx_mov_caja_fecha (created_at),
+        INDEX idx_mov_caja_sobre (numero_sobre)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+    $resCols = $conn->query("SHOW COLUMNS FROM balmanz_movimientos_caja");
+    $cols = [];
+    if ($resCols) {
+        while ($r = $resCols->fetch_assoc()) {
+            $name = (string)($r['Field'] ?? '');
+            if ($name !== '') {
+                $cols[$name] = true;
+            }
+        }
+    }
+
+    if (!isset($cols['id_admin_control'])) {
+        $conn->query("ALTER TABLE balmanz_movimientos_caja ADD COLUMN id_admin_control INT DEFAULT NULL AFTER id_cajero");
+    }
+    if (!isset($cols['numero_sobre'])) {
+        $conn->query("ALTER TABLE balmanz_movimientos_caja ADD COLUMN numero_sobre INT DEFAULT NULL AFTER monto");
+    }
+    if (!isset($cols['observacion_control'])) {
+        $conn->query("ALTER TABLE balmanz_movimientos_caja ADD COLUMN observacion_control TEXT DEFAULT NULL AFTER descripcion");
+    }
+    if (!isset($cols['controlado_at'])) {
+        $conn->query("ALTER TABLE balmanz_movimientos_caja ADD COLUMN controlado_at TIMESTAMP NULL DEFAULT NULL AFTER created_at");
+    }
+
+    $verificada = true;
+}
+
+function obtenerAjusteEfectivoMovimientosConfirmados(mysqli $conn, int $idTurno): array {
+    $idTurno = max(0, (int)$idTurno);
+    if ($idTurno <= 0) {
+        return [
+            'ingresos_efectivo' => 0.0,
+            'egresos_efectivo' => 0.0,
+            'tiradas_efectivo' => 0.0,
+            'neto' => 0.0,
+        ];
+    }
+
+    asegurarTablaMovimientosCajaMysqli($conn);
+    $sql = "SELECT tipo, COALESCE(SUM(monto),0) AS total
+            FROM balmanz_movimientos_caja
+            WHERE id_turno_caja = $idTurno
+              AND estado = 'confirmado'
+              AND (id_metodo_pago IS NULL OR id_metodo_pago IN (
+                    SELECT id_metodo_pago FROM balmanz_metodos_pago WHERE codigo = 'efectivo'
+                  ))
+            GROUP BY tipo";
+    $res = $conn->query($sql);
+
+    $ingresos = 0.0;
+    $egresos = 0.0;
+    $tiradas = 0.0;
+    if ($res) {
+        while ($row = $res->fetch_assoc()) {
+            $tipo = (string)($row['tipo'] ?? '');
+            $tot = round((float)($row['total'] ?? 0), 2);
+            if ($tipo === 'ingreso') {
+                $ingresos += $tot;
+            } elseif ($tipo === 'egreso') {
+                $egresos += $tot;
+            } elseif ($tipo === 'tirada_buzon') {
+                $tiradas += $tot;
+            }
+        }
+    }
+
+    return [
+        'ingresos_efectivo' => round($ingresos, 2),
+        'egresos_efectivo' => round($egresos, 2),
+        'tiradas_efectivo' => round($tiradas, 2),
+        'neto' => round($ingresos - $egresos - $tiradas, 2),
+    ];
+}
+
+function obtenerSiguienteNumeroSobre(mysqli $conn): int {
+    asegurarTablaMovimientosCajaMysqli($conn);
+    $row = $conn->query("SELECT COALESCE(MAX(numero_sobre), 0) + 1 AS next_sobre FROM balmanz_movimientos_caja WHERE tipo = 'tirada_buzon'")->fetch_assoc();
+    return max(1, (int)($row['next_sobre'] ?? 1));
+}
+
 function mapearOrigenComprobantePorMetodo(string $codigoMetodo): int {
     $codigo = strtolower(trim($codigoMetodo));
     if ($codigo === 'efectivo') return 1;
@@ -1325,6 +1433,7 @@ try {
 
         // ============== ESTADO TURNO ACTUAL ==============
         case 'estado_turno':
+            asegurarTablaMovimientosCajaMysqli($conn);
             $idCajero = (int)($_GET['id_cajero'] ?? 0);
             $whereCajero = $idCajero > 0 ? " AND id_cajero = $idCajero" : '';
             $result = $conn->query("SELECT * FROM balmanz_caja_turnos WHERE estado = 'abierto'$whereCajero ORDER BY opened_at DESC LIMIT 1");
@@ -1348,9 +1457,41 @@ try {
                     $granTotal += $tr['total'];
                 }
                 $ventasCount = $conn->query("SELECT COUNT(DISTINCT venta_id) AS c FROM balmanz_venta_pagos WHERE id_turno_caja = $idTurno AND estado='aplicado'")->fetch_assoc()['c'] ?? 0;
+                $ajusteEfectivo = obtenerAjusteEfectivoMovimientosConfirmados($conn, $idTurno);
+                $movPend = $conn->query("SELECT COUNT(*) AS c FROM balmanz_movimientos_caja WHERE id_turno_caja = $idTurno AND estado = 'pendiente'")->fetch_assoc()['c'] ?? 0;
+                $movRes = $conn->query("SELECT m.id_movimiento, m.tipo, m.estado, m.monto, m.numero_sobre, m.referencia, m.descripcion, m.created_at,
+                                               COALESCE(mp.nombre, 'Sin método') AS metodo_nombre
+                                        FROM balmanz_movimientos_caja m
+                                        LEFT JOIN balmanz_metodos_pago mp ON mp.id_metodo_pago = m.id_metodo_pago
+                                        WHERE m.id_turno_caja = $idTurno
+                                        ORDER BY m.id_movimiento DESC
+                                        LIMIT 12");
+                $movs = [];
+                if ($movRes) {
+                    while ($mr = $movRes->fetch_assoc()) {
+                        $mr['monto'] = round((float)($mr['monto'] ?? 0), 2);
+                        $movs[] = $mr;
+                    }
+                }
                 $turno['totales_por_metodo'] = $totales;
                 $turno['gran_total'] = round($granTotal, 2);
                 $turno['ventas_cobradas'] = (int)$ventasCount;
+                $turno['ajuste_efectivo_movimientos'] = $ajusteEfectivo;
+                $efectivoCobrado = 0.0;
+                foreach ($totales as $tmpTotal) {
+                    if (strtolower((string)($tmpTotal['codigo'] ?? '')) === 'efectivo') {
+                        $efectivoCobrado = (float)($tmpTotal['total'] ?? 0);
+                        break;
+                    }
+                }
+                $turno['efectivo_esperado'] = round(
+                    (float)($turno['fondo_inicial'] ?? 0)
+                    + $efectivoCobrado
+                    + (float)$ajusteEfectivo['neto'],
+                    2
+                );
+                $turno['movimientos_pendientes'] = (int)$movPend;
+                $turno['movimientos_turno'] = $movs;
                 $response['success'] = true;
                 $response['data'] = $turno;
             }
@@ -1553,6 +1694,7 @@ try {
 
         // ============== CERRAR TURNO ==============
         case 'cerrar_turno':
+            asegurarTablaMovimientosCajaMysqli($conn);
             $payload        = json_decode(file_get_contents('php://input'), true);
             $idTurno        = (int)($payload['id_turno_caja'] ?? 0);
             $idCajero       = (int)($payload['id_cajero'] ?? 0);
@@ -1574,9 +1716,10 @@ try {
             }
             $turno = $turnoRes->fetch_assoc();
 
-            // Calcular efectivo del sistema
-            $efSistema = $conn->query("SELECT COALESCE(SUM(vp.monto),0) AS total FROM balmanz_venta_pagos vp JOIN balmanz_metodos_pago mp ON mp.id_metodo_pago = vp.id_metodo_pago WHERE vp.id_turno_caja = $idTurno AND vp.estado = 'aplicado' AND mp.codigo = 'efectivo'")->fetch_assoc()['total'];
-            $efSistema  = round((float)$efSistema + (float)$turno['fondo_inicial'], 2);
+            // Calcular efectivo del sistema (pagos efectivo + fondo + ajustes confirmados)
+            $efSistemaPagos = $conn->query("SELECT COALESCE(SUM(vp.monto),0) AS total FROM balmanz_venta_pagos vp JOIN balmanz_metodos_pago mp ON mp.id_metodo_pago = vp.id_metodo_pago WHERE vp.id_turno_caja = $idTurno AND vp.estado = 'aplicado' AND mp.codigo = 'efectivo'")->fetch_assoc()['total'];
+            $ajusteEfectivo = obtenerAjusteEfectivoMovimientosConfirmados($conn, $idTurno);
+            $efSistema = round((float)$efSistemaPagos + (float)$turno['fondo_inicial'] + (float)$ajusteEfectivo['neto'], 2);
             $diferencia = round($efectivoContado - $efSistema, 2);
 
             $efContadoSql = number_format($efectivoContado, 2, '.', '');
@@ -1609,7 +1752,153 @@ try {
                 'diferencia'        => $diferencia,
                 'totales_por_metodo' => $totales,
                 'gran_total'        => round($granTotal, 2),
+                'ajuste_efectivo_movimientos' => $ajusteEfectivo,
             ];
+            break;
+
+        // ============== MOVIMIENTOS DE CAJA ==============
+        case 'movimiento_caja_crear':
+            asegurarTablaMovimientosCajaMysqli($conn);
+            $payload       = json_decode(file_get_contents('php://input'), true);
+            $idTurno       = (int)($payload['id_turno_caja'] ?? 0);
+            $idCajero      = (int)($payload['id_cajero'] ?? 0);
+            $tipo          = trim((string)($payload['tipo'] ?? ''));
+            $idMetodoPago  = (int)($payload['id_metodo_pago'] ?? 0);
+            $monto         = round((float)($payload['monto'] ?? 0), 2);
+            $referencia    = $conn->real_escape_string(trim((string)($payload['referencia'] ?? '')));
+            $descripcion   = $conn->real_escape_string(trim((string)($payload['descripcion'] ?? '')));
+
+            if ($idTurno <= 0 || $idCajero <= 0 || $monto <= 0) {
+                $response['error'] = 'id_turno_caja, id_cajero y monto son requeridos';
+                http_response_code(400);
+                break;
+            }
+            if (!in_array($tipo, ['ingreso', 'egreso', 'tirada_buzon'], true)) {
+                $response['error'] = 'tipo inválido';
+                http_response_code(400);
+                break;
+            }
+
+            $turnoOwn = $conn->query("SELECT id_turno_caja FROM balmanz_caja_turnos WHERE id_turno_caja = $idTurno AND estado='abierto' AND id_cajero = $idCajero LIMIT 1");
+            if (!$turnoOwn || $turnoOwn->num_rows === 0) {
+                $response['error'] = 'El turno no pertenece al cajero actual o no está abierto';
+                http_response_code(409);
+                break;
+            }
+
+            if ($tipo === 'tirada_buzon' || $idMetodoPago <= 0) {
+                $resEf = $conn->query("SELECT id_metodo_pago FROM balmanz_metodos_pago WHERE codigo='efectivo' AND activo=1 LIMIT 1");
+                $idMetodoPago = ($resEf && $resEf->num_rows > 0) ? (int)$resEf->fetch_assoc()['id_metodo_pago'] : 0;
+            }
+
+            $numeroSobre = 'NULL';
+            if ($tipo === 'tirada_buzon') {
+                $intentos = 0;
+                $okInsert = false;
+                while ($intentos < 3 && !$okInsert) {
+                    $nSobre = obtenerSiguienteNumeroSobre($conn);
+                    $montoSql = number_format($monto, 2, '.', '');
+                    $resIns = $conn->query("INSERT INTO balmanz_movimientos_caja (id_turno_caja, id_cajero, tipo, id_metodo_pago, monto, numero_sobre, referencia, descripcion, estado)
+                                           VALUES ($idTurno, $idCajero, '$tipo', " . ($idMetodoPago > 0 ? $idMetodoPago : 'NULL') . ", $montoSql, $nSobre, '$referencia', '$descripcion', 'pendiente')");
+                    if ($resIns) {
+                        $okInsert = true;
+                        $numeroSobre = $nSobre;
+                    }
+                    $intentos++;
+                }
+                if (!$okInsert) {
+                    $response['error'] = 'No se pudo generar número de sobre';
+                    http_response_code(500);
+                    break;
+                }
+            } else {
+                $montoSql = number_format($monto, 2, '.', '');
+                $conn->query("INSERT INTO balmanz_movimientos_caja (id_turno_caja, id_cajero, tipo, id_metodo_pago, monto, referencia, descripcion, estado)
+                              VALUES ($idTurno, $idCajero, '$tipo', " . ($idMetodoPago > 0 ? $idMetodoPago : 'NULL') . ", $montoSql, '$referencia', '$descripcion', 'pendiente')");
+            }
+
+            $idMov = (int)$conn->insert_id;
+            $mov = $conn->query("SELECT m.*, COALESCE(mp.nombre, 'Sin método') AS metodo_nombre
+                                FROM balmanz_movimientos_caja m
+                                LEFT JOIN balmanz_metodos_pago mp ON mp.id_metodo_pago = m.id_metodo_pago
+                                WHERE m.id_movimiento = $idMov LIMIT 1")->fetch_assoc();
+
+            $response['success'] = true;
+            $response['data'] = [
+                'movimiento' => $mov,
+                'mensaje' => $tipo === 'tirada_buzon'
+                    ? ('Tirada registrada en sobre #' . (int)($mov['numero_sobre'] ?? 0) . ' (pendiente de control admin)')
+                    : 'Movimiento registrado (pendiente de control admin)'
+            ];
+            break;
+
+        case 'movimientos_caja_turno':
+            asegurarTablaMovimientosCajaMysqli($conn);
+            $idTurno = (int)($_GET['id_turno_caja'] ?? 0);
+            if ($idTurno <= 0) {
+                $response['error'] = 'id_turno_caja requerido';
+                http_response_code(400);
+                break;
+            }
+            $resMov = $conn->query("SELECT m.*, COALESCE(mp.nombre, 'Sin método') AS metodo_nombre
+                                    FROM balmanz_movimientos_caja m
+                                    LEFT JOIN balmanz_metodos_pago mp ON mp.id_metodo_pago = m.id_metodo_pago
+                                    WHERE m.id_turno_caja = $idTurno
+                                    ORDER BY m.id_movimiento DESC
+                                    LIMIT 200");
+            $movs = [];
+            while ($resMov && ($row = $resMov->fetch_assoc())) {
+                $row['monto'] = round((float)($row['monto'] ?? 0), 2);
+                $movs[] = $row;
+            }
+            $response['success'] = true;
+            $response['data'] = $movs;
+            break;
+
+        case 'movimiento_caja_aprobar':
+            asegurarTablaMovimientosCajaMysqli($conn);
+            $payload = json_decode(file_get_contents('php://input'), true);
+            $idMov = (int)($payload['id_movimiento'] ?? 0);
+            $idAdmin = (int)($payload['id_admin_control'] ?? 0);
+            $obs = $conn->real_escape_string(trim((string)($payload['observacion_control'] ?? '')));
+            if ($idMov <= 0 || $idAdmin <= 0) {
+                $response['error'] = 'id_movimiento e id_admin_control son requeridos';
+                http_response_code(400);
+                break;
+            }
+            $upd = $conn->query("UPDATE balmanz_movimientos_caja
+                                SET estado='confirmado', id_admin_control=$idAdmin, observacion_control='$obs', controlado_at=NOW()
+                                WHERE id_movimiento=$idMov AND estado='pendiente'");
+            if (!$upd || $conn->affected_rows <= 0) {
+                $response['error'] = 'No se pudo aprobar (no existe o no está pendiente)';
+                http_response_code(409);
+                break;
+            }
+            $response['success'] = true;
+            $response['data'] = ['id_movimiento' => $idMov, 'estado' => 'confirmado'];
+            break;
+
+        case 'movimiento_caja_rechazar':
+            asegurarTablaMovimientosCajaMysqli($conn);
+            $payload = json_decode(file_get_contents('php://input'), true);
+            $idMov = (int)($payload['id_movimiento'] ?? 0);
+            $idAdmin = (int)($payload['id_admin_control'] ?? 0);
+            $obs = $conn->real_escape_string(trim((string)($payload['observacion_control'] ?? '')));
+            if ($idMov <= 0 || $idAdmin <= 0 || $obs === '') {
+                $response['error'] = 'id_movimiento, id_admin_control y observacion_control son requeridos';
+                http_response_code(400);
+                break;
+            }
+            $upd = $conn->query("UPDATE balmanz_movimientos_caja
+                                SET estado='rechazado', id_admin_control=$idAdmin, observacion_control='$obs', controlado_at=NOW()
+                                WHERE id_movimiento=$idMov AND estado='pendiente'");
+            if (!$upd || $conn->affected_rows <= 0) {
+                $response['error'] = 'No se pudo rechazar (no existe o no está pendiente)';
+                http_response_code(409);
+                break;
+            }
+            $response['success'] = true;
+            $response['data'] = ['id_movimiento' => $idMov, 'estado' => 'rechazado'];
             break;
 
         // ============== CANCELAR CARRITO ==============
@@ -1789,6 +2078,10 @@ try {
                     'ventas_historial',
                     'cobrar_venta',
                     'cerrar_turno',
+                    'movimiento_caja_crear',
+                    'movimientos_caja_turno',
+                    'movimiento_caja_aprobar',
+                    'movimiento_caja_rechazar',
                     'lista_precios',
                     'tv_noticias',
                 ]

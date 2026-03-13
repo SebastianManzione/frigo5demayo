@@ -144,6 +144,35 @@
   padding-top: 6px;
 }
 
+.mov-list {
+  margin-top: 8px;
+  max-height: 180px;
+  overflow-y: auto;
+  border-top: 1px solid rgba(255,255,255,.06);
+  padding-top: 6px;
+}
+.mov-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  padding: 5px 0;
+  border-bottom: 1px solid rgba(255,255,255,.04);
+}
+.mov-item:last-child { border-bottom: none; }
+.mov-item .mi-left { color: var(--cj-muted); }
+.mov-item .mi-right { font-weight: 700; color: #fff; }
+.mov-badge {
+  font-size: 10px;
+  border-radius: 10px;
+  padding: 1px 7px;
+  margin-left: 5px;
+}
+.mov-badge.pendiente { background: #78350f; color: #fbbf24; }
+.mov-badge.confirmado { background: #14532d; color: #86efac; }
+.mov-badge.rechazado { background: #7f1d1d; color: #fecaca; }
+
 .venta-card {
   background: var(--cj-surface); border: 2px solid var(--cj-border);
   border-radius: var(--cj-radius); padding: 12px 14px; cursor: pointer;
@@ -327,6 +356,7 @@
     <div id="cj-clock" style="font-size:13px;color:var(--cj-muted);"></div>
     &nbsp;
     <button onclick="location.href='caja_reportes'">Reportes</button>
+    <button id="btn-movimiento" style="display:none;" onclick="abrirModalMovimiento()">Movimiento</button>
     <button id="btn-cerrar-turno" style="display:none;" onclick="abrirModalCierre()">Cerrar Turno</button>
   </div>
 
@@ -338,6 +368,7 @@
       <div class="turno-live-box" id="turno-live-box">
         <div class="turno-live-title">Caja actual</div>
         <div id="turno-live-detalle" class="text-muted" style="font-size:12px;">Sin turno abierto</div>
+        <div class="mov-list" id="movimientos-turno-list"></div>
       </div>
       <div class="panel-title ventas-toolbar">
         <span>Ventas por cobrar</span>
@@ -454,6 +485,41 @@
   </div>
 </div>
 
+<!-- ====== MODAL: Movimiento Caja ====== -->
+<div class="cj-modal-overlay hidden" id="modal-movimiento">
+  <div class="cj-modal-box">
+    <h2>Registrar Movimiento de Caja</h2>
+    <div class="cj-form-row">
+      <label>Tipo</label>
+      <select id="inp-mov-tipo" onchange="onTipoMovimientoChange()">
+        <option value="ingreso">Ingreso manual</option>
+        <option value="egreso">Egreso manual</option>
+        <option value="tirada_buzon">Tirada al buzón</option>
+      </select>
+    </div>
+    <div class="cj-form-row">
+      <label>Monto ($)</label>
+      <input type="number" id="inp-mov-monto" min="0.01" step="0.01" placeholder="0.00" />
+    </div>
+    <div class="cj-form-row">
+      <label>Método</label>
+      <select id="inp-mov-metodo"></select>
+    </div>
+    <div class="cj-form-row">
+      <label>Referencia</label>
+      <input type="text" id="inp-mov-referencia" placeholder="Ej: retiro interno / sobre seguridad" />
+    </div>
+    <div class="cj-form-row">
+      <label>Descripción</label>
+      <textarea id="inp-mov-descripcion" rows="2" placeholder="Motivo del movimiento"></textarea>
+    </div>
+    <div class="cj-modal-actions">
+      <button class="cj-btn-secondary" onclick="cerrarModalMovimiento()">Cancelar</button>
+      <button class="cj-btn-primary" onclick="registrarMovimientoCaja()">Guardar Movimiento</button>
+    </div>
+  </div>
+</div>
+
 <!-- SweetAlert2 (si no viene incluido globalmente) -->
 <script>
 if (typeof Swal === 'undefined') {
@@ -489,6 +555,7 @@ setInterval(() => { cjClock.textContent = new Date().toLocaleTimeString('es-AR')
 async function init() {
     await Promise.all([cargarMetodosPago(), cargarEstadoTurno(), cargarVentas()]);
     setInterval(cargarVentas, 8000);
+  setInterval(cargarEstadoTurno, 10000);
 }
 
 // ── Helper API ────────────────────────────────────────────────
@@ -522,16 +589,19 @@ async function cargarEstadoTurno() {
 function renderTurno() {
     const badge    = document.getElementById('turno-badge');
     const btnCerrar = document.getElementById('btn-cerrar-turno');
+  const btnMov = document.getElementById('btn-movimiento');
   const live = document.getElementById('turno-live-detalle');
     if (turnoActual) {
         badge.className   = 'turno-badge';
         badge.textContent = '\u2713 Turno: ' + turnoActual.nombre_cajero;
         btnCerrar.style.display = '';
+    btnMov.style.display = '';
     renderCajaActual(turnoActual, live);
     } else {
         badge.className   = 'turno-badge cerrado';
         badge.textContent = 'Sin turno \u2013 click para abrir';
         btnCerrar.style.display = 'none';
+    btnMov.style.display = 'none';
     renderCajaActualVacia(live);
     }
 }
@@ -539,6 +609,10 @@ function renderTurno() {
 function renderCajaActualVacia(container) {
   if (!container) return;
   container.innerHTML = '<span class="text-muted">Sin turno abierto</span>';
+  const movList = document.getElementById('movimientos-turno-list');
+  if (movList) {
+    movList.innerHTML = '';
+  }
 }
 
 function renderCajaActual(turno, container) {
@@ -551,8 +625,103 @@ function renderCajaActual(turno, container) {
     html += `<div class="turno-live-row"><span><span class="turno-live-dot" style="background:${m.color_hex || '#667EEA'}"></span>${m.nombre}</span><strong>$${fmt(m.total || 0)}</strong></div>`;
   });
   html += `<div class="turno-live-row total"><span>Total cobrado</span><span>$${fmt(turno.gran_total || 0)}</span></div>`;
+  html += `<div class="turno-live-row"><span>Efectivo esperado</span><strong>$${fmt(turno.efectivo_esperado || 0)}</strong></div>`;
+  html += `<div class="turno-live-row"><span>Mov. pendientes</span><strong>${parseInt(turno.movimientos_pendientes || 0)}</strong></div>`;
   html += `<div class="turno-live-meta">Actualizado: ${new Date().toLocaleTimeString('es-AR')}</div>`;
   container.innerHTML = html;
+  renderMovimientosTurno(turno.movimientos_turno || []);
+}
+
+function renderMovimientosTurno(movs) {
+  const el = document.getElementById('movimientos-turno-list');
+  if (!el) return;
+  if (!Array.isArray(movs) || !movs.length) {
+    el.innerHTML = '<div class="text-muted" style="font-size:11px;">Sin movimientos de caja</div>';
+    return;
+  }
+  el.innerHTML = movs.slice(0, 8).map(m => {
+    const tipo = String(m.tipo || '').replace('_', ' ');
+    const estado = String(m.estado || 'pendiente');
+    const sobre = parseInt(m.numero_sobre || 0) > 0 ? `Sobre #${m.numero_sobre} · ` : '';
+    return `<div class="mov-item">
+      <div class="mi-left">${sobre}${tipo}<span class="mov-badge ${estado}">${estado}</span></div>
+      <div class="mi-right">$${fmt(m.monto || 0)}</div>
+    </div>`;
+  }).join('');
+}
+
+function abrirModalMovimiento() {
+  if (!turnoActual) {
+    swalCj({ icon: 'warning', title: 'Abrí un turno antes de registrar movimientos' });
+    return;
+  }
+  const sel = document.getElementById('inp-mov-metodo');
+  const tipo = document.getElementById('inp-mov-tipo');
+  sel.innerHTML = '';
+  metodosPago.forEach(m => {
+    const op = document.createElement('option');
+    op.value = String(m.id_metodo_pago);
+    op.textContent = m.nombre;
+    sel.appendChild(op);
+  });
+  const efectivo = metodosPago.find(m => String(m.codigo || '').toLowerCase() === 'efectivo');
+  if (efectivo) {
+    sel.value = String(efectivo.id_metodo_pago);
+  }
+  tipo.value = 'ingreso';
+  document.getElementById('inp-mov-monto').value = '';
+  document.getElementById('inp-mov-referencia').value = '';
+  document.getElementById('inp-mov-descripcion').value = '';
+  onTipoMovimientoChange();
+  document.getElementById('modal-movimiento').classList.remove('hidden');
+}
+
+function cerrarModalMovimiento() {
+  document.getElementById('modal-movimiento').classList.add('hidden');
+}
+
+function onTipoMovimientoChange() {
+  const tipo = document.getElementById('inp-mov-tipo').value;
+  const selMetodo = document.getElementById('inp-mov-metodo');
+  const ref = document.getElementById('inp-mov-referencia');
+  const efectivo = metodosPago.find(m => String(m.codigo || '').toLowerCase() === 'efectivo');
+  if (tipo === 'tirada_buzon') {
+    if (efectivo) selMetodo.value = String(efectivo.id_metodo_pago);
+    selMetodo.disabled = true;
+    ref.placeholder = 'El sistema asigna número de sobre correlativo';
+  } else {
+    selMetodo.disabled = false;
+    ref.placeholder = 'Referencia opcional';
+  }
+}
+
+async function registrarMovimientoCaja() {
+  if (!turnoActual) return;
+  const tipo = document.getElementById('inp-mov-tipo').value;
+  const monto = parseFloat(document.getElementById('inp-mov-monto').value) || 0;
+  const idMetodo = parseInt(document.getElementById('inp-mov-metodo').value) || 0;
+  const referencia = document.getElementById('inp-mov-referencia').value.trim();
+  const descripcion = document.getElementById('inp-mov-descripcion').value.trim();
+  if (monto <= 0) {
+    swalCj({ icon: 'warning', title: 'Ingresá un monto válido' });
+    return;
+  }
+  const res = await api('movimiento_caja_crear', {
+    id_turno_caja: turnoActual.id_turno_caja,
+    id_cajero: CAJERO_ACTUAL.id,
+    tipo,
+    id_metodo_pago: idMetodo,
+    monto,
+    referencia,
+    descripcion
+  }, 'POST');
+  if (!res.success) {
+    swalCj({ icon: 'error', title: res.error || 'No se pudo registrar el movimiento' });
+    return;
+  }
+  cerrarModalMovimiento();
+  await swalCj({ icon: 'success', title: 'Movimiento guardado', text: res?.data?.mensaje || 'Registrado correctamente', timer: 2200, showConfirmButton: false });
+  await cargarEstadoTurno();
 }
 
 function abrirModalTurno()  {

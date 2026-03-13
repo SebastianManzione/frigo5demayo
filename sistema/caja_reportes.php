@@ -22,9 +22,13 @@ if ($rolActual === 5 && $idUsuarioActual > 0) {
   $whereCajero = " AND t.id_cajero = " . $idUsuarioActual;
 }
 
+$msgOk = '';
+$msgErr = '';
+
 $metodos = [];
 $turnos = [];
 $cajaActual = null;
+$movPendientes = [];
 $errores = [];
 
 $totales = [
@@ -46,6 +50,75 @@ function fmtMoney($v){
 
 if ($pdoCaja) {
   try {
+    $pdoCaja->exec("CREATE TABLE IF NOT EXISTS balmanz_movimientos_caja (
+      id_movimiento INT PRIMARY KEY AUTO_INCREMENT,
+      id_turno_caja INT NOT NULL,
+      id_cajero INT NOT NULL,
+      id_admin_control INT DEFAULT NULL,
+      tipo ENUM('ingreso','egreso','tirada_buzon') NOT NULL,
+      id_metodo_pago INT DEFAULT NULL,
+      monto DECIMAL(12,2) NOT NULL,
+      numero_sobre INT DEFAULT NULL,
+      referencia VARCHAR(150) DEFAULT NULL,
+      descripcion TEXT DEFAULT NULL,
+      observacion_control TEXT DEFAULT NULL,
+      estado ENUM('pendiente','confirmado','rechazado') NOT NULL DEFAULT 'pendiente',
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      controlado_at TIMESTAMP NULL DEFAULT NULL,
+      INDEX idx_mov_caja_turno (id_turno_caja),
+      INDEX idx_mov_caja_estado (estado),
+      INDEX idx_mov_caja_tipo (tipo),
+      INDEX idx_mov_caja_fecha (created_at),
+      INDEX idx_mov_caja_sobre (numero_sobre)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion_movimiento'])) {
+      if ($rolActual === 5) {
+        $msgErr = 'No tenés permisos para controlar movimientos de caja.';
+      } else {
+        $accionMov = trim((string)($_POST['accion_movimiento'] ?? ''));
+        $idMov = (int)($_POST['id_movimiento'] ?? 0);
+        $obs = trim((string)($_POST['observacion_control'] ?? ''));
+        if ($idMov <= 0) {
+          $msgErr = 'Movimiento inválido.';
+        } else {
+          if ($accionMov === 'aprobar') {
+            $stmtA = $pdoCaja->prepare("UPDATE balmanz_movimientos_caja
+                                        SET estado='confirmado', id_admin_control=:idAdmin, observacion_control=:obs, controlado_at=NOW()
+                                        WHERE id_movimiento=:idMov AND estado='pendiente'");
+            $stmtA->execute([
+              ':idAdmin' => $idUsuarioActual,
+              ':obs' => $obs,
+              ':idMov' => $idMov,
+            ]);
+            if ($stmtA->rowCount() > 0) {
+              $msgOk = 'Movimiento aprobado correctamente.';
+            } else {
+              $msgErr = 'No se pudo aprobar (quizás ya fue controlado).';
+            }
+          } elseif ($accionMov === 'rechazar') {
+            if ($obs === '') {
+              $msgErr = 'Para rechazar, ingresá una observación.';
+            } else {
+              $stmtR = $pdoCaja->prepare("UPDATE balmanz_movimientos_caja
+                                          SET estado='rechazado', id_admin_control=:idAdmin, observacion_control=:obs, controlado_at=NOW()
+                                          WHERE id_movimiento=:idMov AND estado='pendiente'");
+              $stmtR->execute([
+                ':idAdmin' => $idUsuarioActual,
+                ':obs' => $obs,
+                ':idMov' => $idMov,
+              ]);
+              if ($stmtR->rowCount() > 0) {
+                $msgOk = 'Movimiento rechazado correctamente.';
+              } else {
+                $msgErr = 'No se pudo rechazar (quizás ya fue controlado).';
+              }
+            }
+          }
+        }
+      }
+    }
+
     $metodos = $pdoCaja->query("SELECT codigo, nombre, color_hex FROM balmanz_metodos_pago WHERE activo=1 ORDER BY orden_visual ASC")->fetchAll();
 
     $sqlTurnos = "SELECT
@@ -79,6 +152,7 @@ if ($pdoCaja) {
 
     $turnoIds = array_map(function($t){ return (int)$t['id_turno_caja']; }, $turnos);
     $metodoPorTurno = [];
+    $movPorTurno = [];
 
     if (!empty($turnoIds)) {
       $idsSql = implode(',', $turnoIds);
@@ -93,6 +167,20 @@ if ($pdoCaja) {
         $cod = (string)$r['codigo'];
         $metodoPorTurno[$tid][$cod] = (float)$r['total'];
       }
+
+      $sqlMovTurno = "SELECT id_turno_caja, tipo, estado, COALESCE(SUM(monto),0) AS total
+                      FROM balmanz_movimientos_caja
+                      WHERE id_turno_caja IN ($idsSql)
+                      GROUP BY id_turno_caja, tipo, estado";
+      $movRows = $pdoCaja->query($sqlMovTurno)->fetchAll();
+      $movPorTurno = [];
+      foreach ($movRows as $mtr) {
+        $tid = (int)$mtr['id_turno_caja'];
+        $tipo = (string)$mtr['tipo'];
+        $estado = (string)$mtr['estado'];
+        $total = (float)$mtr['total'];
+        $movPorTurno[$tid][$estado][$tipo] = $total;
+      }
     }
 
     foreach ($turnos as &$t) {
@@ -105,6 +193,23 @@ if ($pdoCaja) {
         'qr' => (float)($metodoPorTurno[$idT]['qr'] ?? 0),
         'otro' => (float)($metodoPorTurno[$idT]['otro'] ?? 0),
       ];
+
+      $movConf = $movPorTurno[$idT]['confirmado'] ?? [];
+      $movPend = $movPorTurno[$idT]['pendiente'] ?? [];
+      $t['movimientos_confirmados'] = [
+        'ingreso' => (float)($movConf['ingreso'] ?? 0),
+        'egreso' => (float)($movConf['egreso'] ?? 0),
+        'tirada_buzon' => (float)($movConf['tirada_buzon'] ?? 0),
+      ];
+      $t['movimientos_pendientes_monto'] = [
+        'ingreso' => (float)($movPend['ingreso'] ?? 0),
+        'egreso' => (float)($movPend['egreso'] ?? 0),
+        'tirada_buzon' => (float)($movPend['tirada_buzon'] ?? 0),
+      ];
+      $t['ajuste_efectivo_confirmado'] =
+        (float)$t['movimientos_confirmados']['ingreso']
+        - (float)$t['movimientos_confirmados']['egreso']
+        - (float)$t['movimientos_confirmados']['tirada_buzon'];
 
       $totales['turnos']++;
       $totales['ventas'] += (int)($t['ventas_cobradas_calc'] ?? 0);
@@ -131,6 +236,17 @@ if ($pdoCaja) {
         $cajaActual['gran_total'] += (float)$m['total'];
       }
       $cajaActual['ventas_calc'] = (int)$pdoCaja->query("SELECT COUNT(DISTINCT venta_id) c FROM balmanz_venta_pagos WHERE id_turno_caja=$idActual AND estado='aplicado'")->fetch()['c'];
+    }
+
+    if ($rolActual !== 5) {
+      $stmtPend = $pdoCaja->query("SELECT m.*, t.nombre_cajero, t.opened_at, COALESCE(mp.nombre,'Sin método') AS metodo_nombre
+                                   FROM balmanz_movimientos_caja m
+                                   LEFT JOIN balmanz_caja_turnos t ON t.id_turno_caja = m.id_turno_caja
+                                   LEFT JOIN balmanz_metodos_pago mp ON mp.id_metodo_pago = m.id_metodo_pago
+                                   WHERE m.estado='pendiente'
+                                   ORDER BY m.created_at DESC
+                                   LIMIT 120");
+      $movPendientes = $stmtPend ? $stmtPend->fetchAll() : [];
     }
 
   } catch (Exception $e) {
@@ -165,6 +281,13 @@ if ($pdoCaja) {
             <div><?= htmlspecialchars($err) ?></div>
           <?php endforeach; ?>
         </div>
+      <?php endif; ?>
+
+      <?php if ($msgOk !== ''): ?>
+        <div class="alert alert-success"><?= htmlspecialchars($msgOk) ?></div>
+      <?php endif; ?>
+      <?php if ($msgErr !== ''): ?>
+        <div class="alert alert-warning"><?= htmlspecialchars($msgErr) ?></div>
       <?php endif; ?>
 
       <div class="card card-outline card-primary">
@@ -230,6 +353,63 @@ if ($pdoCaja) {
       </div>
       <?php endif; ?>
 
+      <?php if ($rolActual !== 5): ?>
+      <div class="card card-outline card-warning">
+        <div class="card-header"><h3 class="card-title">Control admin de movimientos / tiradas al buzón</h3></div>
+        <div class="card-body table-responsive p-0">
+          <table class="table table-sm table-hover">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Fecha</th>
+                <th>Turno</th>
+                <th>Cajero</th>
+                <th>Tipo</th>
+                <th>Método</th>
+                <th>Sobre</th>
+                <th>Monto</th>
+                <th>Referencia</th>
+                <th>Descripción</th>
+                <th>Control</th>
+              </tr>
+            </thead>
+            <tbody>
+              <?php if (empty($movPendientes)): ?>
+                <tr><td colspan="11" class="text-center text-muted">Sin movimientos pendientes de control</td></tr>
+              <?php else: foreach ($movPendientes as $m): ?>
+                <tr>
+                  <td><?= (int)$m['id_movimiento'] ?></td>
+                  <td><?= htmlspecialchars($m['created_at']) ?></td>
+                  <td>#<?= (int)$m['id_turno_caja'] ?></td>
+                  <td><?= htmlspecialchars($m['nombre_cajero'] ?? '-') ?></td>
+                  <td><?= htmlspecialchars(str_replace('_', ' ', (string)$m['tipo'])) ?></td>
+                  <td><?= htmlspecialchars($m['metodo_nombre'] ?? '-') ?></td>
+                  <td><?= (int)($m['numero_sobre'] ?? 0) > 0 ? ('#' . (int)$m['numero_sobre']) : '-' ?></td>
+                  <td><strong><?= fmtMoney($m['monto']) ?></strong></td>
+                  <td><?= htmlspecialchars($m['referencia'] ?? '-') ?></td>
+                  <td><?= htmlspecialchars($m['descripcion'] ?? '-') ?></td>
+                  <td>
+                    <form method="post" class="mb-1">
+                      <input type="hidden" name="id_movimiento" value="<?= (int)$m['id_movimiento'] ?>">
+                      <input type="hidden" name="accion_movimiento" value="aprobar">
+                      <input type="text" name="observacion_control" class="form-control form-control-sm" placeholder="Obs (opcional)">
+                      <button type="submit" class="btn btn-success btn-xs mt-1">Aprobar</button>
+                    </form>
+                    <form method="post">
+                      <input type="hidden" name="id_movimiento" value="<?= (int)$m['id_movimiento'] ?>">
+                      <input type="hidden" name="accion_movimiento" value="rechazar">
+                      <input type="text" name="observacion_control" class="form-control form-control-sm" placeholder="Motivo rechazo (obligatorio)">
+                      <button type="submit" class="btn btn-danger btn-xs mt-1">Rechazar</button>
+                    </form>
+                  </td>
+                </tr>
+              <?php endforeach; endif; ?>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <?php endif; ?>
+
       <div class="row">
         <div class="col-md-2 col-6">
           <div class="small-box bg-info"><div class="inner"><h3><?= (int)$totales['turnos'] ?></h3><p>Turnos</p></div><div class="icon"><i class="fas fa-calendar"></i></div></div>
@@ -271,6 +451,7 @@ if ($pdoCaja) {
                 <th>Transferencia</th>
                 <th>QR</th>
                 <th>Otro</th>
+                <th>Ajuste mov.</th>
                 <th>Ef. sistema</th>
                 <th>Ef. contado</th>
                 <th>Diferencia</th>
@@ -278,7 +459,7 @@ if ($pdoCaja) {
             </thead>
             <tbody>
               <?php if (!$turnos): ?>
-                <tr><td colspan="16" class="text-center text-muted">Sin turnos para el rango seleccionado</td></tr>
+                <tr><td colspan="17" class="text-center text-muted">Sin turnos para el rango seleccionado</td></tr>
               <?php else: foreach($turnos as $t): ?>
                 <tr>
                   <td><?= (int)$t['id_turno_caja'] ?></td>
@@ -294,6 +475,7 @@ if ($pdoCaja) {
                   <td><?= fmtMoney($t['metodos']['transferencia'] ?? 0) ?></td>
                   <td><?= fmtMoney($t['metodos']['qr'] ?? 0) ?></td>
                   <td><?= fmtMoney($t['metodos']['otro'] ?? 0) ?></td>
+                  <td><?= fmtMoney($t['ajuste_efectivo_confirmado'] ?? 0) ?></td>
                   <td><?= fmtMoney($t['efectivo_sistema'] ?? 0) ?></td>
                   <td><?= fmtMoney($t['efectivo_contado'] ?? 0) ?></td>
                   <td>
