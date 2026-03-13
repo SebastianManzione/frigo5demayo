@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope" xmlns:ns1="http://ar.gov.afip.dif.FEV1/"><env:Body><ns1:FECompUltimoAutorizado><ns1:Auth><ns1:Cuit>12345678912</ns1:Cuit></ns1:Auth><ns1:PtoVta>4000</ns1:PtoVta><ns1:CbteTipo>1</ns1:CbteTipo></ns1:FECompUltimoAutorizado></env:Body></env:Envelope>

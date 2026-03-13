@@ -1,0 +1,700 @@
+<?php  include('includes.php');
+
+if ($_SERVER['REQUEST_METHOD'] == 'GET'){
+  $idProducto=$_GET['idProducto'];
+  $producto=getProducto($idProducto);
+  if (empty($producto)) {
+    alertar("el producto no existe", "error");
+    redireccionarLento('productos');
+  }
+}
+
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['borraProducto'])){
+
+$idProducto=$_POST['borraProducto'];
+//$producto=getProducto($idProducto);
+
+//$variaciones=getVariacionesProducto($producto['codProd']);
+if(0){//count($variaciones)>0
+alertarNew('Error','El producto tiene subproductos, debe eliminarlos antes de poder eliminar el producto', 'error');
+}else{
+$fotos=getFotosProductoNoDefault($idProducto);
+
+foreach ($fotos as $key => $value) {
+
+   $ds          = DIRECTORY_SEPARATOR;  //1
+   $targetPath = dirname( __FILE__ ,2);
+   $targetPath =  $targetPath.$ds.'producto_foto'.$ds.$value['nombre'];
+   //print_r($targetPath);
+   unlink($targetPath);
+   $idProductoFoto=$value['idProductoFoto'];
+   $data=['idProductoFoto'=>$idProductoFoto];
+$consulta="DELETE FROM producto_foto WHERE idProductoFoto=:idProductoFoto";
+}
+$data=['idProducto'=>$idProducto];
+$consulta="DELETE FROM producto_categoria WHERE idProducto=:idProducto";
+$resul=consultar($data,$consulta);
+$consulta="DELETE FROM productos WHERE idProducto=:idProducto";
+$resul=consultar($data,$consulta);
+
+alertarNew('Producto eliminado', 'Producto eliminado con éxito', 'success');
+redireccionarLento('productos');
+exit();
+
+}
+
+
+
+
+
+}
+
+
+
+
+
+
+if (isset($_GET['idCategoria']) && is_numeric($_GET['idCategoria'])&& is_numeric($_GET['idProducto'])) {
+  $idCategoria=$_GET['idCategoria'];
+  $idProducto=$_GET['idProducto'];
+$data=['idProducto'=>$idProducto, 'idCategoria'=>$idCategoria];
+$existe=consultar($data, 'SELECT * FROM producto_categoria WHERE idProducto=:idProducto AND idCategoria=:idCategoria');
+
+if (count($existe)==0) {
+ $consul=insertarOActualizar($data, 'producto_categoria'); // code...
+}
+
+}
+
+if (isset($_GET['idFraccionamiento']) && is_numeric($_GET['idFraccionamiento'])&& is_numeric($_GET['idProducto'])) {
+  $idFraccionamiento=$_GET['idFraccionamiento'];
+  $idProducto=$_GET['idProducto'];
+$data=['idProducto'=>$idProducto, 'idFraccionamiento'=>$idFraccionamiento];
+$existe=consultar($data, 'SELECT * FROM producto_fraccionamiento WHERE idProducto=:idProducto AND idFraccionamiento=:idFraccionamiento');
+
+if (count($existe)==0) {
+ $consul=insertarOActualizar($data, 'producto_fraccionamiento'); // code...
+}
+
+}
+
+
+if (isset($_GET['quitarCategoria']) && is_numeric($_GET['quitarCategoria'])) {
+  $idProductoCategoria=$_GET['quitarCategoria'];
+$data=[ 'idProductoCategoria'=>$idProductoCategoria];
+$consul=consultar($data, 'delete from producto_categoria where idProductoCategoria=:idProductoCategoria');
+}
+
+if (isset($_GET['quitarFraccionamiento']) && is_numeric($_GET['quitarFraccionamiento'])) {
+  $idProductoFraccionamiento=$_GET['quitarFraccionamiento'];
+$data=[ 'idProductoFraccionamiento'=>$idProductoFraccionamiento];
+$consul=consultar($data, 'delete from producto_fraccionamiento where idProductoFraccionamiento=:idProductoFraccionamiento');
+}
+
+
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['nombre'])&& isset($_POST['precio'])){
+
+
+    $idProducto=$_POST['idProducto'];
+    $producto=getProducto($idProducto);
+    if (($producto)== null) {
+      alertar("el producto no existe", "error");
+      redireccionarLento('productos');
+    }
+    $nombre=$_POST['nombre'];
+    $descripcion=" ";
+    if (isset($_POST['descripcion'])) {
+      $descripcion=$_POST['descripcion'];
+    }
+
+    $descripcionCorta=$_POST['descripcionCorta'];
+
+    $precio=$_POST['precio'];
+   
+    $stock=0;
+    if (isset($_POST['stock'])) {
+  $stock=$_POST['stock'];
+}
+    $destacado=0;
+if (isset($_POST['destacado'])) {
+  $destacado=$_POST['destacado'];
+}
+   $prodActivo=0;
+if (isset($_POST['prodActivo'])) {
+  $prodActivo=$_POST['prodActivo'];
+}
+   $tienda=0;
+if (isset($_POST['tienda'])) {
+  $tienda=$_POST['tienda'];
+}
+$stockPieza=0;
+if (isset($_POST['stockPieza'])) {
+  $stockPieza=$_POST['stockPieza'];
+}   
+$precio=0;
+if (isset($_POST['precio'])) {
+  $precio=$_POST['precio'];
+}   
+$precioMayorista=0;
+if (isset($_POST['precioMayorista'])) {
+  $precioMayorista=$_POST['precioMayorista'];
+}   
+    $activo=0;
+
+setProductoDestacado($destacado, $idProducto);
+
+$data=['nombre'=>$nombre, 'descripcionCorta'=>$descripcionCorta, 'descripcion'=>$descripcion, 'activo'=>$activo, 'precio'=>$precio, 'stock'=>$stock, 'stockPieza'=>$stockPieza, 'detalle'=>$_POST['detalle'], 'codProd'=>$_POST['codProd'], 'activo'=>$prodActivo,'idUnidad'=>$_POST['idUnidad'],'tienda'=>$tienda,'stockPieza'=>$stockPieza,'precio'=>$precio, 'precioAnterior'=>$_POST['precioAnterior'], 'precioMayorista'=>$precioMayorista, 'diasConsumirPreferentemente'=>$_POST['diasConsumirPreferentemente'], 'diasVencimiento'=>$_POST['diasVencimiento']];
+$resu=insertarOActualizar($data, 'productos', 'idProducto', $idProducto);
+
+
+    if ($resu) {
+        alertar("Producto actualizado con exito", "success");
+    }
+    $producto=getProducto($idProducto);
+  }
+
+
+
+
+
+
+
+
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['quitarCategoria'])){
+  
+   $idProducto=$_POST['idProducto'];
+   $idCategoria=$_POST['quitarCategoria'];
+      $producto=getProducto($idProducto);
+       $resu=quitarCategoriaProducto($idCategoria, $idProducto);
+      
+}if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['agregarCategoria'])){
+  
+   $idProducto=$_POST['idProducto'];
+      $idCategoria=$_POST['agregarCategoria'];
+      $producto=getProducto($idProducto);
+      $resu=agregarCategoriaProducto($idCategoria, $idProducto);
+      
+}
+
+
+
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['idProducto'])){
+   $idProducto=$_POST['idProducto'];
+      $producto=getProducto($idProducto);
+
+}
+    $prodActivo='<button class="btn btn-success" name="prodActivo" value=1>Activar</button>';
+                    if($producto['activo']){
+      $prodActivo='<button class="btn btn-danger" name="prodActivo" value=0>Desactivar</button>';
+                    }
+?>
+  <!-- Content Wrapper. Contains page content -->
+  <div class="content-wrapper">
+    <!-- Content Header (Page header) -->
+    <div class="content-header">
+      <div class="container-fluid">
+        <div class="row mb-2">
+          <div class="col-sm-6">
+            <h1 class="m-0"><?=$config['nombre_empresa']?></h1>
+          </div><!-- /.col -->
+          <div class="col-sm-6">
+            <ol class="breadcrumb float-sm-right">
+              <li class="breadcrumb-item"><a href="#">Inicio</a></li>
+              <li class="breadcrumb-item "><a href="productos">Productos</a></li>
+              
+              <li class="breadcrumb-item active"><?=$producto['nombre']?></li>
+            </ol>
+          </div><!-- /.col -->
+        </div><!-- /.row -->
+      </div><!-- /.container-fluid -->
+    </div>
+    <!-- /.content-header -->
+
+    <!-- Main content -->
+    <section class="content" >
+      <div class="container-fluid">
+        <!-- Small boxes (Stat box) -->
+      <div class="row">
+        <div class="col-12">
+          <div class="card">
+            <div class="card-header">
+              <h3 class="card-title"></h3>
+                          <div class="float-right">
+                          #<?=$producto['nombre']?>
+</div>
+            </div>
+            <!-- /.card-header -->
+            <div class="card-body">
+          <div class="row">
+            <div class="col-12 col-sm-6">
+              <h3 class="d-inline-block d-sm-none"><?=$producto['nombre'];?></h3>
+              <div class="col-12">
+                <?php $fotos=getFotosProducto($idProducto);
+               
+                $foto1="../producto_foto/".$fotos[0]['nombre'];
+                ?>
+                <img src="<?=$foto1;?>" class="product-image" alt="<?=$producto['nombre']?>">
+              </div>
+              <div class="col-12 product-image-thumbs">
+                <?php foreach ($fotos as $key => $value) {
+                      $foto="../producto_foto/".$value['nombre'];
+                  ?>
+                  <div class="product-image-thumb" ><img src="<?=$foto;?>" alt="<?=$producto['nombre']?>"></div>
+                  <?php
+                } ?>
+               
+              </div>
+              <div class="col-6">
+              <a class="btn btn-sm btn-info" href="fotos_alta?idProducto=<?=$idProducto?>"><?=getIcono('foto')?> Editar fotos</a>
+               <a class="btn btn-sm btn-success" href="producto_stock?idProducto=<?=$idProducto?>"><?=getIcono('producto')?> Stock</a>
+            </div>
+  
+            </div>
+           
+
+            <div class="col-6" >
+            <form method="post" action="#categorias-tab">      
+            <label for="">Nombre producto </label>        
+              <input class="form-control" type="text" name="nombre" value="<?=$producto['nombre'];?>">
+            
+              <label for="">Detalle </label>
+                <p> <input class="form-control" type="text" value="<?=$producto['detalle']?>" name="detalle"></p>
+
+             <p> <input class="form-control" type="hidden" value="<?=$producto['descripcionCorta']?>" name="descripcionCorta"></p> 
+
+          
+                   <p>
+           <?php 
+   $checked="";
+             if ($producto['destacado']==1) {
+        $checked="checked";
+             } ?>
+                <label for="">Destacado</label>
+             <input class="" type="checkbox" value="1" name="destacado" <?=$checked?>>
+
+     
+  <input type="hidden" name="idProducto" value="<?=$producto['idProducto']?>">
+
+           <?php 
+   $checked="";
+             if ($producto['activo']==1) {
+        $checked="checked";
+             } ?>
+             <label for="">Activo</label>
+<input class="" type="checkbox" value="1" name="prodActivo" <?=$checked?>>
+         
+         
+  <input type="hidden" name="idProducto" value="<?=$producto['idProducto']?>">
+
+           <?php 
+   $checked="";
+             if ($producto['tienda']==1) {
+        $checked="checked";
+             } ?>
+             <label for="">Tienda</label>
+<input class="" type="checkbox" value="1" name="tienda" <?=$checked?>>
+          
+             <?php 
+   $checked="";
+             if ($producto['stockPieza']==1) {
+        $checked="checked";
+             } ?>
+             <label for="">Stock X Pieza</label>
+<input class="" type="checkbox" value="1" name="stockPieza" <?=$checked?>>
+             </p>
+
+
+             <div >
+               
+               <label for="">Precio Minorista (Tienda Online)</label>
+             <input class="form-control" type="number" name="precio" value="<?=$producto['precio']?>" step="0.01">
+          
+               <label for="">Precio Anterior (Tienda)</label>
+             <input class="form-control" type="number" name="precioAnterior" value="<?=$producto['precioAnterior']?>" step="0.01">
+              
+               <label for="">Precio Mayorista (Reparto/Choferes)</label>
+             <input class="form-control" type="number" name="precioMayorista" value="<?=$producto['precioMayorista']?>" step="0.01">
+              
+              </div>
+             
+<div class="row">
+  <div class="col"><label>Cod Prod</label><input type="number" name="codProd" class="form-control" value="<?=$producto['codProd']?>"></div>
+
+</div>
+<div class="row">
+  <div class="col"><label>Unidad</label>
+  <select name="idUnidad" id="">
+  <?= 
+ $unidades=get('unidades');
+ foreach ($unidades as $key => $value) {
+  $selected="";
+  if ($value['idUnidad']==$producto['idUnidad']) {
+    $selected="selected";
+  }
+  echo '<option value="'.$value['idUnidad'].'" '.$selected.'>'.$value['nombre'].'</option>';
+?>
+
+<?php
+ }  ?>
+
+  </select>
+
+</div>
+
+</div>
+
+
+<?php 
+if ($producto['stockPieza']!=1) {
+  $stockPieza=1;
+  ?>
+  
+ <div class="row">
+  <label>Stock</label>
+  <input class="form-control" type="number" name="stock" step="1" value="<?=$producto['stock']?>">
+</div> 
+  <?php
+}
+
+?>
+
+  
+<div>
+  <label for="">Dias Vencimiento desde envasado</label>
+  <input type="number" name="diasVencimiento" class="form-control" value="<?=$producto['diasVencimiento']?>">
+</div>
+     
+<div>
+  <label for="">Dias de consumir preferentemente</label>
+  <input type="number" name="diasConsumirPreferentemente" class="form-control" value="<?=$producto['diasConsumirPreferentemente']?>">
+</div>
+           
+        
+            </div>
+
+  
+
+<?php if ($producto['tienda']==1) {
+  $showActiveDescripcion="";
+$showActiveCategoria="";
+ $ariaSelectedCategorias="false";
+ $ariaSelectedDescripcion="false";
+ $activeCategorias="";
+$activeDescripcion="";
+
+if (isset($_GET['idCategoria']) || isset($_GET['quitarCategoria'])) {
+
+  $showActiveCategoria=" show active";
+  $ariaSelectedCategorias="true";
+$activeCategorias="active";
+  
+}
+else{
+$showActiveDescripcion=" show active";
+$ariaSelectedDescripcion="true";
+$activeDescripcion="active";
+}
+
+
+if (isset($_GET['quitarFraccionamiento']) || isset($_GET['idProductoFraccionamiento'])|| isset($_GET['idFraccionamiento'])) {
+
+  $activeFraccionamiento=" show active";
+  $ariaSelectedFraccionamiento="true";
+   $showActiveDescripcion="";
+$showActiveCategoria="";
+ $ariaSelectedCategorias="false";
+ $ariaSelectedDescripcion="false";
+ $activeCategorias="";
+$activeDescripcion="";
+  
+}
+?>
+
+<div class="col-12 card-body">
+  <ul class="nav nav-tabs" id="myTab" role="tablist" disabled>
+  <li class="nav-item" role="presentation">
+    <button class="nav-link <?=$activeDescripcion?>" id="descripcion-tab" data-toggle="tab" data-target="#descripcion" type="button" role="tab" aria-controls="descripcion" aria-selected="<?=$ariaSelectedDescripcion?>">Descripción</button>
+  </li>
+  <li class="nav-item" role="presentation">
+    <button class="nav-link <?=$activeCategorias?>" id="categorias-tab" data-toggle="tab" data-target="#categorias" type="button" role="tab" aria-controls="categorias" aria-selected="<?=$ariaSelectedCategorias?>">Categorias</button>
+  </li>
+  <li class="nav-item" role="presentation">
+    <button class="nav-link <?=$activeFraccionamiento?>" id="fraccionamiento-tab" data-toggle="tab" data-target="#fraccionamiento" type="button" role="tab" aria-controls="contact" aria-selected="<?=$ariaSelectedFraccionamiento?>">Tipos de fraccionamiento</button>
+  </li>
+</ul>
+<?php 
+
+
+
+ ?>
+<div class="tab-content" id="myTabContent">
+  <div class="tab-pane fade <?=$showActiveDescripcion?>" id="descripcion" role="tabpanel" aria-labelledby="descripcion-tab">
+
+    <style type="text/css">
+      .ck-editor__editable_inline {
+    min-height: 500px;
+}
+    </style>
+<textarea id="editor" name="descripcion"><?=$producto['descripcion'];?></textarea>
+
+  </div>
+
+
+
+
+
+
+
+
+
+
+
+
+  <div class="tab-pane fade <?=$showActiveCategoria?>" id="categorias" name="categorias" role="tabpanel" aria-labelledby="categorias-tab">
+
+<div class="row">
+  
+  <div class="col">  <h3>Categorías habilitadas</h3>
+  <div class="card-body border border-success">
+    <?php foreach (getCategoriasQueTiene($idProducto) as $key => $value) {
+      $nombreCategoria=$value['nombre'];
+          
+            if ($value['idCategoriaPadre']>0) {
+              $categoriaPadre=getCategoria($value['idCategoriaPadre']);
+            $nombreCategoria=$categoriaPadre[0]['nombre'].' - '.$nombreCategoria;
+            }
+           // print_r($value);
+?>
+  
+<a class="btn btn-xs bg-success" href="producto?idProducto=<?=$idProducto?>&quitarCategoria=<?=$value['idProductoCategoria']?>#categorias"><?=$nombreCategoria?>  <span class="badge bg-danger"><i class="fas fa-minus"></i></span></a>
+
+
+
+
+<?php
+    } ?>
+  </div>
+</div>
+  <div class="col"> <h3>Categorías deshabilitadas</h3>
+    <div class="card-body border border-success">
+ 
+  <div class="card-body">
+    <?php foreach (getCategoriasFaltantes($idProducto, 2) as $key => $value) {
+           $nombreCategoria=$value['nombre'];
+     
+        if ($value['idCategoriaPadre']>0) {
+              $categoriaPadre=getCategoria($value['idCategoriaPadre']);
+            $nombreCategoria=$categoriaPadre[0]['nombre'].' - '.$nombreCategoria;
+            }
+?>
+  
+<a class="btn btn-xs bg-warning" href="producto?idProducto=<?=$idProducto?>&idCategoria=<?=$value['idCategoria']?>#categorias"><?=$nombreCategoria?> <span class="badge bg-success"><i class="fas fa-plus"></i></span> </a>
+
+
+
+
+<?php
+    } ?>
+  </div>
+</div>
+</div>
+</div>
+
+  </div>
+
+
+
+
+
+
+
+
+
+
+  <div class="tab-pane fade <?=$activeFraccionamiento?>" id="fraccionamiento" role="tabpanel" aria-labelledby="fraccionamiento-tab" name="fraccionamiento">
+
+
+
+
+<div class="row ">
+
+  
+
+  <div class="col">  <h3>Fraccionamientos habilitados</h3>
+  <div class="card-body border border-success">
+<?php foreach (getFraccionamientoProducto($idProducto) as $key => $value) {
+      $nombreFraccionamiento=$value['nombre'];
+          
+        
+           // print_r($value);
+?>
+  
+<a class="btn btn-xs bg-primary" href="producto?idProducto=<?=$idProducto?>&quitarFraccionamiento=<?=$value['idProductoFraccionamiento']?>#fraccionamiento"><?=$nombreFraccionamiento?>  <span class="badge bg-danger"><i class="fas fa-minus"></i></span></a>
+
+
+
+
+<?php
+    } ?>
+  </div>
+</div>
+
+
+
+
+  <div class="col"> 
+    <h3>Fraccionamientos deshabilitados</h3>
+    <div class=" border border-danger" >
+
+  <?php 
+  
+   ?>
+  <div class="card-body">
+    <?php foreach (getFraccionamientosFaltantes($idProducto) as $key => $value) {
+           $nombreFaccionamiento=$value['nombre'];
+     
+     
+?>
+  
+<a class="btn btn-xs bg-warning" href="producto?idProducto=<?=$idProducto?>&idFraccionamiento=<?=$value['idFraccionamiento']?>#fraccionamiento"><?=$nombreFaccionamiento?> <span class="badge bg-success"><i class="fas fa-plus"></i></span></a>
+
+
+
+
+<?php
+    } ?>
+  </div>
+</div>
+</div>
+</div>
+
+
+
+
+  </div>
+</div>
+</div>
+
+<?php
+} ?>
+
+
+
+
+
+
+
+
+          <script src="js/ckeditor.js"></script>
+      <script src="js/ckeditor/lang/es.js"></script>
+
+          <script   src="js/ckeditorMain.js" ></script>
+
+
+          
+                <div class="col-12 col-sm-6">
+           <hr>
+           <a class="btn btn-primary" href="productos"><i class="fas fa-arrow-left"></i> Volver</a>
+             <button class="btn btn-success" name="idProducto" value="<?=$idProducto?>"><i class="fas fa-save"></i> Guardar</button>   
+<a class="btn btn-danger" onclick="confirm1('<?=$producto["codProd"]."-".$producto["codSubProd"]?>')"><i class="fas fa-times-circle"></i> Eliminar</a>
+            </div>
+                 </form>
+
+                 <form method="post" id="borraProducto">
+                   <input type="hidden" name="borraProducto" value="<?=$idProducto?>">
+                 </form>
+    <div class="row mt-4">
+            
+<script type="text/javascript">
+  function confirm1($codProdMostrar) {
+
+
+
+            Swal.fire({
+
+            
+  title: "Esta seguro que desea borrar el producto "+$codProdMostrar+"?, Esta acción no se puede deshacer",
+
+
+  icon: "warning",
+              showCancelButton: true,
+
+              confirmButtonText: `Si, Borrar`,
+
+              denyButtonText: `No`,
+
+            }).then((result) => {
+
+              /* Read more about isConfirmed, isDenied below */
+
+              if (result.isConfirmed) {
+
+                $("#borraProducto").submit();
+
+              } else if (result.isDenied) {
+
+                return false
+
+              }
+
+            })
+
+            return false
+
+          }
+</script>
+            
+          </div>
+     
+          </div>
+   
+        </div>
+            <!-- /.card-body -->
+          </div>
+          <!-- /.card -->
+
+          <!-- /.card -->
+        </div>
+        <!-- /.col -->
+      </div>
+        <!-- /.row -->
+        <!-- Main row -->
+       
+        <!-- /.row (main row) -->
+      </div><!-- /.container-fluid -->
+    </section>
+    <!-- /.content -->
+  </div>
+ <?php  include('inc/footer.php');
+?>
+<script type="text/javascript" src="js/js.js"></script>
+<script>
+  $(document).ready(function() {
+    $('.product-image-thumb').on('click', function () {
+      var $image_element = $(this).find('img')
+      $('.product-image').prop('src', $image_element.attr('src'))
+      $('.product-image-thumb.active').removeClass('active')
+      $(this).addClass('active')
+    })
+  })
+
+
+
+
+  function updateCategoriasSub(idCategoria){
+   
+      var url="ctrl/ctrl_categorias.php";
+         $("#idCategoriaSub").html();
+    $.ajax({
+
+           url:url,
+           type:"POST",
+           data:{idCategoria:idCategoria}
+
+         }).done(function(data){
+
+var retorno='';
+               $("#idCategoriaSub").html(data);
+         }) 
+}
+</script>

@@ -1,0 +1,36 @@
+{
+    "nombre_negocio": "Frigo 5 de Mayo",
+    "nombre_sistema": "Balmanz Central",
+    "vendedores": [
+        "Juan",
+        "Maria",
+        "Carlos",
+        "Laura"
+    ],
+    "caja_refresh_ms": 700,
+    "panel_refresh_ms": 1500,
+    "moneda": "$",
+    "mostrar_pc_origen": true,
+    "permitir_venta_sin_stock": true,
+    "tv_tema": "oscuro",
+    "tv_refresh_ms": 60000,
+    "tv_scroll_speed": "lento",
+    "tv_spotlight_interval_ms": 15000,
+    "tv_spotlight_duration_ms": 5000,
+    "tv_clima_activo": true,
+    "tv_clima_label": "Buenos Aires",
+    "tv_clima_lat": -34.6867,
+    "tv_clima_lon": -58.5298,
+    "tv_clima_refresh_ms": 600000,
+    "tv_noticias_activo": true,
+    "tv_noticias_fuente": "auto",
+    "tv_noticias_solo_es": true,
+    "tv_noticias_cantidad": 4,
+    "tv_noticias_refresh_ms": 900000,
+    "tv_marquesina_mensajes": [
+        "Bienvenidos a Frigorifrico 5 de Mayo",
+        "Consultá nuestras ofertas del día",
+        "Los Mejores Precios",
+        "Frigorifrico 5 de Mayo"
+    ]
+}

@@ -1,0 +1,70 @@
+# Archivos de configuración sensibles
+sistema/clases/conexion.php
+sistema/clases/config.php
+sistema/config.php
+
+# Certificados y claves AFIP (NUNCA SUBIR AL REPOSITORIO)
+sistema/afip/keys/*.key
+sistema/afip/keys_prod/*.key
+sistema/afip/keys/*.crt
+sistema/afip/keys_prod/*.crt
+sistema/afip/keys/*.csr
+sistema/afip/keys_prod/*.csr
+sistema/afip/afip_cache_shared/*.json
+sistema/afip/import_debug.log
+sistema/afip/afip_last_ptosventa.log
+
+# Archivos temporales
+*.log
+*.tmp
+*.bak
+*.swp
+*~
+
+# Carpetas de dependencias
+vendor/
+node_modules/
+
+# Archivos de sistema
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Backups de base de datos
+*.sql
+sistema/db_daily_backup.sql
+backup_datos.json
+
+# Archivos subidos por usuarios
+producto_foto/*
+!producto_foto/default.png
+marca_foto/*
+!marca_foto/.gitkeep
+categoria_foto/*
+!categoria_foto/.gitkeep
+banners/*
+!banners/.gitkeep
+marca_banners/*
+!marca_banners/.gitkeep
+
+# Archivos de desarrollo
+check_producto.php
+check_*.php
+debug_*.php
+test_*.php
+quick_fix.php
+agregar_*.php
+exportar_*.php
+importar_*.php
+sincronizar_*.php
+verificar_*.php
+ejecutar_*.php
+
+# Archivos de conexión alternativos locales
+sistema_clases_conexion.php
+
+# Notas personales
+*.txt
+!como_comprar.txt
+
+.git_corrupt_backup_*

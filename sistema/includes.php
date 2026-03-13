@@ -1,0 +1,168 @@
+<?php 
+session_start();
+if (!isset($_SESSION['carrito'])) {
+    $_SESSION['carrito']=array();  
+    $_SESSION['cantCarrito']=0;
+
+ 
+
+
+}else{
+
+ $_SESSION['cantCarrito']=count($_SESSION['carrito']);
+}
+
+
+$host= gethostname();
+$GLOBALS['productionMode']=0;
+
+	if ($host!='sistemanzpc') {
+	$GLOBALS['productionMode']=1;	
+	}
+
+$GLOBALS['navbarActivada']=1;
+
+// carpeta dentro del server
+if ($GLOBALS['productionMode']) {
+	$_GLOBALS['path']=$_SERVER['DOCUMENT_ROOT'].''.'';
+	$_GLOBALS['pathJS']='/';
+}
+else{
+	$_GLOBALS['path']=$_SERVER['DOCUMENT_ROOT'].'/'.'frigo5demayo'.'';
+	$_GLOBALS['pathJS']='/'.'frigo5demayo';
+}
+
+$GLOBALS['path']=$_GLOBALS['path'];
+$GLOBALS['pathJS']=$_GLOBALS['pathJS'];
+
+$archivo_actual = basename($_SERVER['SCRIPT_NAME']); //Regresa el nombre del archivo actual
+include $_GLOBALS['path'].'/sistema/clases/sql.php';
+include $_GLOBALS['path'].'/sistema/clases/config.php';
+$config=getConfig();
+//require($_GLOBALS['path']."/sistema/clases/barcode.php");
+require($_GLOBALS['path']."/sistema/clases/fotos.php");
+require($_GLOBALS['path']."/sistema/clases/impresion.php");
+require($_GLOBALS['path']."/sistema/clases/functions.php");
+require($_GLOBALS['path']."/sistema/clases/unidades.php");
+require($_GLOBALS['path']."/sistema/clases/fraccionamiento.php");
+require($_GLOBALS['path']."/sistema/clases/materiaPrima.php");
+require($_GLOBALS['path']."/sistema/clases/pesadas.php");
+require($_GLOBALS['path']."/sistema/clases/productos.php");
+require($_GLOBALS['path']."/sistema/clases/formulas.php");
+require($_GLOBALS['path']."/sistema/clases/ventas.php");
+require($_GLOBALS['path']."/sistema/clases/carrito.php");
+require($_GLOBALS['path']."/sistema/clases/rubros.php");
+require($_GLOBALS['path']."/sistema/clases/marcas.php");
+require($_GLOBALS['path']."/sistema/clases/banners.php");
+require($_GLOBALS['path']."/sistema/clases/posts.php");
+require($_GLOBALS['path']."/sistema/clases/quienesSomos.php");
+require($_GLOBALS['path']."/sistema/clases/comoComprar.php");
+require($_GLOBALS['path']."/sistema/clases/puntosDeVenta.php");
+require($_GLOBALS['path']."/sistema/clases/sucursales.php");
+require($_GLOBALS['path']."/sistema/clases/contacto.php");
+require($_GLOBALS['path']."/sistema/clases/uploads.php");
+require($_GLOBALS['path']."/sistema/clases/generadorAleatorio.php");
+require($_GLOBALS['path']."/sistema/clases/usuario.php");
+require($_GLOBALS['path']."/sistema/clases/email.php");
+require($_GLOBALS['path']."/sistema/clases/categorias.php");
+require($_GLOBALS['path']."/sistema/clases/condiciones_iva.php");
+require($_GLOBALS['path']."/sistema/clases/visitas.php");
+require($_GLOBALS['path']."/sistema/clases/localidades.php");
+require($_GLOBALS['path']."/sistema/clases/iconos.php");
+require($_GLOBALS['path']."/sistema/clases/sidebar.php");
+
+
+// mostramos errores para dev $display_errors=1, apagado $display_errors0
+if ($GLOBALS['productionMode']==false) {
+	ini_set('display_errors', 1);
+ini_set('display_startup_errors', 1);
+error_reporting(E_ALL);
+}
+
+	
+
+
+ /*
+   if (isset($_SESSION['login']) ) {
+    	   $idUsuario=$_SESSION['login']['idUsuario'];
+    	      $carritoUsuario=getCarritoUsuario($idUsuario);
+    	      if (count($carritoUsuario)==0){
+    	      	$resul=crearCarritoUsuario($idUsuario);
+    	      		$_SESSION['idCarrito']=($resul);
+    	      }else{
+    	      	$carritoUsu=getCarritoUsuario($idUsuario);
+    	      $_SESSION['carrito']=array();
+    	      	$_SESSION['idCarrito']=($carritoUsu[0]['idCarrito']);
+    	      		$carritoUsu=getDetalleCarritoUsuario($_SESSION['idCarrito']);
+
+    	      	foreach ($carritoUsu as $key4 => $value3) {
+    	      		array_push($_SESSION['carrito'],['idProducto'=>$value3['idProducto'], 'cantidad'=>$value3['cantidad']]);
+    	      	}
+    	      }
+
+    }
+*/
+
+
+
+
+
+
+
+
+
+
+
+if (isset($web)) {
+
+	include($_GLOBALS['path']."/includes/header.php");
+
+	include($_GLOBALS['path']."/includes/navbar.php");
+	include($_GLOBALS['path']."/includes/navbar_movile.php");
+} else if (isset($mantenimiento)){
+//include($_GLOBALS['path']."/includes/header.php");
+	//include($_GLOBALS['path']."/includes/navbar.php");
+	//	include($_GLOBALS['path']."/includes/navbar_movile.php");
+}else if (isset($login)){
+include($_GLOBALS['path']."/includes/header.php");
+	include($_GLOBALS['path']."/includes/navbar.php");
+	//	include($_GLOBALS['path']."/includes/navbar_movile.php");
+}
+else{
+
+require($_GLOBALS['path']."/sistema/inc/header.php");
+//print_r($_SESSION['login']);
+	if (!isset($_SESSION['login'])) {
+		alertar('Debe iniciar sesión para utilizar el sistema', "error");
+		redireccionarLento('login');
+		exit();
+	}
+
+	$rolUsuario = (int)($_SESSION['login']['rol'] ?? 0);
+	$archivoNorm = strtolower(pathinfo($archivo_actual, PATHINFO_FILENAME));
+	$paginasPermitidasCajero = ['cajero', 'caja_reportes', 'logout', 'panel_central', 'carritos_cerrados', 'config', 'lista_precios_tv'];
+
+	if ($rolUsuario !== 22) {
+		if ($rolUsuario === 5) {
+			if (!in_array($archivoNorm, $paginasPermitidasCajero, true)) {
+				alertar('Acceso restringido para usuario cajero', "warning");
+				redireccionarLento('cajero');
+				exit();
+			}
+		} else {
+			alertar('Usted no esta autorizado a utilizar el sistema', "error");
+			redireccionarLento('login');
+			exit();
+		}
+	}
+	require($_GLOBALS['path']."/sistema/inc/navbar.php");
+	require($_GLOBALS['path']."/sistema/inc/mainSidebar.php");
+
+
+
+
+	}
+		$marcas=getMarcas();
+
+?>
+
