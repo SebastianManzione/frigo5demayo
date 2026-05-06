@@ -118,7 +118,7 @@ SHOW INDEX FROM ventas;
 - [ ] Checkout completa órdenes
 - [ ] Emails se envían correctamente
 - [ ] Impresión de tickets funciona
-- [ ] POS (vender.php) funcional
+- [ ] POS (cajero.php) funcional
 
 #### Archivos de Configuración
 - [ ] `conexion.php` existe y tiene credenciales correctas

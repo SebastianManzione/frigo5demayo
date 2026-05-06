@@ -31,6 +31,58 @@
         "Bienvenidos a Frigorifrico 5 de Mayo",
         "Consultá nuestras ofertas del día",
         "Los Mejores Precios",
-        "Frigorifrico 5 de Mayo"
-    ]
+        "Frigorifrico 5 de Mayo",
+        "Powered by SisteMANZ    www.sistemanz.com.ar"
+    ],
+    "tv_default_id": "default",
+    "tvs": {
+        "tvsecundaria": {
+            "tv_id": "tvsecundaria",
+            "config": {
+                "tv_tema": "claro",
+                "tv_refresh_ms": 60000,
+                "tv_scroll_speed": "rapido",
+                "tv_spotlight_interval_ms": 20000,
+                "tv_spotlight_duration_ms": 19000,
+                "tv_spotlight_media_every": 2,
+                "tv_clima_activo": 1,
+                "tv_noticias_activo": 1,
+                "tv_noticias_fuente": "auto",
+                "tv_noticias_cantidad": 4,
+                "tv_noticias_refresh_ms": 900000,
+                "tv_marquesina_mensajes": [
+                    "Bienvenidos a Frigorifrico 5 de Mayo",
+                    "Consultá nuestras ofertas del día",
+                    "Los Mejores Precios",
+                    "Frigorifrico 5 de Mayo",
+                    "Powered by SisteMANZ    www.sistemanz.com.ar"
+                ]
+            }
+        },
+        "50": {
+            "tv_id": "50",
+            "config": {
+                "tv_tema": "oscuro",
+                "tv_refresh_ms": 60000,
+                "tv_scroll_speed": "lento",
+                "tv_spotlight_interval_ms": 15000,
+                "tv_spotlight_duration_ms": 5000,
+                "tv_spotlight_media_every": 2,
+                "tv_clima_activo": 0,
+                "tv_noticias_activo": 0,
+                "tv_noticias_fuente": "auto",
+                "tv_noticias_cantidad": 4,
+                "tv_noticias_refresh_ms": 900000,
+                "tv_marquesina_mensajes": [
+                    "Bienvenidos a Frigorifrico 5 de Mayo",
+                    "Consultá nuestras ofertas del día",
+                    "Los Mejores Precios",
+                    "Frigorifrico 5 de Mayo",
+                    "Powered by SisteMANZ    www.sistemanz.com.ar"
+                ]
+            }
+        }
+    },
+    "tv_spotlight_zoom_speed": "medio",
+    "tv_spotlight_media_every": 2
 }

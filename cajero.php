@@ -39,6 +39,22 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
 .panel-ventas { overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
 .panel-ventas .panel-title { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 4px; display: flex; align-items: center; gap: 8px; }
 .panel-ventas .panel-title button { background: none; border: none; color: var(--accent); cursor: pointer; font-size: 11px; }
+.scan-ticket-row { display: flex; gap: 8px; margin-bottom: 10px; }
+.scan-ticket-row input { flex: 1; background: var(--surface2); border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 8px 10px; font-size: 13px; outline: none; }
+.scan-ticket-row input:focus { border-color: var(--accent); }
+.scan-ticket-row button { background: var(--surface2); border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 0 12px; cursor: pointer; font-size: 12px; }
+.scan-ticket-row button:hover { border-color: var(--accent); color: var(--accent); }
+
+.swal2-popup.scan-swal-lg { width: min(92vw, 760px) !important; border: 1px solid #2e3347; }
+.swal2-popup.scan-swal-lg .swal2-title { font-size: clamp(22px, 3.2vw, 34px); line-height: 1.15; }
+.swal2-popup.scan-swal-lg .swal2-html-container,
+.swal2-popup.scan-swal-lg .swal2-content { font-size: clamp(16px, 2vw, 20px); }
+.swal2-popup.scan-swal-lg .swal2-icon { transform: scale(1.2); }
+.swal2-popup.scan-swal-lg .swal2-confirm { font-size: 16px; padding: 10px 18px; }
+
+.prep-panel-title { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; margin: 6px 0 6px; display: flex; align-items: center; gap: 8px; }
+.prep-card { border-left: 4px solid #16a34a; margin-bottom: 8px; }
+.prep-chip { font-size: 11px; background: #14532d; color: #86efac; border-radius: 6px; padding: 3px 8px; display: inline-block; margin-top: 8px; }
 
 .venta-card { background: var(--surface); border: 2px solid var(--border); border-radius: var(--radius); padding: 12px 14px; cursor: pointer; transition: border-color .15s, background .15s; }
 .venta-card:hover { border-color: var(--accent); background: #1e2236; }
@@ -163,6 +179,17 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
         <span class="sep" style="flex:1"></span>
         <button onclick="cargarVentas()">↺ Actualizar</button>
       </div>
+      <div class="scan-ticket-row">
+        <input id="scan-ticket" type="text" placeholder="Escanear ticket venta o lote" onkeydown="onScanTicketKeydown(event)" />
+        <button onclick="buscarPorTicketInput()">Buscar</button>
+      </div>
+
+      <div class="prep-panel-title">
+        <span>Preparados (últimos antes de cobro)</span>
+        <span id="badge-preparados" class="badge-count" style="display:none;background:#16a34a;"></span>
+      </div>
+      <div id="lista-preparados"></div>
+
       <div id="lista-ventas"></div>
     </div>
 
@@ -265,6 +292,8 @@ let ventaSeleccionada = null;
 let metodosPago = [];
 let montosPago = {};
 let ventasPendientes = [];
+let pedidosPreparadosCajero = [];
+let pedidoPrepActivoId = null;
 
 // Reloj
 const clock = document.getElementById('clock');
@@ -274,8 +303,18 @@ setInterval(() => { clock.textContent = new Date().toLocaleTimeString('es-AR'); 
 // INICIALIZACIÓN
 // ========================
 async function init() {
-    await Promise.all([cargarMetodosPago(), cargarEstadoTurno(), cargarVentas()]);
-    setInterval(cargarVentas, 8000);
+    const habilitar = () => {
+      if (!scanAudioHabilitado) habilitarAudioEscaneo();
+    };
+    document.addEventListener('keydown', habilitar, { passive: true });
+    document.addEventListener('mousedown', habilitar, { passive: true });
+    document.addEventListener('touchstart', habilitar, { passive: true });
+
+    await Promise.all([cargarMetodosPago(), cargarEstadoTurno(), cargarVentas(), cargarPedidosPreparados()]);
+    setInterval(() => {
+      cargarVentas();
+      cargarPedidosPreparados();
+    }, 8000);
 }
 
 async function api(action, params = {}, method = 'GET') {
@@ -426,6 +465,317 @@ async function cargarVentas() {
     renderVentas();
 }
 
+async function cargarPedidosPreparados() {
+  try {
+    const res = await fetch('sistema/ctrl/ctrl_pedidos_preparacion.php?action=obtener_pedidos', { cache: 'no-store' });
+    const data = await res.json();
+    if (!data || !data.success) return;
+    pedidosPreparadosCajero = (data.data || []).filter(p => String(p.estado || '').toLowerCase() === 'preparado');
+    renderPedidosPreparados();
+  } catch (e) {
+    // noop
+  }
+}
+
+function renderPedidosPreparados() {
+  const el = document.getElementById('lista-preparados');
+  const badge = document.getElementById('badge-preparados');
+  if (!el || !badge) return;
+
+  const count = Array.isArray(pedidosPreparadosCajero) ? pedidosPreparadosCajero.length : 0;
+  badge.textContent = count > 0 ? String(count) : '';
+  badge.style.display = count > 0 ? '' : 'none';
+
+  if (!count) {
+    el.innerHTML = '<div class="empty-list" style="padding:10px 0 12px;">Sin pedidos preparados</div>';
+    return;
+  }
+
+  el.innerHTML = pedidosPreparadosCajero.map(p => {
+    const items = (p.detalle || []).slice(0, 3).map(i =>
+      `<div style="font-size:12px;color:var(--muted);padding:2px 0;">• ${escapeHtml(String(i.nombre || 'Producto'))}: <strong>${fmtCant(i.cantidad || 0)}</strong></div>`
+    ).join('');
+    const restante = Math.max(0, (p.detalle || []).length - 3);
+    return `<div class="venta-card prep-card" onclick="cargarPedidoEnCajero(${parseInt(p.idPedidoPrep || 0, 10) || 0})">
+      <div class="vc-top">
+        <span class="vc-id">${escapeHtml(String(p.codPedido || 'PEDIDO'))}</span>
+        <span class="vc-hora">Preparado ✓</span>
+      </div>
+      <div class="vc-vendedor">${escapeHtml(String(p.nombreCliente || 'Cliente'))}</div>
+      ${items}
+      ${restante > 0 ? `<div style="font-size:11px;color:var(--muted);">+${restante} producto(s)</div>` : ''}
+      <div class="vc-total"><span class="lbl">Total estimado</span><span class="val">$${fmt(p.total)}</span></div>
+      <span class="prep-chip">Tocá para transformar en venta</span>
+    </div>`;
+  }).join('');
+}
+
+async function cargarPedidoEnCajero(idPedidoPrep) {
+  idPedidoPrep = parseInt(idPedidoPrep, 10) || 0;
+  if (idPedidoPrep <= 0) return;
+
+  try {
+    const fd = new FormData();
+    fd.append('action', 'crear_balmanz_venta');
+    fd.append('idPedidoPrep', String(idPedidoPrep));
+
+    const res = await fetch('sistema/ctrl/ctrl_pedidos_preparacion.php', { method: 'POST', body: fd });
+    const data = await res.json();
+
+    if (!data || !data.success || !data.data || !data.data.venta_id) {
+      await Swal.fire({ icon: 'error', title: data?.error || 'No se pudo transformar el pedido', background: '#1a1d27', color: '#e2e8f0' });
+      return;
+    }
+
+    pedidoPrepActivoId = idPedidoPrep;
+    await cargarVentas();
+    await cargarPedidosPreparados();
+    await seleccionarVenta(String(data.data.venta_id), { desdePedidoPrep: true });
+  } catch (e) {
+    await Swal.fire({ icon: 'error', title: 'Error de red', text: 'No se pudo conectar con el servidor', background: '#1a1d27', color: '#e2e8f0' });
+  }
+}
+
+function normalizarTicketCodigo(raw) {
+  return String(raw || '').trim().toUpperCase();
+}
+
+let scanAudioCtx = null;
+let scanAudioHabilitado = false;
+let scanAudioFallback = { ok: null, error: null };
+
+function crearAudioBeepFallback(tipo = 'ok') {
+  const sampleRate = 22050;
+  const frecuencia = tipo === 'error' ? 260 : 1080;
+  const durMs = tipo === 'error' ? 220 : 160;
+  const totalMuestras = Math.max(1, Math.floor(sampleRate * durMs / 1000));
+  const dataSize = totalMuestras * 2;
+  const buffer = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(buffer);
+
+  const escribir = (offset, str) => {
+    for (let i = 0; i < str.length; i += 1) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  };
+
+  escribir(0, 'RIFF');
+  view.setUint32(4, 36 + dataSize, true);
+  escribir(8, 'WAVE');
+  escribir(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  escribir(36, 'data');
+  view.setUint32(40, dataSize, true);
+
+  for (let i = 0; i < totalMuestras; i += 1) {
+    const t = i / sampleRate;
+    const env = Math.min(1, i / (sampleRate * 0.01)) * (1 - (i / totalMuestras));
+    const sample = Math.sin(2 * Math.PI * frecuencia * t) * env * 0.95;
+    view.setInt16(44 + (i * 2), Math.max(-1, Math.min(1, sample)) * 32767, true);
+  }
+
+  const blob = new Blob([buffer], { type: 'audio/wav' });
+  const audio = new Audio(URL.createObjectURL(blob));
+  audio.preload = 'auto';
+  audio.volume = 1;
+  return audio;
+}
+
+function reproducirFallbackEscaneo(tipo = 'ok') {
+  try {
+    if (!scanAudioFallback[tipo]) {
+      scanAudioFallback[tipo] = crearAudioBeepFallback(tipo);
+    }
+    const a = scanAudioFallback[tipo];
+    a.currentTime = 0;
+    const p = a.play();
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+  } catch (e) {
+    // Silencioso si no soporta reproduccion programatica.
+  }
+}
+
+function habilitarAudioEscaneo() {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    if (!scanAudioCtx) scanAudioCtx = new Ctx();
+    if (scanAudioCtx.state === 'suspended' || scanAudioCtx.state === 'interrupted') {
+      scanAudioCtx.resume().catch(() => {});
+    }
+    if (!scanAudioFallback.ok) scanAudioFallback.ok = crearAudioBeepFallback('ok');
+    if (!scanAudioFallback.error) scanAudioFallback.error = crearAudioBeepFallback('error');
+    scanAudioHabilitado = true;
+  } catch (e) {
+    // No cortar flujo si WebAudio no esta disponible.
+  }
+}
+
+function emitirBeepEscaneo(ctx, tipo = 'ok') {
+  const inicio = ctx.currentTime + 0.02;
+  const notas = tipo === 'error' ? [240, 180] : [980, 1320];
+  notas.forEach((freq, idx) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const t0 = inicio + (idx * 0.16);
+    const t1 = t0 + 0.2;
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(freq, t0);
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.exponentialRampToValueAtTime(0.45, t0 + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t1);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(t0);
+    osc.stop(t1 + 0.04);
+  });
+}
+
+function reproducirAvisoEscaneo(tipo = 'ok') {
+  try {
+    habilitarAudioEscaneo();
+    if (!scanAudioCtx) {
+      reproducirFallbackEscaneo(tipo);
+      return;
+    }
+    const ctx = scanAudioCtx;
+    if (ctx.state === 'running') {
+      emitirBeepEscaneo(ctx, tipo);
+      return;
+    }
+    reproducirFallbackEscaneo(tipo);
+    ctx.resume().then(() => emitirBeepEscaneo(ctx, tipo)).catch(() => {});
+  } catch (e) {
+    // Si el navegador bloquea audio automático, seguimos sin cortar flujo.
+    reproducirFallbackEscaneo(tipo);
+  }
+}
+
+function alertaEscaneo(opts) {
+  return Swal.fire(Object.assign({
+    background: '#1a1d27',
+    color: '#e2e8f0',
+    customClass: { popup: 'scan-swal-lg' }
+  }, opts || {}));
+}
+
+function extraerIdLoteDesdeCodigo(raw) {
+  const codigo = normalizarTicketCodigo(raw);
+  const match = codigo.match(/^LOTE[-\s]?(\d+)$/i);
+  if (match) return parseInt(match[1], 10) || 0;
+  if (/^\d+$/.test(codigo)) return parseInt(codigo, 10) || 0;
+  return 0;
+}
+
+async function buscarLoteIngresoPorCodigo(codigoRaw) {
+  const idLote = extraerIdLoteDesdeCodigo(codigoRaw);
+  if (!idLote) return false;
+
+  const res = await api('ingreso_lote_detalle', { idLote: idLote });
+  const data = res && res.data ? res.data : null;
+  const lote = data && data.lote ? data.lote : null;
+  const items = data && Array.isArray(data.items) ? data.items : [];
+  const totales = data && data.totales ? data.totales : {};
+
+  if (!res.success || !lote) {
+    reproducirAvisoEscaneo('error');
+    await alertaEscaneo({
+      icon: 'warning',
+      title: 'Lote no encontrado',
+      text: 'No hay un lote pendiente para ese código.'
+    });
+    return true;
+  }
+
+  const preview = items.slice(0, 8).map(i => {
+    const nombre = escapeHtml(String(i.nombreProducto || i.nombre || 'Producto'));
+    const codigo = escapeHtml(String(i.codigoProducto || i.codigo || ''));
+    const cantidad = fmtCant(i.cantidad || 0);
+    return `<div style="display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px solid #2e3347;">
+      <div><strong>${nombre}</strong>${codigo ? `<div style="font-size:11px;color:var(--muted)">${codigo}</div>` : ''}</div>
+      <div style="white-space:nowrap">${cantidad}</div>
+    </div>`;
+  }).join('');
+
+  const extra = items.length > 8 ? `<div style="margin-top:8px;font-size:11px;color:var(--muted)">+${items.length - 8} item(s) más</div>` : '';
+  reproducirAvisoEscaneo('ok');
+  await alertaEscaneo({
+    icon: 'info',
+    title: `Lote #${idLote}`,
+    html: `
+      <div style="text-align:left;font-size:13px;display:flex;flex-direction:column;gap:8px;">
+        <div><strong>Fuente:</strong> ${escapeHtml(String(lote.fuente_sistema || 'manual'))}</div>
+        <div><strong>Estado:</strong> ${escapeHtml(String(lote.estado || 'pendiente'))}</div>
+        <div><strong>Items:</strong> ${items.length} | <strong>KG:</strong> ${fmtCant(totales.cantidadTotal || 0)}</div>
+        <div style="margin-top:4px;padding-top:6px;border-top:1px solid #2e3347;max-height:280px;overflow:auto;">${preview || '<div style="color:var(--muted)">Sin items</div>'}${extra}</div>
+        <div style="font-size:11px;color:var(--muted)">Preparado para flujo de escaneo de lotes en cajero.</div>
+      </div>`,
+    confirmButtonText: 'Cerrar'
+  });
+
+  return true;
+}
+
+async function buscarVentaPorTicket(codigoRaw) {
+  const codigo = normalizarTicketCodigo(codigoRaw);
+  if (!codigo) return;
+
+  if (!Array.isArray(ventasPendientes) || ventasPendientes.length === 0) {
+    await cargarVentas();
+  }
+
+  let venta = ventasPendientes.find(v => String(v.venta_id || '') === codigo || String(v.numero_venta || '') === codigo);
+  if (!venta) {
+    await cargarVentas();
+    venta = ventasPendientes.find(v => String(v.venta_id || '') === codigo || String(v.numero_venta || '') === codigo);
+  }
+
+  if (!venta) {
+    if (await buscarLoteIngresoPorCodigo(codigo)) {
+      return;
+    }
+    reproducirAvisoEscaneo('error');
+    await alertaEscaneo({ icon: 'warning', title: 'Ticket no encontrado', text: 'No hay venta pendiente para ese código.' });
+    return;
+  }
+
+  await seleccionarVenta(String(venta.venta_id || ''));
+  reproducirAvisoEscaneo('ok');
+  await alertaEscaneo({
+    icon: 'success',
+    title: 'Ticket encontrado',
+    html: `<div>Venta <strong>${escapeHtml(String(venta.venta_id || ''))}</strong> seleccionada.</div>`,
+    timer: 1000,
+    showConfirmButton: false,
+    allowEscapeKey: true,
+    allowOutsideClick: true
+  });
+}
+
+function onScanTicketKeydown(ev) {
+  if (!ev || ev.key !== 'Enter') return;
+  ev.preventDefault();
+  habilitarAudioEscaneo();
+  reproducirAvisoEscaneo('ok');
+  buscarPorTicketInput();
+}
+
+async function buscarPorTicketInput() {
+  const inp = document.getElementById('scan-ticket');
+  if (!inp) return;
+  habilitarAudioEscaneo();
+  const codigo = inp.value;
+  inp.value = '';
+  await buscarVentaPorTicket(codigo);
+  inp.focus();
+}
+
 function renderVentas() {
     const el = document.getElementById('lista-ventas');
     const badge = document.getElementById('badge-count');
@@ -460,9 +810,13 @@ function renderVentas() {
 // ========================
 // PANEL DE COBRO
 // ========================
-async function seleccionarVenta(ventaId) {
+async function seleccionarVenta(ventaId, opciones = {}) {
     const venta = ventasPendientes.find(v => v.venta_id === ventaId);
     if (!venta) return;
+
+    if (!opciones || opciones.desdePedidoPrep !== true) {
+      pedidoPrepActivoId = null;
+    }
 
     const det = await api('venta_detalle', { venta_id: ventaId });
     if (!det.success) return;
@@ -511,13 +865,13 @@ function renderCobro() {
         const val = montosPago[m.id_metodo_pago] ?? '';
         const ref = (montosPago['ref_' + m.id_metodo_pago] ?? '');
         const refInput = m.requiere_referencia
-            ? `<input class="pir-ref" type="text" placeholder="Referencia" value="${ref}" data-ref="${m.id_metodo_pago}" oninput="guardarRef(this)" />`
+            ? `<input class="pir-ref" type="text" placeholder="Referencia" value="${ref}" data-ref="${m.id_metodo_pago}" oninput="guardarRef(this)" onclick="event.stopPropagation()" />`
             : '';
-        inputsHtml += `<div class="pago-input-row">
+        inputsHtml += `<div class="pago-input-row" onclick="autocompletarMetodoPago(${m.id_metodo_pago}, event)">
           <span class="pir-color" style="background:${m.color_hex||'#667EEA'}"></span>
           <span class="pir-nombre">${m.nombre}</span>
           ${refInput}
-          <input type="number" min="0" step="0.01" placeholder="$0.00" value="${val}" data-metodo="${m.id_metodo_pago}" oninput="actualizarPago(this)" />
+          <input type="number" min="0" step="0.01" placeholder="$0.00" value="${val}" data-metodo="${m.id_metodo_pago}" oninput="actualizarPago(this)" onclick="autocompletarMetodoPagoDesdeInput(${m.id_metodo_pago}, event)" onfocus="autocompletarMetodoPagoDesdeInput(${m.id_metodo_pago}, event)" />
         </div>`;
     });
     document.getElementById('pago-inputs').innerHTML = inputsHtml;
@@ -533,6 +887,36 @@ function actualizarPago(el) {
     const val = parseFloat(el.value) || 0;
     if (val > 0) montosPago[id] = val; else delete montosPago[id];
     actualizarResumen();
+}
+
+function autocompletarMetodoPagoDesdeInput(idMetodo, ev) {
+  if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+  autocompletarMetodoPago(idMetodo);
+}
+
+function autocompletarMetodoPago(idMetodo, ev) {
+  if (!ventaSeleccionada) return;
+
+  const saldo = parseFloat(ventaSeleccionada.estado_cobro === 'parcial' ? ventaSeleccionada.saldo_pendiente : ventaSeleccionada.total) || 0;
+  let sumaOtros = 0;
+  Object.entries(montosPago).forEach(([k, v]) => {
+    const id = parseInt(k);
+    if (!isNaN(id) && id > 0 && id !== idMetodo) {
+      sumaOtros += parseFloat(v) || 0;
+    }
+  });
+
+  const restante = Math.max(0, Math.round((saldo - sumaOtros) * 100) / 100);
+  if (restante > 0) montosPago[idMetodo] = restante;
+  else delete montosPago[idMetodo];
+
+  renderCobro();
+
+  const inp = document.querySelector(`#pago-inputs input[data-metodo="${idMetodo}"]`);
+  if (inp) {
+    inp.focus();
+    inp.select();
+  }
 }
 
 function actualizarResumen() {
@@ -608,12 +992,28 @@ async function confirmarCobro() {
     if (res.success) {
         let msg = `Estado: <strong style="color:#4ade80">${res.data.estado_cobro === 'pagado' ? 'Pagado' : 'Parcial'}</strong>`;
         if (vuelto > 0) msg += `<br><strong style="color:#4ade80;font-size:18px">Vuelto: $${fmt(vuelto)}</strong>`;
+
+        if (pedidoPrepActivoId) {
+          try {
+            const idPedido = pedidoPrepActivoId;
+            pedidoPrepActivoId = null;
+            const fdVinc = new FormData();
+            fdVinc.append('action', 'vincular_venta');
+            fdVinc.append('idPedidoPrep', String(idPedido));
+            fdVinc.append('idVenta', String(res.data?.numero_venta || 0));
+            fetch('sistema/ctrl/ctrl_pedidos_preparacion.php', { method: 'POST', body: fdVinc }).catch(() => {});
+          } catch (e) {
+            // noop
+          }
+        }
+
         await Swal.fire({ title: '¡Cobrado!', html: msg, icon: 'success', background: '#1a1d27', color: '#e2e8f0', timer: 3000, showConfirmButton: false });
         ventaSeleccionada = null;
         montosPago = {};
         document.getElementById('cobro-empty').style.display = '';
         document.getElementById('cobro-content').style.display = 'none';
         cargarVentas();
+        cargarPedidosPreparados();
         cargarEstadoTurno();
     } else {
         Swal.fire({ icon: 'error', title: res.error || 'Error al cobrar', background: '#1a1d27', color: '#e2e8f0' });
@@ -627,10 +1027,27 @@ function fmt(n) {
     return parseFloat(n || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+function fmtCant(n) {
+  return parseFloat(n || 0).toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 3 });
+}
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
 // ========================
 // ARRANQUE
 // ========================
 init();
+setTimeout(function() {
+  const inp = document.getElementById('scan-ticket');
+  if (inp) inp.focus();
+}, 120);
 </script>
 </body>
 </html>

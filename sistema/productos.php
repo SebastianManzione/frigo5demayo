@@ -98,6 +98,9 @@ if ($resu) {
                 <a class="btn btn-success" href="producto_alta"> 
                   <i class="fas fa-plus"></i> Nuevo Producto
                 </a>
+                <a class="btn btn-warning" href="productos_precios"> 
+                  <i class="fas fa-tags"></i> Precios masivos
+                </a>
                 <a class="btn btn-info" href="stock_general"> 
                   <i class="fas fa-warehouse"></i> Ver Stock
                 </a>

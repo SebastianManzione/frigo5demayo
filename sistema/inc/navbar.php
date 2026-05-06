@@ -6,8 +6,19 @@
       <li class="nav-item">
         <a class="nav-link" data-widget="pushmenu" href="#" role="button"><i class="fas fa-bars"></i></a>
       </li>
+      <li class="nav-item d-none d-sm-flex align-items-center">
+        <a href="index" class="nav-link py-0" title="<?=$config['nombre_empresa'] ?? 'Empresa'?>">
+          <img src="img/logo.png?ts=<?=time()?>" alt="Logo" style="height: 32px; width: auto; max-width: 130px; object-fit: contain;">
+        </a>
+      </li>
       <li class="nav-item d-none d-sm-inline-block">
         <a href="index" class="nav-link">Inicio</a>
+      </li>
+      <li class="nav-item d-none d-sm-inline-block">
+        <a href="estadisticas_clientes" class="nav-link">Estadísticas Clientes</a>
+      </li>
+      <li class="nav-item d-none d-sm-inline-block">
+        <a href="estadisticas_proveedores" class="nav-link">Estadísticas Proveedores</a>
       </li>
      
     </ul>

@@ -13,6 +13,16 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['idUsuario1']) ){
     revocarUsuarioMayorista($_POST['idUsuario1']);
 }
 
+$rolesSistema = getRolesSistema();
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['idUsuarioRol']) && isset($_POST['rolUsuario'])) {
+  $idUsuarioRol = (int)$_POST['idUsuarioRol'];
+  $rolUsuario = (int)$_POST['rolUsuario'];
+
+  if (isset($rolesSistema[$rolUsuario])) {
+    setRolUsuario($idUsuarioRol, $rolUsuario);
+  }
+}
+
 ?>
   <!-- Content Wrapper. Contains page content -->
   <div class="content-wrapper">
@@ -66,7 +76,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['idUsuario1']) ){
                   <th>Cond. Iva</th>
                   <th>Cuit</th>
                   <th>R.Social</th>
+                  <th>Rol</th>
                   <th>Accion</th>
+                  <th>Permisos</th>
                   <th>Accion</th>
                   <?php 
 
@@ -85,6 +97,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['idUsuario1']) ){
                     $fecha=convierteFecha($value['fecha'],'d-m-Y H:i');
                     $idUsuario=$value['idUsuario'];
                     $condicionIva=getcondicionIva($value['idCondicionIva']);
+                    $rolActualUsuario = (int)($value['rol'] ?? 0);
+                    $nombreRol = getNombreRol($rolActualUsuario);
+                    $badgeRolClass = $rolActualUsuario === 22 ? 'badge badge-danger' : 'badge badge-info';
 
 
 
@@ -104,6 +119,22 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['idUsuario1']) ){
             <button class="btn btn-sm btn-success"  name="idUsuario0" value="$idUsuario">Hacer usuario mayorista</button>
             </form>
     HTML;  }
+
+                    $rolesHtml = '';
+                    foreach ($rolesSistema as $rolId => $rolNombre) {
+                      $selected = $rolActualUsuario === (int)$rolId ? 'selected' : '';
+                      $rolesHtml .= "<option value=\"$rolId\" $selected>$rolNombre</option>";
+                    }
+
+                    $formRol = <<<HTML
+            <form method="post" class="form-inline">
+              <input type="hidden" name="idUsuarioRol" value="$idUsuario">
+              <select name="rolUsuario" class="form-control form-control-sm mr-2">
+                $rolesHtml
+              </select>
+              <button class="btn btn-sm btn-warning" type="submit">Guardar rol</button>
+            </form>
+    HTML;
                    ?>
                 
                 <tr>
@@ -116,7 +147,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['idUsuario1']) ){
            
                   <td><?=$value['txtCondicionIva1'];?>  </td> 
                   <td><?=$value['txtCondicionIva2'];?>  </td> 
+                  <td><span class="<?=$badgeRolClass?>"><?=$nombreRol?></span></td>
                   <td><?=$mayorista?></td>
+                  <td><?=$formRol?></td>
                   <td><a class="btn btn-sm btn-info" href="usuario?idUsuario=<?=$idUsuario;?>" ><i class="far fa-eye"></i> Ver</a></td>
                
                  

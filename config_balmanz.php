@@ -29,6 +29,8 @@ function balmanzDefaultConfig() {
             'Consultá nuestras ofertas del día',
             'Precios sujetos a cambio sin previo aviso',
         ],
+        'tv_default_id' => 'default',
+        'tvs' => [],
     ];
 }
 
@@ -53,6 +55,16 @@ function loadBalmanzConfig() {
     if (!isset($decoded['vendedores']) || !is_array($decoded['vendedores']) || count($decoded['vendedores']) === 0) {
         $decoded['vendedores'] = $default['vendedores'];
     }
+
+    if (!isset($decoded['tvs']) || !is_array($decoded['tvs'])) {
+        $decoded['tvs'] = [];
+    }
+
+    $tvDefaultId = strtolower(trim((string)($decoded['tv_default_id'] ?? $default['tv_default_id'] ?? 'default')));
+    if (!preg_match('/^[a-z0-9_-]{1,60}$/', $tvDefaultId)) {
+        $tvDefaultId = (string)($default['tv_default_id'] ?? 'default');
+    }
+    $decoded['tv_default_id'] = $tvDefaultId;
 
     return array_merge($default, $decoded);
 }
@@ -111,6 +123,16 @@ function saveBalmanzConfig($payload) {
     if ($updated['tv_spotlight_duration_ms'] >= $updated['tv_spotlight_interval_ms']) {
         $updated['tv_spotlight_duration_ms'] = max(3000, $updated['tv_spotlight_interval_ms'] - 1500);
     }
+
+    $tvDefaultId = strtolower(trim((string)($updated['tv_default_id'] ?? $current['tv_default_id'] ?? 'default')));
+    if (!preg_match('/^[a-z0-9_-]{1,60}$/', $tvDefaultId)) {
+        $tvDefaultId = (string)($current['tv_default_id'] ?? 'default');
+    }
+    $updated['tv_default_id'] = $tvDefaultId;
+    if (!isset($updated['tvs']) || !is_array($updated['tvs'])) {
+        $updated['tvs'] = is_array($current['tvs'] ?? null) ? $current['tvs'] : [];
+    }
+
     $updated['nombre_negocio'] = trim((string)($updated['nombre_negocio'] ?? $current['nombre_negocio']));
     $updated['nombre_sistema'] = trim((string)($updated['nombre_sistema'] ?? $current['nombre_sistema']));
     $updated['moneda'] = trim((string)($updated['moneda'] ?? $current['moneda']));

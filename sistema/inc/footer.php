@@ -50,5 +50,86 @@
 <!-- AdminLTE dashboard demo (This is only for demo purposes) -->
 
 <script src="plugins/bootstrap-colorpicker/js/bootstrap-colorpicker.min.js"></script>
+<script>
+(function () {
+  var fallbackActivo = !(window.jQuery && window.jQuery.fn && typeof window.jQuery.fn.modal === 'function');
+  if (!fallbackActivo) {
+    return;
+  }
+
+  var backdropActual = null;
+
+  function obtenerModalAbierto() {
+    return document.querySelector('.modal.show');
+  }
+
+  function mostrarModal(modal) {
+    if (!modal) return;
+    modal.style.display = 'block';
+    modal.classList.add('show');
+    modal.setAttribute('aria-modal', 'true');
+    modal.removeAttribute('aria-hidden');
+    document.body.classList.add('modal-open');
+
+    if (!backdropActual) {
+      backdropActual = document.createElement('div');
+      backdropActual.className = 'modal-backdrop fade show';
+      document.body.appendChild(backdropActual);
+    }
+  }
+
+  function ocultarModal(modal) {
+    if (!modal) return;
+    modal.classList.remove('show');
+    modal.style.display = 'none';
+    modal.setAttribute('aria-hidden', 'true');
+    modal.removeAttribute('aria-modal');
+
+    if (!document.querySelector('.modal.show')) {
+      document.body.classList.remove('modal-open');
+      if (backdropActual && backdropActual.parentNode) {
+        backdropActual.parentNode.removeChild(backdropActual);
+      }
+      backdropActual = null;
+    }
+  }
+
+  document.addEventListener('click', function (event) {
+    var btnAbrir = event.target.closest('[data-toggle="modal"][data-target]');
+    if (btnAbrir) {
+      var selector = btnAbrir.getAttribute('data-target');
+      var modal = selector ? document.querySelector(selector) : null;
+      if (modal) {
+        event.preventDefault();
+        mostrarModal(modal);
+      }
+      return;
+    }
+
+    var btnCerrar = event.target.closest('[data-dismiss="modal"]');
+    if (btnCerrar) {
+      var modalPadre = btnCerrar.closest('.modal');
+      if (modalPadre) {
+        event.preventDefault();
+        ocultarModal(modalPadre);
+      }
+      return;
+    }
+
+    var modalVisible = event.target.classList && event.target.classList.contains('modal') ? event.target : null;
+    if (modalVisible && modalVisible.classList.contains('show')) {
+      ocultarModal(modalVisible);
+    }
+  });
+
+  document.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape') return;
+    var modal = obtenerModalAbierto();
+    if (modal) {
+      ocultarModal(modal);
+    }
+  });
+})();
+</script>
 </body>
 </html>

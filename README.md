@@ -86,7 +86,7 @@ someliermeats/
 │   ├── clases/           # Clases y funciones PHP
 │   ├── inc/              # Includes (header, footer, sidebar)
 │   ├── js/               # JavaScript del sistema
-│   └── vender.php        # Punto de venta
+│   └── cajero.php        # Punto de venta actual
 ├── includes/             # Includes del front-end
 ├── assets/               # Recursos estáticos
 ├── producto_foto/        # Fotos de productos

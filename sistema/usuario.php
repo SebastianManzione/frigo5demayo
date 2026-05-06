@@ -8,9 +8,12 @@ $nombre=$_POST['nombre'];
 $idUsuario=$_GET['idUsuario'];
 $email=$_POST['email'];
 $clave=$_POST['contrasena'];
-$resu1=updateUsuario($idUsuario, $nombre, $email, $clave);
+$rol = isset($_POST['rol']) ? (int)$_POST['rol'] : null;
+$resu1=updateUsuario($idUsuario, $nombre, $email, $clave, $rol);
 $data=['mayorista'=>$_POST['mayorista'], 'idCondicionIva'=>$_POST['idCondicionIva'],'celular'=>$_POST['celular'], 'txtCondicionIva1'=>$_POST['txtCondicionIva1'], 'txtCondicionIva2'=>$_POST['txtCondicionIva2']];
 insertarOActualizar($data, 'usuario', 'idUsuario', $idUsuario);
+$modulosPost = (isset($_POST['modulos']) && is_array($_POST['modulos'])) ? $_POST['modulos'] : [];
+setModulosUsuario($idUsuario, $modulosPost);
 if(1){
   alertarNew("Actualizacion Correcta","Usuario actualizado correctamente", "success");
 
@@ -73,6 +76,20 @@ if (isset($_GET['idUsuario'])) {
                     <label for="exampleInputEmail1">Email</label>
                     <input type="text" class="form-control"  placeholder="Email" name="email" value="<?=$usuario[0]['email']?>">
                   </div>   
+                  <div class="form-group">
+                    <label for="exampleInputEmail1">Rol</label>
+                    <select name="rol" class="form-control">
+                      <?php 
+                      $rolesSistema = getRolesSistema();
+                      foreach ($rolesSistema as $rolId => $rolNombre) {
+                        $selectedRol = ((int)$usuario[0]['rol'] === (int)$rolId) ? 'selected' : '';
+                        ?>
+                        <option value="<?=$rolId?>" <?=$selectedRol?>><?=$rolNombre?></option>
+                        <?php
+                      }
+                      ?>
+                    </select>
+                  </div>
                   <div class="form-group">
                     <label for="exampleInputEmail1">Mayorista</label>
                   <select name="mayorista"  class="form-control" >
@@ -137,6 +154,28 @@ foreach ($condiciones_iva as $key => $value) {
                 <!-- /.card-body -->
 
 
+
+                  <div class="form-group">
+                    <label><i class="fas fa-unlock-alt mr-1"></i> Módulos del sistema</label>
+                    <div class="card card-body bg-light border mb-0 p-3">
+                      <div class="row">
+                        <?php
+                        $catalogoMods  = getCatalogoModulos();
+                        $modulosActuales = getModulosUsuario($usuario[0]['idUsuario']);
+                        foreach ($catalogoMods as $modKey => $modInfo):
+                          $chk = in_array($modKey, $modulosActuales, true) ? 'checked' : '';
+                        ?>
+                        <div class="col-md-4 mb-2">
+                          <div class="custom-control custom-checkbox">
+                            <input type="checkbox" class="custom-control-input" id="mod_<?=$modKey?>" name="modulos[]" value="<?=$modKey?>" <?=$chk?>>
+                            <label class="custom-control-label" for="mod_<?=$modKey?>"><i class="<?=$modInfo['icono']?> mr-1 text-info"></i><?=$modInfo['label']?></label>
+                          </div>
+                        </div>
+                        <?php endforeach; ?>
+                      </div>
+                      <small class="text-muted mt-2"><i class="fas fa-info-circle"></i> Solo aplica a usuarios con rol <strong>Cajero</strong>. Los administradores tienen acceso completo.</small>
+                    </div>
+                  </div>
 
                 <div class="card-footer">
                   <a class="btn btn-warning" href="usuarios"><i class="fas fa-arrow-alt-circle-left"></i> Volver</a> 

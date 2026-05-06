@@ -1,22 +1,96 @@
-<?php include('includes.php'); ?>
+<?php include('includes.php');
+
+$tvIdRaw = strtolower(trim((string)($_GET['tv_id'] ?? '')));
+$tvId = preg_match('/^[a-z0-9_-]{1,60}$/', $tvIdRaw) ? $tvIdRaw : '';
+$tvHideHeader = isset($_GET['hide_header']) && (string)$_GET['hide_header'] === '1';
+$tvTemaForzadoRaw = strtolower(trim((string)($_GET['tema'] ?? '')));
+$tvTemaForzado = in_array($tvTemaForzadoRaw, ['oscuro', 'claro'], true) ? $tvTemaForzadoRaw : '';
+
+$tvSpotDirs = [];
+if ($tvId !== '') {
+  $tvSpotDirs[] = [
+    'dir' => __DIR__ . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'tv_spotlight' . DIRECTORY_SEPARATOR . $tvId,
+    'url' => 'uploads/tv_spotlight/' . rawurlencode($tvId) . '/',
+  ];
+}
+$tvSpotDirs[] = [
+  'dir' => __DIR__ . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'tv_spotlight',
+  'url' => 'uploads/tv_spotlight/',
+];
+
+$tvSpotAllowed = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'mp4', 'webm', 'ogv', 'mov'];
+$tvSpotVideo = ['mp4', 'webm', 'ogv', 'mov'];
+$tvSpotMedia = [];
+
+foreach ($tvSpotDirs as $tvSpotSource) {
+  $tvSpotDir = (string)($tvSpotSource['dir'] ?? '');
+  $tvSpotUrlBase = (string)($tvSpotSource['url'] ?? 'uploads/tv_spotlight/');
+  if (!is_dir($tvSpotDir)) continue;
+
+  $files = scandir($tvSpotDir);
+  if (!is_array($files)) continue;
+
+  foreach ($files as $f) {
+    if ($f === '.' || $f === '..') continue;
+    $abs = $tvSpotDir . DIRECTORY_SEPARATOR . $f;
+    if (!is_file($abs)) continue;
+    $ext = strtolower(pathinfo($f, PATHINFO_EXTENSION));
+    if (!in_array($ext, $tvSpotAllowed, true)) continue;
+
+    $base = pathinfo($f, PATHINFO_FILENAME);
+    $base = str_replace(['_', '-'], ' ', (string)$base);
+
+    $item = [
+      'tipo_contenido' => in_array($ext, $tvSpotVideo, true) ? 'media_video' : 'media_imagen',
+      'nombre' => trim((string)$base) !== '' ? trim((string)$base) : 'Promoción especial',
+      'precio' => null,
+      'precio_anterior' => null,
+      'unidad' => '',
+      'categoria' => 'Promoción',
+      'foto_url' => $tvSpotUrlBase . rawurlencode($f),
+      'oferta' => true,
+      'destacado' => true,
+      'fecha' => (int)@filemtime($abs),
+    ];
+
+    $key = md5((string)$item['foto_url']);
+    if (!isset($tvSpotMedia[$key])) {
+      $tvSpotMedia[$key] = $item;
+    }
+  }
+}
+
+if (!empty($tvSpotMedia)) {
+  $tvSpotMedia = array_values($tvSpotMedia);
+}
+
+usort($tvSpotMedia, function($a, $b) {
+  return ($b['fecha'] ?? 0) <=> ($a['fecha'] ?? 0);
+});
+
+$tvSpotMediaJs = array_map(function($it) {
+  unset($it['fecha']);
+  return $it;
+}, $tvSpotMedia);
+?>
 
 <style>
 :root {
-  --bg: #060b16;
-  --panel: #0f1a2f;
-  --card: #132340;
-  --card-hover: #1a2e53;
-  --border: rgba(167,199,255,.18);
-  --text: #eef4ff;
-  --muted: #a8bcdf;
-  --accent: #ffd54f;
+  --bg: #060606;
+  --panel: #111111;
+  --card: #181818;
+  --card-hover: #202020;
+  --border: rgba(203,160,72,.35);
+  --text: #f3ecd2;
+  --muted: #c9bb8a;
+  --accent: #d9b45f;
   --good: #34d399;
-  --offer: #ff7a1a;
-  --offer-bg: rgba(255,122,26,.16);
-  --offer-border: rgba(255,122,26,.42);
-  --dest: #60a5fa;
-  --dest-bg: rgba(96,165,250,.14);
-  --dest-border: rgba(96,165,250,.38);
+  --offer: #e7c46f;
+  --offer-bg: rgba(203,160,72,.16);
+  --offer-border: rgba(203,160,72,.42);
+  --dest: #e9d8a6;
+  --dest-bg: rgba(233,216,166,.14);
+  --dest-border: rgba(233,216,166,.38);
 }
 
 body.tv-theme-claro {
@@ -206,9 +280,9 @@ body, html { background: var(--bg); height: 100vh; overflow: hidden; }
   height: 100vh;
   min-height: 100vh;
   background:
-    radial-gradient(circle at 8% 14%, rgba(255,213,79,.16), transparent 36%),
-    radial-gradient(circle at 90% 82%, rgba(52,211,153,.10), transparent 36%),
-    radial-gradient(circle at 50% -10%, rgba(96,165,250,.16), transparent 46%),
+    radial-gradient(circle at 8% 14%, rgba(203,160,72,.20), transparent 36%),
+    radial-gradient(circle at 90% 82%, rgba(170,130,58,.10), transparent 36%),
+    radial-gradient(circle at 50% -10%, rgba(233,216,166,.14), transparent 46%),
     var(--bg);
   color: var(--text);
   font-family: "Segoe UI", Tahoma, sans-serif;
@@ -224,9 +298,22 @@ body, html { background: var(--bg); height: 100vh; overflow: hidden; }
   align-items: center;
   padding: 14px 24px;
   border-bottom: 1px solid var(--border);
-  background: linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.02));
-  box-shadow: 0 8px 22px rgba(0,0,0,.28);
+  background: linear-gradient(180deg, rgba(25,25,25,.96), rgba(12,12,12,.92));
+  box-shadow: 0 8px 22px rgba(0,0,0,.45);
   flex-shrink: 0;
+}
+.tv-header-left {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  min-width: 0;
+}
+.tv-header-logo {
+  height: 88px;
+  width: auto;
+  max-width: 360px;
+  object-fit: contain;
+  display: block;
 }
 .tv-header-title {
   font-size: 30px;
@@ -234,6 +321,9 @@ body, html { background: var(--bg); height: 100vh; overflow: hidden; }
   letter-spacing: .02em;
   color: var(--accent);
   text-shadow: 0 0 18px rgba(255,213,79,.25);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .tv-header-right {
   text-align: right;
@@ -258,6 +348,12 @@ body, html { background: var(--bg); height: 100vh; overflow: hidden; }
   text-transform: uppercase;
   min-height: 16px;
 }
+
+<?php if ($tvHideHeader): ?>
+.tv-header { display: none !important; }
+.tv-header-weather { display: none !important; }
+.tv-body { padding-top: 10px !important; }
+<?php endif; ?>
 
 /* BODY */
 .tv-body {
@@ -301,7 +397,7 @@ body, html { background: var(--bg); height: 100vh; overflow: hidden; }
   height: 44px;
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
-  background: linear-gradient(90deg, rgba(255,122,26,.20), rgba(96,165,250,.14));
+  background: linear-gradient(90deg, rgba(203,160,72,.26), rgba(120,92,34,.22));
   display: none;
   align-items: center;
   overflow: hidden;
@@ -319,10 +415,10 @@ body, html { background: var(--bg); height: 100vh; overflow: hidden; }
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #ffe39a;
+  color: #f7e5b1;
   font-size: 18px;
   background: linear-gradient(90deg, rgba(0,0,0,.36), rgba(0,0,0,.08));
-  border-right: 1px solid rgba(255,255,255,.18);
+  border-right: 1px solid rgba(233,216,166,.28);
   z-index: 2;
   animation: marqueePulse 1.9s ease-in-out infinite;
 }
@@ -331,7 +427,7 @@ body, html { background: var(--bg); height: 100vh; overflow: hidden; }
   white-space: nowrap;
   will-change: transform;
   animation: marqueeMove var(--marq-duration, 36s) linear infinite;
-  color: #f8fbff;
+  color: #fff2cc;
   font-size: 16px;
   font-weight: 800;
   letter-spacing: .04em;
@@ -342,6 +438,23 @@ body, html { background: var(--bg); height: 100vh; overflow: hidden; }
   display: inline-flex;
   align-items: center;
   padding-right: 50vw;
+}
+.tv-marquee-track .m-msg.noticia {
+  color: #fff4cf;
+}
+.tv-marquee-track .m-label {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(12,12,12,.42);
+  border: 1px solid rgba(233,216,166,.28);
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: #f8df9c;
 }
 @keyframes marqueeMove {
   from { transform: translateX(0); }
@@ -418,8 +531,8 @@ body.tv-theme-claro .tv-marquee-track .m-dot {
   position: sticky;
   top: 0;
   z-index: 3;
-  background: linear-gradient(180deg, #1a2e53, #142745);
-  color: #dbe7fb;
+  background: linear-gradient(180deg, #2a210f, #1b1409);
+  color: #f0dfad;
   font-size: 14px;
   text-transform: uppercase;
   letter-spacing: .08em;
@@ -434,14 +547,14 @@ body.tv-theme-claro .tv-marquee-track .m-dot {
   color: var(--text);
   vertical-align: middle;
 }
-.tv-lista tbody tr:nth-child(odd) { background: rgba(255,255,255,.04); }
-.tv-lista tbody tr.oferta-row { background: linear-gradient(90deg, rgba(255,122,26,.18), rgba(255,122,26,.06)); }
-.tv-lista tbody tr.destacado-row:not(.oferta-row) { background: linear-gradient(90deg, rgba(96,165,250,.18), rgba(96,165,250,.06)); }
-.tv-lista tbody tr.oferta-row td:first-child { box-shadow: inset 6px 0 0 #ff7a1a; }
-.tv-lista tbody tr.destacado-row:not(.oferta-row) td:first-child { box-shadow: inset 6px 0 0 #60a5fa; }
+.tv-lista tbody tr:nth-child(odd) { background: rgba(255,255,255,.02); }
+.tv-lista tbody tr.oferta-row { background: linear-gradient(90deg, rgba(203,160,72,.20), rgba(203,160,72,.08)); }
+.tv-lista tbody tr.destacado-row:not(.oferta-row) { background: linear-gradient(90deg, rgba(233,216,166,.17), rgba(233,216,166,.05)); }
+.tv-lista tbody tr.oferta-row td:first-child { box-shadow: inset 6px 0 0 #cba048; }
+.tv-lista tbody tr.destacado-row:not(.oferta-row) td:first-child { box-shadow: inset 6px 0 0 #e9d8a6; }
 .tv-lista tbody tr.cat-row td {
-  background: linear-gradient(180deg, #1c3258, #162949) !important;
-  color: #f2f7ff;
+  background: linear-gradient(180deg, #2a210f, #1c1508) !important;
+  color: #fff2cc;
   font-size: 24px;
   font-weight: 900;
   text-transform: uppercase;
@@ -455,13 +568,14 @@ body.tv-theme-claro .tv-marquee-track .m-dot {
   width: 30px;
   text-align: center;
   margin-right: 8px;
-  color: #ffd58a;
-  text-shadow: 0 0 12px rgba(255,213,138,.25);
+  color: #e8cc88;
+  text-shadow: 0 0 12px rgba(232,204,136,.22);
 }
 .tv-prod-wrap {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
 }
 .tv-prod-thumb {
   width: 52px;
@@ -474,11 +588,29 @@ body.tv-theme-claro .tv-marquee-track .m-dot {
   padding: 3px;
   flex: 0 0 auto;
 }
-.tv-prod { font-weight: 900; font-size: 26px; line-height: 1.1; }
+.tv-prod {
+  font-weight: 900;
+  font-size: 26px;
+  line-height: 1.1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
 .tv-cat { color: var(--muted); font-size: 14px; margin-top: 4px; }
-.tv-precio { font-size: 38px; font-weight: 900; color: var(--accent); white-space: nowrap; line-height: 1; }
-.tv-precio-old { font-size: 18px; color: var(--muted); text-decoration: line-through; margin-left: 10px; }
-.tv-precio-meta { font-size: 12px; color: #c6d6f0; margin-top: 4px; letter-spacing: .04em; text-transform: uppercase; }
+.tv-precio {
+  display: inline-block;
+  max-width: 100%;
+  font-size: 38px;
+  font-weight: 900;
+  color: var(--accent);
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: keep-all;
+  text-wrap: nowrap;
+  line-height: 1;
+}
+.tv-precio-old { font-size: 18px; color: var(--muted); text-decoration: line-through; margin-left: 10px; white-space: nowrap; text-wrap: nowrap; }
+.tv-precio-meta { font-size: 12px; color: var(--muted); margin-top: 4px; letter-spacing: .04em; text-transform: uppercase; }
 
 body.tv-theme-claro .tv-prod-thumb {
   background: rgba(255,255,255,.92);
@@ -578,15 +710,17 @@ body.tv-theme-claro .tv-prod-thumb {
 /* SPOTLIGHT */
 .tv-spotlight {
   position: absolute;
-  left: 20px;
-  right: 20px;
-  top: 14px;
-  bottom: 10px;
+  left: 6px;
+  right: 6px;
+  top: 6px;
+  bottom: 6px;
+  --spot-zoom-scale: 1.14;
+  --spot-zoom-duration: 7.2s;
   z-index: 9999;
   display: none;
   align-items: center;
   justify-content: center;
-  background: rgba(5, 10, 20, .86);
+  background: rgba(8, 8, 8, .88);
   backdrop-filter: blur(4px);
   overflow: hidden;
 }
@@ -605,12 +739,12 @@ body.tv-theme-claro .tv-prod-thumb {
 .tv-spotlight::before {
   left: -16vmax;
   top: -14vmax;
-  background: radial-gradient(circle, rgba(255,122,26,.18) 0%, rgba(255,122,26,.04) 42%, transparent 72%);
+  background: radial-gradient(circle, rgba(203,160,72,.22) 0%, rgba(203,160,72,.05) 42%, transparent 72%);
 }
 .tv-spotlight::after {
   right: -18vmax;
   bottom: -16vmax;
-  background: radial-gradient(circle, rgba(96,165,250,.17) 0%, rgba(96,165,250,.04) 44%, transparent 74%);
+  background: radial-gradient(circle, rgba(233,216,166,.14) 0%, rgba(233,216,166,.04) 44%, transparent 74%);
 }
 .tv-spotlight.show::before,
 .tv-spotlight.show::after {
@@ -618,21 +752,21 @@ body.tv-theme-claro .tv-prod-thumb {
   animation: spotAura 8s ease-in-out infinite alternate;
 }
 .tv-spotlight.is-offer {
-  background: radial-gradient(circle at center, rgba(255,122,26,.12), rgba(5,10,20,.90));
+  background: radial-gradient(circle at center, rgba(203,160,72,.14), rgba(8,8,8,.92));
 }
 .tv-spotlight.is-destacado {
-  background: radial-gradient(circle at center, rgba(96,165,250,.10), rgba(5,10,20,.88));
+  background: radial-gradient(circle at center, rgba(233,216,166,.10), rgba(8,8,8,.90));
 }
 .tv-spotlight-card {
-  width: min(1100px, 92vw);
+  width: min(1680px, 99vw);
   border-radius: 22px;
   border: 1px solid var(--border);
   background: linear-gradient(180deg, rgba(255,255,255,.10), rgba(255,255,255,.04));
   box-shadow: 0 30px 90px rgba(0,0,0,.45);
-  padding: 28px;
+  padding: 42px;
   display: grid;
-  grid-template-columns: minmax(220px, 34%) 1fr;
-  gap: 24px;
+  grid-template-columns: minmax(700px, 62%) 1fr;
+  gap: 28px;
   align-items: center;
   transform: translateY(20px) scale(.98);
   opacity: 0;
@@ -659,23 +793,38 @@ body.tv-theme-claro .tv-prod-thumb {
 }
 .tv-spotlight-media {
   width: 100%;
-  aspect-ratio: 1 / 1;
+  aspect-ratio: auto;
+  min-height: 620px;
+  height: clamp(620px, 74vh, 980px);
   border-radius: 18px;
   overflow: hidden;
   border: 1px solid var(--border);
   background: linear-gradient(145deg, rgba(255,255,255,.12), rgba(255,255,255,.03));
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.tv-spotlight-media-bg {
+  position: absolute;
+  inset: -8%;
+  background: center / cover no-repeat;
+  filter: blur(18px) brightness(.38) saturate(.6);
+  pointer-events: none;
+  z-index: 0;
 }
 .tv-spotlight-media img {
-  width: 100%;
-  height: 100%;
+  position: relative;
+  z-index: 1;
+  width: auto;
+  height: auto;
+  max-width: calc(100% - 8px);
+  max-height: calc(100% - 8px);
   object-fit: contain;
   object-position: center;
   display: block;
-  padding: 10px;
-  transform: scale(1);
-  animation: spotZoom 8s ease-in-out infinite alternate;
+  padding: 4px;
+  transform: none;
+  animation: none;
 }
 .tv-spotlight-media-fallback {
   font-size: clamp(42px, 8vw, 76px);
@@ -684,6 +833,9 @@ body.tv-theme-claro .tv-prod-thumb {
 }
 .tv-spotlight-content {
   text-align: left;
+  min-width: 0;
+  max-width: 100%;
+  overflow: visible;
 }
 .tv-spotlight-tag {
   display: inline-block;
@@ -695,32 +847,32 @@ body.tv-theme-claro .tv-prod-thumb {
   letter-spacing: .08em;
   text-transform: uppercase;
   color: #fff;
-  background: linear-gradient(90deg, #ff7a1a, #ffb347);
+  background: linear-gradient(90deg, #8f6f2e, #cba048, #e9d8a6);
   transform: translateY(10px);
   opacity: 0;
 }
 .tv-spotlight.is-offer .tv-spotlight-card {
-  border-color: rgba(255,122,26,.28);
-  background: linear-gradient(135deg, rgba(66,24,4,.96), rgba(41,16,5,.96) 48%, rgba(22,13,10,.96));
-  box-shadow: 0 34px 96px rgba(255,122,26,.24);
+  border-color: rgba(203,160,72,.36);
+  background: linear-gradient(135deg, rgba(46,33,12,.97), rgba(30,22,10,.97) 48%, rgba(18,14,9,.98));
+  box-shadow: 0 34px 96px rgba(203,160,72,.22);
 }
 .tv-spotlight.is-offer .tv-spotlight-media {
-  background: linear-gradient(145deg, rgba(255,122,26,.18), rgba(255,255,255,.05));
-  border-color: rgba(255,122,26,.26);
+  background: linear-gradient(145deg, rgba(203,160,72,.20), rgba(255,255,255,.05));
+  border-color: rgba(203,160,72,.30);
 }
 .tv-spotlight.is-offer .tv-spotlight-tag {
-  background: linear-gradient(90deg, #ff5a1f, #ff7a1a, #ffb347);
+  background: linear-gradient(90deg, #8f6f2e, #cba048, #ead59b);
 }
 .tv-spotlight.is-offer .tv-spotlight-name {
   color: #fff4eb;
 }
 .tv-spotlight.is-offer .tv-spotlight-price {
-  color: #ffd166;
-  text-shadow: 0 0 24px rgba(255, 209, 102, .22);
+  color: #f1dc9f;
+  text-shadow: 0 0 24px rgba(241,220,159,.20);
 }
 .tv-spotlight.is-offer .tv-spotlight-old,
 .tv-spotlight.is-offer .tv-spotlight-meta {
-  color: #ffd7bf;
+  color: #f2e3bb;
 }
 .tv-spotlight.is-offer .tv-spotlight-meta {
   display: inline-flex;
@@ -728,8 +880,8 @@ body.tv-theme-claro .tv-prod-thumb {
   gap: 8px;
   padding: 8px 14px;
   border-radius: 999px;
-  background: rgba(255, 122, 26, .24);
-  border: 1px solid rgba(255, 188, 138, .48);
+  background: rgba(203,160,72,.24);
+  border: 1px solid rgba(233,216,166,.48);
   box-shadow: 0 8px 24px rgba(0,0,0,.18);
   letter-spacing: .04em;
 }
@@ -741,56 +893,119 @@ body.tv-theme-claro .tv-prod-thumb {
   opacity: .95;
 }
 .tv-spotlight.is-destacado .tv-spotlight-card {
-  border-color: rgba(96,165,250,.24);
-  background: linear-gradient(135deg, rgba(15,30,58,.97), rgba(10,24,47,.96) 50%, rgba(9,19,38,.98));
+  border-color: rgba(233,216,166,.32);
+  background: linear-gradient(135deg, rgba(34,28,16,.97), rgba(23,19,12,.97) 50%, rgba(15,13,9,.98));
 }
 .tv-spotlight.is-destacado .tv-spotlight-media {
-  background: linear-gradient(145deg, rgba(96,165,250,.16), rgba(255,255,255,.04));
-  border-color: rgba(96,165,250,.22);
+  background: linear-gradient(145deg, rgba(233,216,166,.17), rgba(255,255,255,.04));
+  border-color: rgba(233,216,166,.26);
 }
 .tv-spotlight.is-destacado .tv-spotlight-tag {
-  background: linear-gradient(90deg, #2563eb, #3b82f6, #60a5fa);
+  background: linear-gradient(90deg, #8f6f2e, #cba048, #f0dfad);
 }
 .tv-spotlight.is-destacado .tv-spotlight-price {
-  color: #7cc3ff;
+  color: #f0dfad;
 }
 .tv-spotlight-name {
-  font-size: clamp(42px, 7vw, 88px);
+  font-size: clamp(46px, 6.2vw, 100px);
   font-weight: 900;
-  line-height: 1.04;
+  line-height: 1.08;
   color: var(--text);
-  text-wrap: balance;
+  width: 100%;
+  max-width: 100%;
+  white-space: normal;
+  overflow: visible;
+  word-break: break-word;
+  overflow-wrap: anywhere;
   transform: translateY(14px);
   opacity: 0;
 }
+.tv-spotlight.is-long-name .tv-spotlight-name {
+  font-size: clamp(30px, 4.4vw, 68px);
+}
+.tv-spotlight.is-very-long-name .tv-spotlight-name {
+  font-size: clamp(24px, 3.4vw, 52px);
+}
+.tv-spotlight.is-text-heavy .tv-spotlight-card {
+  grid-template-columns: minmax(460px, 46%) 1fr;
+  gap: 22px;
+}
+.tv-spotlight.is-media-only .tv-spotlight-card {
+  width: min(1820px, 99.2vw);
+  grid-template-columns: 1fr;
+  gap: 0;
+  padding: 16px;
+  background: rgba(10,10,10,.96);
+}
+.tv-spotlight.is-media-only .tv-spotlight-content {
+  display: none;
+}
+.tv-spotlight.is-media-only .tv-spotlight-media {
+  min-height: 78vh;
+  height: 78vh;
+  border-radius: 16px;
+  background: #050505;
+}
+.tv-spotlight.is-media-only .tv-spotlight-media img,
+.tv-spotlight.is-media-only .tv-spotlight-media video {
+  max-width: calc(100% - 2px);
+  max-height: calc(100% - 2px);
+  border-radius: 12px;
+}
 .tv-spotlight-price {
   margin-top: 16px;
-  font-size: clamp(44px, 8vw, 104px);
+  font-size: clamp(50px, 7.8vw, 116px);
   font-weight: 900;
   color: var(--accent);
-  line-height: 1;
+  line-height: .96;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: visible;
+  text-overflow: initial;
+  overflow-wrap: normal;
+  word-break: keep-all;
+  text-wrap: nowrap;
+  font-variant-numeric: tabular-nums;
   transform: translateY(12px) scale(.96);
   opacity: 0;
 }
+.tv-spotlight.is-long-price .tv-spotlight-price {
+  font-size: clamp(34px, 5.2vw, 76px);
+}
+.tv-spotlight.is-very-long-price .tv-spotlight-price {
+  font-size: clamp(28px, 4.2vw, 58px);
+}
 .tv-spotlight-old {
   margin-top: 8px;
-  font-size: clamp(22px, 3vw, 36px);
+  font-size: clamp(28px, 4vw, 50px);
   color: var(--muted);
   font-weight: 800;
   text-decoration: line-through;
+  white-space: nowrap;
+  text-wrap: nowrap;
   transform: translateY(10px);
   opacity: 0;
 }
 .tv-spotlight-meta {
   margin-top: 10px;
   color: var(--muted);
-  font-size: clamp(20px, 2.6vw, 30px);
+  font-size: clamp(28px, 3.6vw, 44px);
   font-weight: 900;
   text-transform: uppercase;
   letter-spacing: .06em;
   text-shadow: 0 1px 6px rgba(0,0,0,.2);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: normal;
+  max-width: 100%;
   transform: translateY(10px);
   opacity: 0;
+}
+.tv-spotlight.show .tv-spotlight-media img {
+  animation: spotZoomCine var(--spot-zoom-duration) cubic-bezier(.22,.61,.36,1) forwards;
+}
+.tv-spotlight.show .tv-spotlight-media video {
+  animation: spotZoomCine var(--spot-zoom-duration) cubic-bezier(.22,.61,.36,1) forwards;
 }
 .tv-spotlight.show .tv-spotlight-tag {
   animation: spotFadeUp .5s ease .2s forwards;
@@ -821,6 +1036,20 @@ body.tv-theme-claro .tv-prod-thumb {
 @keyframes spotZoom {
   from { transform: scale(1); }
   to { transform: scale(1.04); }
+}
+@keyframes spotZoomSoft {
+  from { transform: scale(1); }
+  to { transform: scale(1.08); }
+}
+@keyframes spotZoomCine {
+  0% {
+    transform: scale(1);
+    transform-origin: 50% 50%;
+  }
+  100% {
+    transform: scale(var(--spot-zoom-scale));
+    transform-origin: 50% 50%;
+  }
 }
 @keyframes spotFadeUp {
   from { opacity: 0; transform: translateY(12px); }
@@ -856,6 +1085,15 @@ body.tv-theme-claro .tv-prod-thumb {
   .tv-spotlight-card {
     grid-template-columns: 1fr;
     text-align: center;
+    padding: 26px;
+  }
+  .tv-spotlight-media {
+    min-height: 340px;
+    height: clamp(340px, 52vh, 460px);
+  }
+  .tv-spotlight.is-media-only .tv-spotlight-media {
+    min-height: 52vh;
+    height: 52vh;
   }
   .tv-spotlight-content { text-align: center; }
   .tv-spotlight {
@@ -872,13 +1110,13 @@ body.tv-theme-claro .tv-prod-thumb {
 <div class="tv-wrap">
 
   <div class="tv-header">
-    <div>
-      <div class="tv-header-title" id="tvNegocio">Frigo 5 de Mayo</div>
+    <div class="tv-header-left">
+      <img src="img/logo.png?ts=<?=time()?>" alt="Logo" class="tv-header-logo">
     </div>
     <div class="tv-header-right">
       <div class="tv-header-time" id="tvHoraActual">--:--:--</div>
       <div class="tv-header-date" id="tvFechaActual">--</div>
-      <div class="tv-header-weather" id="tvWeather">Clima cargando…</div>
+      <div class="tv-header-weather" id="tvWeather"></div>
     </div>
   </div>
 
@@ -918,8 +1156,13 @@ body.tv-theme-claro .tv-prod-thumb {
 
 <script>
 const API_LP = '<?= $GLOBALS['pathJS'] ?>/api_servidor.php';
+const TV_ID = <?= json_encode($tvId !== '' ? $tvId : null, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+const TV_THEME_FORCE = <?= json_encode($tvTemaForzado, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+const TV_EMBED_MODE = <?= $tvHideHeader ? 'true' : 'false' ?>;
+const TV_SPOT_MEDIA = <?=json_encode($tvSpotMediaJs, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)?>;
 let scrollAnimationId = null;
 let scrollLastTs = 0;
+let scrollIntervalId = null;
 let refreshIntervalId = null;
 let currentRefreshMs = 60000;
 let spotlightIntervalId = null;
@@ -927,6 +1170,9 @@ let spotlightNextTimeout = null;
 let spotlightHideTimeout = null;
 let spotlightIndex = -1;
 let spotlightPool = [];
+let spotlightMixedPool = [];
+let spotlightDisparadorFn = null;
+let spotlightVideoActive = false;
 let weatherIntervalId = null;
 let currentScrollSpeed = 'medio';
 let noticiasTitulares = [];
@@ -945,6 +1191,15 @@ let weatherConfig = {
 };
 let weatherConfigKey = '';
 
+function buildApiUrl(action) {
+  const qs = new URLSearchParams();
+  qs.set('action', action);
+  if (TV_ID) {
+    qs.set('tv_id', TV_ID);
+  }
+  return `${API_LP}?${qs.toString()}`;
+}
+
 function actualizarFechaHora() {
   const ahora = new Date();
   const hora = ahora.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -954,8 +1209,8 @@ function actualizarFechaHora() {
   if (elHora) elHora.textContent = hora;
   if (elFecha) elFecha.textContent = fecha;
 }
-setInterval(actualizarFechaHora, 1000);
 actualizarFechaHora();
+setInterval(actualizarFechaHora, TV_EMBED_MODE ? 5000 : 1000);
 
 // ───── FORMATEO ─────
 const fmtPrecio = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
@@ -988,9 +1243,11 @@ async function cargarClima() {
   const el = document.getElementById('tvWeather');
   if (!el) return;
   if (!weatherConfig.activo || !Number.isFinite(weatherConfig.lat) || !Number.isFinite(weatherConfig.lon)) {
-    el.textContent = 'Clima desactivado';
+    el.textContent = '';
+    el.style.display = 'none';
     return;
   }
+  el.style.display = '';
   try {
     const u = `https://api.open-meteo.com/v1/forecast?latitude=${weatherConfig.lat}&longitude=${weatherConfig.lon}&current=temperature_2m,relative_humidity_2m&timezone=auto`;
     const r = await fetch(u, { cache: 'no-store' });
@@ -1057,7 +1314,7 @@ async function cargarNoticiasMarquesina() {
   if (!noticiasActivo || noticiasFetchInFlight) return;
   noticiasFetchInFlight = true;
   try {
-    const r = await fetch(`${API_LP}?action=tv_noticias`, { cache: 'no-store' });
+    const r = await fetch(buildApiUrl('tv_noticias'), { cache: 'no-store' });
     const d = await r.json();
     if (d?.success && d?.data) {
       const lista = Array.isArray(d.data.titulares) ? d.data.titulares : [];
@@ -1109,8 +1366,8 @@ function renderMarquesina(config) {
 
   lastMarquesinaConfig = config || null;
 
-  const mensajes = normalizarMensajesMarquesina(config?.tv_marquesina_mensajes);
-  const noticias = noticiasActivo ? (noticiasTitulares || []).map(n => `📰 ${n}`) : [];
+  const mensajes = normalizarMensajesMarquesina(config?.tv_marquesina_mensajes).map(texto => ({ tipo: 'mensaje', texto }));
+  const noticias = noticiasActivo ? (noticiasTitulares || []).map(texto => ({ tipo: 'noticia', texto })) : [];
   const items = [...mensajes, ...noticias];
 
   if (!items.length) {
@@ -1119,10 +1376,15 @@ function renderMarquesina(config) {
     return;
   }
 
-  const bloque = items.map(m => `<span class="m-msg">${esc(m)}</span>`).join('');
+  const bloque = items.map(item => {
+    if (item.tipo === 'noticia') {
+      return `<span class="m-msg noticia"><span class="m-label">Noticias del mundo</span>${esc(item.texto)}</span>`;
+    }
+    return `<span class="m-msg">${esc(item.texto)}</span>`;
+  }).join('');
   track.innerHTML = `${bloque}${bloque}`;
 
-  const dur = Math.max(26, Math.min(160, Math.round(items.join(' ').length * 0.34)));
+  const dur = Math.max(26, Math.min(160, Math.round(items.map(item => item.texto).join(' ').length * 0.34)));
   track.style.setProperty('--marq-duration', `${dur}s`);
   box.classList.add('visible');
 }
@@ -1131,20 +1393,33 @@ function renderMarquesina(config) {
 function renderPrecios(data) {
   const grupos = data.grupos || {};
   const cfg = data.config || {};
+  const tvActual = data.tv || null;
+  window.__tvConfigActual = cfg;
   const nextRefreshMs = Math.max(5000, parseInt(cfg.tv_refresh_ms || 60000, 10) || 60000);
   if (nextRefreshMs !== currentRefreshMs || !refreshIntervalId) {
     currentRefreshMs = nextRefreshMs;
     programarAutoRefresh();
   }
-  if ((cfg.tv_tema || 'oscuro') === 'claro') {
+  const temaEfectivo = (TV_THEME_FORCE === 'claro' || TV_THEME_FORCE === 'oscuro')
+    ? TV_THEME_FORCE
+    : (((cfg.tv_tema || 'oscuro') === 'claro') ? 'claro' : 'oscuro');
+  if (temaEfectivo === 'claro') {
     document.body.classList.add('tv-theme-claro');
   } else {
     document.body.classList.remove('tv-theme-claro');
   }
-  document.getElementById('tvNegocio').textContent = String(cfg.nombre_negocio || 'Negocio');
+  const tvNegocioEl = document.getElementById('tvNegocio');
+  if (tvNegocioEl) {
+    tvNegocioEl.textContent = String(cfg.nombre_negocio || 'Negocio');
+  }
+  if (tvActual && tvActual.id_tv) {
+    const tvNombre = String(tvActual.nombre || tvActual.id_tv);
+    document.title = `${String(cfg.nombre_negocio || 'Frigo 5 de Mayo')} · TV ${tvNombre}`;
+  }
   currentScrollSpeed = ['lento', 'medio', 'rapido'].includes(String(cfg.tv_scroll_speed || '').toLowerCase()) ? String(cfg.tv_scroll_speed).toLowerCase() : 'medio';
   aplicarConfigClima(cfg);
   aplicarConfigNoticias(cfg);
+  aplicarConfigZoomSpotlight(cfg);
   renderMarquesina(cfg);
 
   const categorias = Object.keys(grupos).sort((a, b) => String(a).localeCompare(String(b), 'es'));
@@ -1206,9 +1481,64 @@ function renderPrecios(data) {
   // Auto-scroll del grid
   setTimeout(iniciarScrollGrid, 800);
 
+  spotlightMixedPool = mezclarDestacadosConMultimedia(spotlightPool, TV_SPOT_MEDIA);
+
   const intervalMs = Math.max(10000, parseInt(cfg.tv_spotlight_interval_ms || 45000, 10) || 45000);
   const durationMs = Math.max(3000, parseInt(cfg.tv_spotlight_duration_ms || 9000, 10) || 9000);
   programarSpotlight(intervalMs, Math.min(durationMs, Math.max(3000, intervalMs - 1200)));
+}
+
+function mezclarDestacadosConMultimedia(productos, mediaItems) {
+  const prods = Array.isArray(productos) ? productos.slice() : [];
+  const media = Array.isArray(mediaItems) ? mediaItems.slice() : [];
+  const cfg = window.__tvConfigActual || {};
+  const cada = Math.max(1, parseInt(cfg.tv_spotlight_media_every || 2, 10) || 2);
+
+  if (!media.length) return prods;
+  if (!prods.length) return media;
+
+  const salida = [];
+  let mediaIdx = 0;
+
+  for (let i = 0; i < prods.length; i++) {
+    salida.push(prods[i]);
+    if ((i + 1) % cada === 0 && media.length) {
+      salida.push(media[mediaIdx % media.length]);
+      mediaIdx++;
+    }
+  }
+
+  if (media.length && salida.length < prods.length + media.length) {
+    salida.push(media[mediaIdx % media.length]);
+  }
+
+  return salida;
+}
+
+function aplicarConfigZoomSpotlight(cfg) {
+  const wrap = document.getElementById('tvSpotlight');
+  if (!wrap) return;
+
+  const modo = ['suave', 'medio', 'intenso', 'cinematico'].includes(String(cfg?.tv_spotlight_zoom_speed || '').toLowerCase())
+    ? String(cfg.tv_spotlight_zoom_speed).toLowerCase()
+    : 'medio';
+
+  let escala = '1.14';
+  let duracion = '7.2s';
+
+  if (modo === 'suave') {
+    escala = '1.08';
+    duracion = '9.2s';
+  } else if (modo === 'intenso') {
+    escala = '1.22';
+    duracion = '5.8s';
+  } else if (modo === 'cinematico') {
+    escala = '1.18';
+    duracion = '8.8s';
+  }
+
+  wrap.style.setProperty('--spot-zoom-scale', escala);
+  wrap.style.setProperty('--spot-zoom-duration', duracion);
 }
 
 function programarAutoRefresh() {
@@ -1216,6 +1546,30 @@ function programarAutoRefresh() {
     clearInterval(refreshIntervalId);
   }
   refreshIntervalId = setInterval(cargarPrecios, currentRefreshMs);
+}
+
+function ajustarNombreSpotlightEnLinea(nombreEl, wrap) {
+  if (!nombreEl) return;
+
+  // Clear any previously set inline styles
+  nombreEl.style.whiteSpace = '';
+  nombreEl.style.overflow = '';
+  nombreEl.style.textOverflow = '';
+  nombreEl.style.letterSpacing = '';
+  nombreEl.style.fontSize = '';
+
+  const txt = String(nombreEl.textContent || '').trim();
+  if (!txt) return;
+
+  // Use character-length thresholds (DOM measurements are unreliable
+  // when the element is hidden; wrapping handles overflow via CSS)
+  const esLargo = txt.length > 12;
+  const esMuyLargo = txt.length > 24;
+
+  if (wrap) {
+    wrap.classList.toggle('is-long-name', esLargo && !esMuyLargo);
+    wrap.classList.toggle('is-very-long-name', esMuyLargo);
+  }
 }
 
 function mostrarSpotlightProducto(prod) {
@@ -1227,82 +1581,170 @@ function mostrarSpotlightProducto(prod) {
     spotlightHideTimeout = null;
   }
 
-  wrap.classList.remove('is-hiding', 'is-offer', 'is-destacado');
+  wrap.classList.remove('is-hiding', 'is-offer', 'is-destacado', 'is-long-name', 'is-very-long-name', 'is-long-price', 'is-very-long-price', 'is-text-heavy', 'is-media-only');
   wrap.classList.add(prod.oferta ? 'is-offer' : 'is-destacado');
 
   const tagEl = wrap.querySelector('.tv-spotlight-tag');
   if (tagEl) {
-    tagEl.textContent = prod.oferta ? 'OFERTA ESPECIAL' : 'PRODUCTO DESTACADO';
+    tagEl.textContent = (prod.tipo_contenido === 'media_video' || prod.tipo_contenido === 'media_imagen')
+      ? 'PROMOCIÓN ESPECIAL'
+      : (prod.oferta ? 'OFERTA ESPECIAL' : 'PRODUCTO DESTACADO');
   }
 
-  document.getElementById('tvSpotlightName').textContent = String(prod.nombre || 'Producto');
-  document.getElementById('tvSpotlightPrice').textContent = precio(prod.precio || 0);
-
+  const nombreSpot = String(prod.nombre || 'Producto').trim();
+  const nombreEl = document.getElementById('tvSpotlightName');
+  if (nombreEl) {
+    nombreEl.textContent = nombreSpot;
+    ajustarNombreSpotlightEnLinea(nombreEl, wrap);
+  }
+  const priceEl = document.getElementById('tvSpotlightPrice');
   const oldEl = document.getElementById('tvSpotlightOld');
-  if (prod.precio_anterior && Number(prod.precio_anterior) > Number(prod.precio || 0)) {
-    oldEl.textContent = precio(prod.precio_anterior);
-    oldEl.style.display = '';
-  } else {
+  const metaEl = document.getElementById('tvSpotlightMeta');
+  const esMedia = (prod.tipo_contenido === 'media_video' || prod.tipo_contenido === 'media_imagen');
+
+  if (esMedia) {
+    wrap.classList.add('is-media-only');
+    priceEl.style.display = 'none';
     oldEl.style.display = 'none';
+    metaEl.style.display = 'none';
+  } else {
+    metaEl.style.display = '';
+    priceEl.style.display = '';
+    const precioTexto = precio(prod.precio || 0);
+    priceEl.textContent = precioTexto;
+    if (precioTexto.length >= 10) {
+      wrap.classList.add('is-long-price');
+    }
+    if (precioTexto.length >= 13) {
+      wrap.classList.add('is-very-long-price');
+    }
   }
 
-  const meta = `${prod.categoria ? String(prod.categoria).toUpperCase() + ' · ' : ''}${prod.unidad || 'x unidad'}`;
-  document.getElementById('tvSpotlightMeta').textContent = meta;
+  if (!esMedia) {
+    if (prod.precio_anterior && Number(prod.precio_anterior) > Number(prod.precio || 0)) {
+      oldEl.textContent = precio(prod.precio_anterior);
+      oldEl.style.display = '';
+    } else {
+      oldEl.style.display = 'none';
+    }
+  }
+
+  if (!esMedia) {
+    const meta = `${prod.categoria ? String(prod.categoria).toUpperCase() + ' · ' : ''}${prod.unidad || 'x unidad'}`;
+    metaEl.textContent = meta;
+    if (nombreSpot.length > 10 || meta.length > 18 || priceEl.textContent.length >= 10) {
+      wrap.classList.add('is-text-heavy');
+    }
+  }
 
   const media = document.getElementById('tvSpotlightMedia');
   if (media) {
     const foto = String(prod.foto_url || '').trim();
     if (foto !== '') {
-      media.innerHTML = `<img src="${esc(foto)}" alt="${esc(prod.nombre || 'Producto')}" onerror="this.closest('.tv-spotlight-media').innerHTML='<div class=\'tv-spotlight-media-fallback\'><i class=\'fas fa-image\'></i></div>'">`;
+      if (prod.tipo_contenido === 'media_video') {
+        media.innerHTML = `<video src="${esc(foto)}" autoplay muted playsinline style="max-width:calc(100% - 8px);max-height:calc(100% - 8px);width:auto;height:auto;border-radius:10px;"></video>`;
+        const videoEl = media.querySelector('video');
+        if (videoEl) {
+          videoEl.addEventListener('ended', () => {
+            if (spotlightHideTimeout) { clearTimeout(spotlightHideTimeout); spotlightHideTimeout = null; }
+            if (spotlightNextTimeout) { clearTimeout(spotlightNextTimeout); spotlightNextTimeout = null; }
+            ocultarSpotlight();
+            spotlightNextTimeout = setTimeout(() => {
+              if (spotlightDisparadorFn) spotlightDisparadorFn();
+            }, 450);
+          }, { once: true });
+        }
+      } else {
+        const safeUrl = foto.replace(/'/g, '%27');
+        media.style.overflow = 'hidden';
+        media.style.position = 'relative';
+        media.innerHTML = `<div class="tv-spotlight-media-bg" style="background-image:url('${safeUrl}')"></div><img src="${esc(foto)}" alt="${esc(nombreSpot || 'Producto')}" onerror="this.closest('.tv-spotlight-media').innerHTML='<div class=\'tv-spotlight-media-fallback\'><i class=\'fas fa-image\'></i></div>'">`;
+      }
     } else {
       media.innerHTML = '<div class="tv-spotlight-media-fallback"><i class="fas fa-image"></i></div>';
     }
   }
 
   wrap.classList.add('show');
+
+  // Ajuste de fuente DESPUÉS de mostrar (ahora el DOM mide bien, antes era display:none → 0)
+  requestAnimationFrame(() => {
+    const el = document.getElementById('tvSpotlightName');
+    if (!el || !el.textContent.trim()) return;
+    const content = el.closest('.tv-spotlight-content');
+    if (!content) return;
+
+    // Medir sin wrap para detectar desborde real
+    el.style.whiteSpace = 'nowrap';
+    const maxW = content.clientWidth - 8;
+    let fs = parseFloat(getComputedStyle(el).fontSize);
+    const minFs = 22;
+    let guard = 0;
+    while (el.scrollWidth > maxW && fs > minFs && guard < 80) {
+      fs -= 1.5;
+      el.style.fontSize = `${Math.round(fs)}px`;
+      guard++;
+    }
+    // Restaurar wrap por si queda alguna palabra muy larga
+    el.style.whiteSpace = '';
+  });
 }
 
 function ocultarSpotlight() {
+  spotlightVideoActive = false;
   const wrap = document.getElementById('tvSpotlight');
   if (!wrap || !wrap.classList.contains('show')) return;
 
   wrap.classList.add('is-hiding');
   setTimeout(() => {
-    wrap.classList.remove('show', 'is-hiding', 'is-offer', 'is-destacado');
+    wrap.classList.remove('show', 'is-hiding', 'is-offer', 'is-destacado', 'is-long-name', 'is-very-long-name', 'is-long-price', 'is-very-long-price', 'is-text-heavy', 'is-media-only');
   }, 320);
 }
 
 function programarSpotlight(intervalMs, durationMs) {
-  if (spotlightIntervalId) clearInterval(spotlightIntervalId);
-  spotlightIntervalId = null;
-  if (spotlightNextTimeout) {
-    clearTimeout(spotlightNextTimeout);
-    spotlightNextTimeout = null;
-  }
-  if (spotlightHideTimeout) {
-    clearTimeout(spotlightHideTimeout);
-    spotlightHideTimeout = null;
-  }
-
-  if (!Array.isArray(spotlightPool) || spotlightPool.length === 0) {
-    ocultarSpotlight();
-    return;
-  }
-
   const baseInterval = Math.max(10000, parseInt(intervalMs || 45000, 10) || 45000);
   const baseDuration = Math.max(3000, parseInt(durationMs || 9000, 10) || 9000);
 
   const disparar = () => {
-    spotlightIndex = (spotlightIndex + 1) % spotlightPool.length;
-    const duracionActual = msSpotRandom(baseDuration, 0.72, 1.28, 3000, Math.max(3200, baseInterval - 1200));
-    const proximoEn = msSpotRandom(baseInterval, 0.66, 1.34, 9000);
+    spotlightVideoActive = false;
+    spotlightIndex = (spotlightIndex + 1) % spotlightMixedPool.length;
 
-    mostrarSpotlightProducto(spotlightPool[spotlightIndex]);
+    const prodActual = spotlightMixedPool[spotlightIndex];
+    mostrarSpotlightProducto(prodActual);
     if (spotlightHideTimeout) clearTimeout(spotlightHideTimeout);
-    spotlightHideTimeout = setTimeout(ocultarSpotlight, duracionActual);
 
-    spotlightNextTimeout = setTimeout(disparar, proximoEn);
+    if (prodActual.tipo_contenido === 'media_video') {
+      // Videos: esperamos que termine naturalmente (evento 'ended')
+      // El fallback de 5 min es solo por si el video falla al cargar
+      spotlightVideoActive = true;
+      spotlightHideTimeout = setTimeout(() => {
+        spotlightVideoActive = false;
+        ocultarSpotlight();
+        if (spotlightNextTimeout) clearTimeout(spotlightNextTimeout);
+        spotlightNextTimeout = setTimeout(disparar, 1500);
+      }, 300000);
+    } else {
+      // Productos: tiempos exactos, sin aleatorización
+      spotlightHideTimeout = setTimeout(ocultarSpotlight, baseDuration);
+      spotlightNextTimeout = setTimeout(disparar, baseInterval);
+    }
   };
+
+  // Actualizamos el disparador (lo usa el listener 'ended' del video)
+  spotlightDisparadorFn = disparar;
+
+  // Si hay un video reproduciéndose, NO interrumpimos —
+  // el evento 'ended' llamará al nuevo disparar cuando termine.
+  if (spotlightVideoActive) return;
+
+  if (spotlightIntervalId) { clearInterval(spotlightIntervalId); spotlightIntervalId = null; }
+  if (spotlightNextTimeout) { clearTimeout(spotlightNextTimeout); spotlightNextTimeout = null; }
+  if (spotlightHideTimeout) { clearTimeout(spotlightHideTimeout); spotlightHideTimeout = null; }
+
+  if (!Array.isArray(spotlightMixedPool) || spotlightMixedPool.length === 0) {
+    ocultarSpotlight();
+    return;
+  }
 
   spotlightNextTimeout = setTimeout(disparar, rnd(4500, 9000));
 }
@@ -1330,10 +1772,26 @@ function iniciarScrollGrid() {
   body.insertAdjacentHTML('beforeend', filasOriginales);
 
   const loopHeight = Math.max(1, (grid.scrollHeight - grid.clientHeight) / 2);
-  const speedMap = { lento: 18, medio: 30, rapido: 46 }; // px/seg
+  const speedMap = TV_EMBED_MODE
+    ? { lento: 12, medio: 20, rapido: 30 }
+    : { lento: 18, medio: 30, rapido: 46 }; // px/seg
   const pxPerSecond = speedMap[currentScrollSpeed] || speedMap.medio;
   let pos = 0;
   scrollLastTs = 0;
+
+  if (TV_EMBED_MODE) {
+    const tickMs = 120;
+    const delta = pxPerSecond * (tickMs / 1000);
+    scrollIntervalId = setInterval(() => {
+      if (!grid || !grid.isConnected) {
+        detenerScrollGrid();
+        return;
+      }
+      pos = (pos + delta) % loopHeight;
+      grid.scrollTop = pos;
+    }, tickMs);
+    return;
+  }
 
   const step = (ts) => {
     if (!grid || !grid.isConnected) return;
@@ -1358,13 +1816,17 @@ function detenerScrollGrid() {
     cancelAnimationFrame(scrollAnimationId);
     scrollAnimationId = null;
   }
+  if (scrollIntervalId) {
+    clearInterval(scrollIntervalId);
+    scrollIntervalId = null;
+  }
   scrollLastTs = 0;
 }
 
 // ───── FETCH Y CICLO ─────
 async function cargarPrecios() {
   try {
-    const r = await fetch(`${API_LP}?action=lista_precios`, { cache: 'no-store' });
+    const r = await fetch(buildApiUrl('lista_precios'), { cache: 'no-store' });
     const d = await r.json();
     if (!d.success || !d.data) {
       detenerScrollGrid();

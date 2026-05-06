@@ -1,4 +1,9 @@
-<?php include('includes.php');
+<?php
+// POS legacy retirado: redirigir al flujo actual de caja.
+header('Location: cajero.php', true, 302);
+exit;
+
+include('includes.php');
 
 // Verificar sesión
 $idUsuario = isset($_SESSION['login']['idUsuario']) ? $_SESSION['login']['idUsuario'] : 0;
@@ -21,6 +26,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['finalizarVenta'])) {
         $telefonoCliente = isset($_POST['telefonoCliente']) && trim($_POST['telefonoCliente']) != '' ? trim($_POST['telefonoCliente']) : null;
         $idMetodoPago = intval($_POST['idMetodoPago']);
         $observaciones = isset($_POST['observaciones']) && trim($_POST['observaciones']) != '' ? trim($_POST['observaciones']) : null;
+        $idCliente = isset($_POST['idCliente']) && intval($_POST['idCliente']) > 0 ? (int)$_POST['idCliente'] : null;
         
         // Usuario asignado (opcional)
         $idUsuarioVenta = isset($_POST['idUsuarioVenta']) && $_POST['idUsuarioVenta'] !== ''
@@ -50,6 +56,12 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['finalizarVenta'])) {
           ':total' => $total,
           ':origen' => 'manual'
         ];
+        
+        // Agregar idCliente si existe
+        if ($idCliente && in_array('idCliente', $cols)) {
+          $insertCols[] = 'idCliente';
+          $params[':idCliente'] = $idCliente;
+        }
 
         // fechaAlta se usa como NOW() en SQL
 
@@ -94,6 +106,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['finalizarVenta'])) {
           if ($c === 'nota' && isset($params[':nota'])) { $sqlVals[] = ':nota'; continue; }
           if ($c === 'celular' && isset($params[':celular'])) { $sqlVals[] = ':celular'; continue; }
           if ($c === 'idUsuario' && isset($params[':idUsuario'])) { $sqlVals[] = ':idUsuario'; continue; }
+          if ($c === 'idCliente' && isset($params[':idCliente'])) { $sqlVals[] = ':idCliente'; continue; }
           if ($c === 'codVenta') { $sqlVals[] = ':codVenta'; continue; }
           if ($c === 'nombre') { $sqlVals[] = ':nombre'; continue; }
           if ($c === 'total') { $sqlVals[] = ':total'; continue; }
@@ -102,6 +115,27 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['finalizarVenta'])) {
 
         $sql = 'INSERT INTO ventas (' . implode(',', $sqlCols) . ') VALUES (' . implode(',', $sqlVals) . ')';
         $stmt = $pdo->prepare($sql);
+
+        $pdo->exec("CREATE TABLE IF NOT EXISTS stock_salidas_mercaderia (
+          idSalidaStock INT NOT NULL AUTO_INCREMENT,
+          idVenta INT DEFAULT NULL,
+          idProducto INT NOT NULL,
+          idProductoStock INT DEFAULT NULL,
+          cantidad DECIMAL(12,3) NOT NULL,
+          precioVenta DECIMAL(12,2) NOT NULL DEFAULT 0,
+          costoUnitario DECIMAL(12,2) DEFAULT NULL,
+          costoTotal DECIMAL(14,2) DEFAULT NULL,
+          idUsuario INT DEFAULT NULL,
+          detalle VARCHAR(500) DEFAULT NULL,
+          fechaAlta TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (idSalidaStock),
+          KEY idx_stock_salidas_producto (idProducto),
+          KEY idx_stock_salidas_venta (idVenta),
+          KEY idx_stock_salidas_fecha (fechaAlta)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
+        try { $pdo->exec("ALTER TABLE venta_detalle ADD COLUMN IF NOT EXISTS costoUnitario DECIMAL(12,2) NULL DEFAULT NULL AFTER precio"); } catch (Exception $e) {}
+        try { $pdo->exec("ALTER TABLE venta_detalle ADD COLUMN IF NOT EXISTS costoTotal DECIMAL(14,2) NULL DEFAULT NULL AFTER costoUnitario"); } catch (Exception $e) {}
+
         $pdo->beginTransaction();
         $stmt->execute($params);
         $idVenta = (int)$pdo->lastInsertId();
@@ -117,22 +151,35 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['finalizarVenta'])) {
         if (in_array('codSubProd', $colsVD)) $vdCols[] = 'codSubProd';
         if (in_array('idProductoStock', $colsVD)) $vdCols[] = 'idProductoStock';
         if (in_array('idFraccionamiento', $colsVD)) $vdCols[] = 'idFraccionamiento';
+        if (in_array('costoUnitario', $colsVD)) $vdCols[] = 'costoUnitario';
+        if (in_array('costoTotal', $colsVD)) $vdCols[] = 'costoTotal';
 
         $vdSql = 'INSERT INTO venta_detalle (' . implode(',', $vdCols) . ') VALUES (' . implode(',', array_map(function($c){ return ':' . $c; }, $vdCols)) . ')';
         $vdStmt = $pdo->prepare($vdSql);
 
+        // Requiere precios.php para getPrecioParaCliente()
+        require_once __DIR__ . "/clases/precios.php";
+        
         foreach ($carrito as $item) {
           $idProducto = (int)$item['idProducto'];
           $cantidad = (float)$item['cantidad'];
-          $precioUnit = (float)$item['precio'];
+          
+          // Usar precio por cliente si existe cliente seleccionado
+          if ($idCliente) {
+            $precioUnit = (float)getPrecioParaCliente($idProducto, $idCliente);
+          } else {
+            $precioUnit = (float)$item['precio'];
+          }
           $totalLinea = (float)$item['subtotal'];
           $idPS = isset($item['idProductoStock']) && $item['idProductoStock'] ? (int)$item['idProductoStock'] : null;
           $idFrac = isset($item['idFraccionamiento']) && $item['idFraccionamiento'] ? (int)$item['idFraccionamiento'] : null;
 
           // Datos del producto para completar opcionales
-          $prodStmt = $pdo->prepare('SELECT nombre, detalle, codProd, codSubProd FROM productos WHERE idProducto = :id');
+          $prodStmt = $pdo->prepare('SELECT nombre, detalle, codProd, codSubProd, precioCosto FROM productos WHERE idProducto = :id');
           $prodStmt->execute([':id'=>$idProducto]);
           $pinfo = $prodStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+          $costoUnitario = isset($item['costoUnitario']) ? (float)$item['costoUnitario'] : (float)($pinfo['precioCosto'] ?? 0);
+          $costoTotal = $costoUnitario > 0 ? ($costoUnitario * $cantidad) : 0;
 
           $vdParams = [
             ':idVenta' => $idVenta,
@@ -147,8 +194,24 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['finalizarVenta'])) {
           if (in_array('codSubProd',$vdCols)) { $vdParams[':codSubProd'] = $pinfo['codSubProd'] ?? null; }
           if (in_array('idProductoStock',$vdCols)) { $vdParams[':idProductoStock'] = $idPS; }
           if (in_array('idFraccionamiento',$vdCols)) { $vdParams[':idFraccionamiento'] = $idFrac; }
+          if (in_array('costoUnitario',$vdCols)) { $vdParams[':costoUnitario'] = $costoUnitario > 0 ? $costoUnitario : null; }
+          if (in_array('costoTotal',$vdCols)) { $vdParams[':costoTotal'] = $costoTotal > 0 ? $costoTotal : null; }
 
           $vdStmt->execute($vdParams);
+
+          $stmtSalida = $pdo->prepare("INSERT INTO stock_salidas_mercaderia (idVenta, idProducto, idProductoStock, cantidad, precioVenta, costoUnitario, costoTotal, idUsuario, detalle)
+            VALUES (:idVenta, :idProducto, :idProductoStock, :cantidad, :precioVenta, :costoUnitario, :costoTotal, :idUsuario, :detalle)");
+          $stmtSalida->execute([
+            ':idVenta' => $idVenta,
+            ':idProducto' => $idProducto,
+            ':idProductoStock' => $idPS,
+            ':cantidad' => $cantidad,
+            ':precioVenta' => $precioUnit,
+            ':costoUnitario' => $costoUnitario > 0 ? $costoUnitario : null,
+            ':costoTotal' => $costoTotal > 0 ? $costoTotal : null,
+            ':idUsuario' => $idUsuarioVenta !== null ? $idUsuarioVenta : $idUsuario,
+            ':detalle' => 'Venta #' . $idVenta,
+          ]);
 
           if ($idPS) {
             $stmtStock = $pdo->prepare("UPDATE producto_stock SET vendido = 1 WHERE idProductoStock = :id");
@@ -432,10 +495,37 @@ try {
               <form method="post" id="formVenta">
                 <input type="hidden" name="carritoData" id="carritoData">
                 <input type="hidden" name="totalVenta" id="totalVentaInput">
+                <input type="hidden" name="idCliente" id="idCliente" value="">
+                
+                <!-- Búsqueda de cliente existente -->
+                <div class="form-group">
+                  <label>Cliente Mayorista (opcional - aplica precios especiales)</label>
+                  <div class="input-group">
+                    <input type="text" id="buscarCliente" class="form-control" placeholder="Buscar por nombre, ID, teléfono...">
+                    <span class="input-group-btn">
+                      <button type="button" class="btn btn-default" onclick="abrirBuscadorCliente()">
+                        <i class="fa fa-search"></i> Buscar
+                      </button>
+                    </span>
+                  </div>
+                  <small class="form-text text-muted">Presione Enter o haga clic en Buscar. Seleccione un cliente para aplicar precios mayoristas.</small>
+                  
+                  <!-- Resultados de búsqueda -->
+                  <div id="resultadosCliente" class="list-group mt-2" style="display: none; max-height: 200px; overflow-y: auto;">
+                  </div>
+                  
+                  <!-- Cliente seleccionado -->
+                  <div id="clienteSeleccionado" class="alert alert-info mt-2" style="display: none;">
+                    <strong>Cliente seleccionado:</strong> <span id="nombreClienteSeleccionado"></span>
+                    <button type="button" class="btn btn-sm btn-warning float-right" onclick="limpiarClienteSeleccionado()">
+                      Cambiar
+                    </button>
+                  </div>
+                </div>
                 
                 <div class="form-group">
                   <label>Nombre del Cliente <span class="text-danger">*</span></label>
-                  <input type="text" name="nombreCliente" class="form-control" placeholder="Ingrese el nombre" required>
+                  <input type="text" name="nombreCliente" id="nombreCliente" class="form-control" placeholder="Ingrese el nombre" required>
                 </div>
                 
                 <div class="row">
@@ -857,4 +947,82 @@ function cargarFraccionamientosProducto(index, idProducto){
       actualizarCarrito();
     });
 }
+
+// Funciones para búsqueda y selección de cliente mayorista
+function abrirBuscadorCliente() {
+  const query = document.getElementById('buscarCliente').value.trim();
+  if (query.length < 2) {
+    alert('Ingrese al menos 2 caracteres para buscar');
+    return;
+  }
+  
+  fetch('api_servidor.php?action=buscar_clientes&query=' + encodeURIComponent(query), {
+    credentials: 'same-origin'
+  })
+  .then(r => r.ok ? r.json() : Promise.reject())
+  .then(data => {
+    const results = data.clientes || [];
+    const resultDiv = document.getElementById('resultadosCliente');
+    
+    if (results.length === 0) {
+      resultDiv.innerHTML = '<div class="list-group-item">No se encontraron clientes</div>';
+      resultDiv.style.display = 'block';
+      return;
+    }
+    
+    let html = '';
+    results.forEach(cliente => {
+      html += `
+        <a href="javascript:void(0)" class="list-group-item" onclick="seleccionarCliente(${cliente.idCliente}, '${cliente.nombre.replace(/'/g, "\\'")}', '${cliente.telefono || ''}')">
+          <strong>${cliente.nombre}</strong><br>
+          <small class="text-muted">
+            ID: ${cliente.idCliente} | 
+            Teléfono: ${cliente.telefono || 'N/A'} | 
+            Dirección: ${cliente.direccion || 'N/A'}
+          </small>
+        </a>
+      `;
+    });
+    
+    resultDiv.innerHTML = html;
+    resultDiv.style.display = 'block';
+  })
+  .catch(err => {
+    console.error('Error buscando clientes:', err);
+    document.getElementById('resultadosCliente').innerHTML = '<div class="list-group-item text-danger">Error al buscar clientes</div>';
+    document.getElementById('resultadosCliente').style.display = 'block';
+  });
+}
+
+function seleccionarCliente(idCliente, nombre, telefono) {
+  document.getElementById('idCliente').value = idCliente;
+  document.getElementById('nombreCliente').value = nombre;
+  document.getElementById('nombreClienteSeleccionado').textContent = nombre;
+  document.getElementById('clienteSeleccionado').style.display = 'block';
+  document.getElementById('resultadosCliente').style.display = 'none';
+  document.getElementById('buscarCliente').value = '';
+}
+
+function limpiarClienteSeleccionado() {
+  document.getElementById('idCliente').value = '';
+  document.getElementById('nombreCliente').value = '';
+  document.getElementById('clienteSeleccionado').style.display = 'none';
+  document.getElementById('buscarCliente').value = '';
+  document.getElementById('resultadosCliente').innerHTML = '';
+  document.getElementById('resultadosCliente').style.display = 'none';
+}
+
+// Enter en campo de búsqueda dispara búsqueda
+document.addEventListener('DOMContentLoaded', function() {
+  const buscarInput = document.getElementById('buscarCliente');
+  if (buscarInput) {
+    buscarInput.addEventListener('keypress', function(e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        abrirBuscadorCliente();
+      }
+    });
+  }
+});
+
 </script>

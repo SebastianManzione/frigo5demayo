@@ -5,17 +5,17 @@
    Cajero – variables y layout dentro de AdminLTE
    ====================================================== */
 :root {
-  --cj-bg:      #0f1117;
-  --cj-surface: #1a1d27;
-  --cj-surface2:#22263a;
-  --cj-border:  #2e3347;
-  --cj-accent:  #6366f1;
-  --cj-accent2: #4f46e5;
+  --cj-bg:      #eef3fb;
+  --cj-surface: #ffffff;
+  --cj-surface2:#f4f7fd;
+  --cj-border:  #c9d6ea;
+  --cj-accent:  #2563eb;
+  --cj-accent2: #1d4ed8;
   --cj-success: #16a34a;
   --cj-warn:    #d97706;
   --cj-danger:  #dc2626;
-  --cj-text:    #e2e8f0;
-  --cj-muted:   #8b95a8;
+  --cj-text:    #0f172a;
+  --cj-muted:   #526079;
   --cj-radius:  10px;
 }
 
@@ -29,6 +29,30 @@
   color: var(--cj-text);
   font-family: 'Segoe UI', system-ui, sans-serif;
   font-size: 14px;
+}
+
+/* Modo oscuro opcional */
+.cajero-wrap.modo-oscuro {
+  --cj-bg: #0f1117;
+  --cj-surface: #1a1d27;
+  --cj-surface2: #22263a;
+  --cj-border: #2e3347;
+  --cj-accent: #6366f1;
+  --cj-accent2: #4f46e5;
+  --cj-text: #e2e8f0;
+  --cj-muted: #8b95a8;
+}
+
+/* Modo diurno de alto contraste para reducir fatiga visual */
+.cajero-wrap.modo-contraste {
+  --cj-bg: #ffffff;
+  --cj-surface: #ffffff;
+  --cj-surface2: #f8fafc;
+  --cj-border: #94a3b8;
+  --cj-accent: #1d4ed8;
+  --cj-accent2: #1e40af;
+  --cj-text: #0b1220;
+  --cj-muted: #334155;
 }
 
 /* ---- Barra superior interna del cajero ---- */
@@ -47,7 +71,7 @@
   font-size: 12px;
   font-weight: 700;
   color: var(--cj-muted);
-  background: rgba(255,255,255,.06);
+  background: #eef3ff;
   border: 1px solid var(--cj-border);
   border-radius: 999px;
   padding: 4px 10px;
@@ -57,12 +81,18 @@
   font-size: 12px; padding: 4px 10px; border-radius: 20px;
   background: var(--cj-success); color: #fff; font-weight: 600; cursor: pointer;
 }
-.turno-badge.cerrado { background: #374151; color: var(--cj-muted); }
+.turno-badge.cerrado { background: #dbe4f5; color: #334155; }
 .cj-topbar button {
   background: var(--cj-surface2); border: 1px solid var(--cj-border);
   color: var(--cj-text); padding: 5px 12px; border-radius: 6px; cursor: pointer; font-size: 13px;
 }
 .cj-topbar button:hover { border-color: var(--cj-accent); color: var(--cj-accent); }
+.cj-topbar .btn-oscuro.active,
+.cj-topbar .btn-contraste.active {
+  border-color: var(--cj-accent);
+  color: var(--cj-accent);
+  background: rgba(37,99,235,.1);
+}
 
 /* ---- Layout dos columnas ---- */
 .cj-main {
@@ -79,6 +109,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-height: 0;
 }
 .ventas-toolbar {
   display: flex;
@@ -89,6 +120,7 @@
   flex: 1;
   overflow-y: auto;
   padding-right: 2px;
+  min-height: 0;
 }
 .panel-ventas .panel-title {
   font-size: 12px; color: var(--cj-muted); text-transform: uppercase;
@@ -97,21 +129,86 @@
 .panel-ventas .panel-title button {
   background: none; border: none; color: var(--cj-accent); cursor: pointer; font-size: 11px;
 }
+.pend-secciones {
+  display: inline-flex;
+  gap: 6px;
+}
+.pend-secciones .sec-btn {
+  border: 1px solid var(--cj-border);
+  background: var(--cj-surface2);
+  color: var(--cj-muted);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.pend-secciones .sec-btn .sec-count {
+  margin-left: 4px;
+  font-weight: 900;
+}
+.pend-secciones .sec-btn.active {
+  border-color: #2563eb;
+  background: rgba(37, 99, 235, 0.12);
+  color: #1e40af;
+}
+
+.scan-ticket-row {
+  display: flex;
+  gap: 8px;
+  margin: 2px 0 6px;
+  flex-shrink: 0;
+}
+.scan-ticket-row input {
+  flex: 1;
+  background: var(--cj-surface2);
+  border: 1px solid var(--cj-border);
+  color: var(--cj-text);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+  outline: none;
+  box-shadow: inset 0 0 0 1px transparent;
+}
+.scan-ticket-row input:focus {
+  border-color: var(--cj-accent);
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.14);
+}
+.scan-ticket-row button {
+  background: var(--cj-surface2);
+  border: 1px solid var(--cj-border);
+  color: var(--cj-text);
+  border-radius: 8px;
+  padding: 0 14px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+}
+.scan-ticket-row button:hover {
+  border-color: var(--cj-accent);
+  color: #1e40af;
+}
+.scan-ticket-hint {
+  font-size: 10px;
+  color: var(--cj-muted);
+  margin-top: -4px;
+  margin-bottom: 4px;
+}
 
 .turno-live-box {
   background: var(--cj-surface);
   border: 1px solid var(--cj-border);
   border-radius: 10px;
-  padding: 10px;
-  margin-bottom: 2px;
+  padding: 8px;
+  margin-bottom: 0;
   flex-shrink: 0;
 }
 .turno-live-title {
-  font-size: 11px;
+  font-size: 10px;
   color: var(--cj-muted);
   text-transform: uppercase;
   letter-spacing: 1px;
-  margin-bottom: 8px;
+  margin-bottom: 5px;
 }
 .turno-live-row {
   display: flex;
@@ -124,7 +221,7 @@
 .turno-live-row:last-child { border-bottom: none; }
 .turno-live-row.total {
   font-weight: 800;
-  color: #fff;
+  color: var(--cj-text);
   margin-top: 4px;
   padding-top: 8px;
   border-top: 1px solid var(--cj-border);
@@ -145,11 +242,11 @@
 }
 
 .mov-list {
-  margin-top: 8px;
-  max-height: 180px;
+  margin-top: 6px;
+  max-height: 96px;
   overflow-y: auto;
   border-top: 1px solid rgba(255,255,255,.06);
-  padding-top: 6px;
+  padding-top: 4px;
 }
 .mov-item {
   display: flex;
@@ -162,7 +259,8 @@
 }
 .mov-item:last-child { border-bottom: none; }
 .mov-item .mi-left { color: var(--cj-muted); }
-.mov-item .mi-right { font-weight: 700; color: #fff; }
+.mov-item .mi-right { font-weight: 700; color: var(--cj-text); }
+.mov-item .mi-meta { font-size: 10px; color: #94a3b8; margin-top: 2px; }
 .mov-badge {
   font-size: 10px;
   border-radius: 10px;
@@ -173,14 +271,27 @@
 .mov-badge.confirmado { background: #14532d; color: #86efac; }
 .mov-badge.rechazado { background: #7f1d1d; color: #fecaca; }
 
+
 .venta-card {
   background: var(--cj-surface); border: 2px solid var(--cj-border);
   border-radius: var(--cj-radius); padding: 12px 14px; cursor: pointer;
   transition: border-color .15s, background .15s;
 }
-.venta-card:hover          { border-color: var(--cj-accent); background: #1e2236; }
-.venta-card.selected       { border-color: var(--cj-accent); background: #1e2236; box-shadow: 0 0 0 1px rgba(99,102,241,.25); }
+.venta-card:hover          { border-color: var(--cj-accent); background: #eef4ff; }
+.venta-card.selected       { border-color: var(--cj-accent); background: #e8f0ff; box-shadow: 0 0 0 1px rgba(37,99,235,.25); }
 .venta-card.parcial        { border-left: 4px solid var(--cj-warn); }
+.venta-card.bloqueado,
+.pedido-prep-card.bloqueado,
+.ingreso-lote-card.bloqueado {
+  opacity: .72;
+  cursor: not-allowed;
+}
+.venta-card.bloqueado:hover,
+.pedido-prep-card.bloqueado:hover,
+.ingreso-lote-card.bloqueado:hover {
+  border-color: var(--cj-border);
+  background: var(--cj-surface);
+}
 .venta-card .vc-top        { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .venta-card .vc-id         { font-weight: 700; font-size: 13px; }
 .venta-card .vc-id-tech    { font-size: 10px; color: var(--cj-muted); }
@@ -189,12 +300,108 @@
 .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
 .venta-card .vc-total      { margin-top: 6px; display: flex; justify-content: space-between; align-items: baseline; }
 .venta-card .vc-total .lbl { font-size: 11px; color: var(--cj-muted); }
-.venta-card .vc-total .val { font-size: 17px; font-weight: 800; color: #fff; }
+.venta-card .vc-total .val { font-size: 17px; font-weight: 800; color: var(--cj-text); }
 .venta-card .vc-saldo      { font-size: 11px; color: var(--cj-warn); font-weight: 600; }
 .venta-card .vc-estado     { font-size: 10px; padding: 2px 6px; border-radius: 10px; background: #374151; color: var(--cj-muted); }
 .venta-card .vc-estado.parcial { background: #78350f; color: #fbbf24; }
+.reserva-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 800;
+  border-radius: 999px;
+  padding: 3px 8px;
+  margin-top: 8px;
+}
+.reserva-badge.otro { background: #7f1d1d; color: #fecaca; }
+.reserva-badge.propia { background: #14532d; color: #86efac; }
 .badge-count { background: var(--cj-danger); color: #fff; font-size: 11px; font-weight: 700; border-radius: 10px; padding: 1px 6px; }
 .empty-list { color: var(--cj-muted); text-align: center; padding: 40px 0; font-size: 13px; }
+
+#seccion-ingresos,
+#seccion-ventas,
+#seccion-pedidos {
+  min-height: 0;
+}
+
+@media (max-height: 820px) {
+  .turno-live-box { padding: 6px 8px; }
+  .mov-list { max-height: 72px; }
+  .scan-ticket-hint { display: none; }
+}
+
+.ingreso-lote-card {
+  background: var(--cj-surface);
+  border: 2px solid #334155;
+  border-radius: var(--cj-radius);
+  padding: 10px 12px;
+  margin-bottom: 8px;
+}
+.ingreso-lote-card .il-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.ingreso-lote-card .il-id { font-size: 13px; font-weight: 800; color: var(--cj-text); }
+.ingreso-lote-card .il-meta { font-size: 11px; color: var(--cj-muted); }
+.ingreso-lote-card .il-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--cj-text);
+  margin-top: 2px;
+}
+.ingreso-lote-card .il-btn {
+  margin-top: 8px;
+  border: 1px solid var(--cj-accent);
+  background: rgba(37, 99, 235, 0.12);
+  color: var(--cj-accent2);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.ingreso-lote-card .il-btn:hover {
+  background: rgba(37, 99, 235, 0.18);
+  color: var(--cj-accent2);
+}
+.ingreso-lote-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 8px;
+}
+.ingreso-lote-actions .il-btn { margin-top: 0; width: 100%; }
+.ingreso-lote-actions .il-btn.detalle {
+  border-color: #64748b;
+  background: rgba(100, 116, 139, 0.1);
+  color: #334155;
+}
+.ingreso-lote-actions .il-btn.detalle:hover {
+  background: rgba(100, 116, 139, 0.3);
+}
+.ingreso-lote-actions .il-btn[disabled] {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+/* ---- Pedidos de Preparación ---- */
+.pedido-prep-card {
+  background: var(--cj-surface);
+  border: 2px solid #16a34a;
+  border-radius: var(--cj-radius);
+  padding: 10px 14px;
+  margin-bottom: 8px;
+  cursor: pointer;
+  transition: border-color .15s, background .15s;
+}
+.pedido-prep-card:hover { background: #ecfdf3; border-color: #22c55e; }
 
 /* ---- Panel de cobro ---- */
 .panel-cobro {
@@ -224,7 +431,7 @@
   margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center;
 }
 .cobro-total-box .ctb-lbl { font-size: 12px; color: var(--cj-muted); }
-.cobro-total-box .ctb-val { font-size: 22px; font-weight: 900; color: #fff; }
+.cobro-total-box .ctb-val { font-size: 22px; font-weight: 900; color: var(--cj-text); }
 .cobro-total-box .ctb-saldo { font-size: 13px; color: var(--cj-warn); font-weight: 700; }
 
 .pago-inputs { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
@@ -268,7 +475,7 @@
   font-size: 13px; display: flex; flex-direction: column; gap: 4px;
 }
 .cobro-summary .cs-row          { display: flex; justify-content: space-between; }
-.cobro-summary .cs-row.highlight { color: #fff; font-weight: 700; }
+.cobro-summary .cs-row.highlight { color: var(--cj-text); font-weight: 700; }
 .cobro-summary .cs-row.warn      { color: var(--cj-warn); }
 .cobro-summary .cs-row.vuelto    { color: #4ade80; font-size: 15px; font-weight: 800; }
 
@@ -328,6 +535,93 @@
 .cj-btn-primary:hover { background: var(--cj-accent2); }
 .cj-btn-secondary { background: var(--cj-surface2); border: 1px solid var(--cj-border); color: var(--cj-text); }
 
+.cliente-picker-box {
+  width: min(760px, 96vw);
+}
+.cliente-picker-search {
+  position: sticky;
+  top: 0;
+  background: var(--cj-surface);
+  z-index: 2;
+  padding-bottom: 8px;
+}
+.cliente-picker-search input {
+  width: 100%;
+  background: var(--cj-surface2);
+  border: 1px solid var(--cj-border);
+  color: var(--cj-text);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 14px;
+  outline: none;
+}
+.cliente-picker-search input:focus {
+  border-color: var(--cj-accent);
+}
+.cliente-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 46vh;
+  overflow-y: auto;
+  padding-right: 4px;
+  margin-top: 6px;
+}
+.cliente-picker-item {
+  border: 1px solid var(--cj-border);
+  background: var(--cj-surface2);
+  border-radius: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+  transition: border-color .12s, transform .12s, background .12s;
+}
+.cliente-picker-item:hover {
+  border-color: var(--cj-accent);
+  transform: translateY(-1px);
+}
+.cliente-picker-item.active {
+  border-color: #2563eb;
+  background: rgba(37, 99, 235, 0.1);
+}
+.cliente-picker-item .cp-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.cliente-picker-item .cp-nombre {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--cj-text);
+}
+.cliente-picker-item .cp-id {
+  font-size: 11px;
+  color: var(--cj-muted);
+}
+.cliente-picker-item .cp-meta {
+  font-size: 12px;
+  color: var(--cj-muted);
+  line-height: 1.35;
+}
+.cliente-picker-item .cp-badge {
+  font-size: 10px;
+  font-weight: 800;
+  border-radius: 999px;
+  padding: 3px 8px;
+  border: 1px solid #14532d;
+  color: #86efac;
+  background: rgba(20, 83, 45, 0.25);
+}
+.cliente-picker-empty {
+  font-size: 13px;
+  color: var(--cj-muted);
+  text-align: center;
+  border: 1px dashed var(--cj-border);
+  border-radius: 10px;
+  padding: 22px 10px;
+}
+
 /* Arqueo */
 .arqueo-metodo { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--cj-border); font-size: 13px; color: var(--cj-text); }
 .arqueo-metodo .am-color { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 6px; }
@@ -355,12 +649,16 @@
     <span class="sep"></span>
     <div id="cj-clock" style="font-size:13px;color:var(--cj-muted);"></div>
     &nbsp;
+    <button id="btn-oscuro" class="btn-oscuro" onclick="toggleModoOscuro()">Modo oscuro: OFF</button>
+    <button id="btn-contraste" class="btn-contraste" onclick="toggleModoContraste()">Contraste: normal</button>
     <button onclick="location.href='caja_reportes'">Reportes</button>
+<?php if (((int)($_SESSION['login']['rol'] ?? 0)) !== 5): ?>
+    <button onclick="location.href='buzon_admin'">Buzón Admin</button>
+<?php endif; ?>
     <button id="btn-movimiento" style="display:none;" onclick="abrirModalMovimiento()">Movimiento</button>
     <button id="btn-cerrar-turno" style="display:none;" onclick="abrirModalCierre()">Cerrar Turno</button>
   </div>
 
-  <!-- Layout principal -->
   <div class="cj-main">
 
     <!-- Columna izquierda: ventas pendientes -->
@@ -371,14 +669,45 @@
         <div class="mov-list" id="movimientos-turno-list"></div>
       </div>
       <div class="panel-title ventas-toolbar">
-        <span>Ventas por cobrar</span>
-        <span id="badge-count" class="badge-count" style="display:none"></span>
+        <span>Pendientes</span>
+        <span id="badge-total-pendientes" class="badge-count" style="display:none;background:#475569;margin-left:6px;"></span>
         <span style="flex:1"></span>
+        <span class="pend-secciones">
+          <button id="sec-ingresos" class="sec-btn" onclick="setSeccionPendientes('ingresos')">Ingresos <span id="sec-count-ingresos" class="sec-count">0</span></button>
+          <button id="sec-ventas" class="sec-btn active" onclick="setSeccionPendientes('ventas')">Ventas <span id="sec-count-ventas" class="sec-count">0</span></button>
+          <button id="sec-pedidos" class="sec-btn" onclick="setSeccionPendientes('pedidos')">
+            &#127859; Pedidos
+            <span id="badge-pedidos-prep" class="sec-count">0</span>
+          </button>
+        </span>
         <span style="font-size:10px;color:var(--cj-muted);">Auto 8s</span>
-        <button onclick="cargarVentas()">&#8635; Actualizar</button>
+        <button onclick="cargarPendientes()">&#8635; Actualizar</button>
       </div>
+      <div class="scan-ticket-row">
+        <input id="scan-ticket" type="text" placeholder="Escanear lote / ticket" onkeydown="onScanTicketKeydown(event)" autocomplete="off" />
+        <button type="button" onclick="buscarPorScanInput()">Buscar</button>
+      </div>
+      <div class="scan-ticket-hint">Lector USB: escaneá el código y Enter. Para lotes acepta LOTE-123 o 123.</div>
       <div class="ventas-list-wrap">
-        <div id="lista-ventas"></div>
+        <div id="seccion-ingresos" style="display:none;">
+          <div class="panel-title" style="margin-top:4px;margin-bottom:6px;">
+            <span>Lotes de ingreso pendientes</span>
+          </div>
+          <div id="lista-ingresos" style="margin-bottom:12px;"></div>
+        </div>
+        <div id="seccion-ventas">
+          <div class="panel-title" style="margin-top:4px;margin-bottom:6px;">
+            <span>Ventas pendientes</span>
+          </div>
+          <div id="lista-ventas"></div>
+        </div>
+        <div id="seccion-pedidos" style="display:none;">
+          <div class="panel-title" style="margin-top:4px;margin-bottom:6px;">
+            <span>Pedidos preparados para cobrar</span>
+            <a href="pedidos_preparacion" target="_blank" style="font-size:10px;color:var(--cj-accent);margin-left:8px;">+ Nuevo pedido</a>
+          </div>
+          <div id="lista-pedidos-prep"></div>
+        </div>
       </div>
     </div>
 
@@ -397,6 +726,11 @@
           <div>
             <div class="ch-id"   id="cobro-id"></div>
             <div class="ch-vend" id="cobro-vend"></div>
+            <div id="cobro-cliente" style="font-size:12px;color:var(--cj-muted);margin-top:4px;"></div>
+            <div id="cobro-cliente-actions" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" onclick="abrirAsignadorClienteVenta()" style="background:#1f2937;border:1px solid #334155;color:#e2e8f0;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;">Asignar cliente</button>
+              <button type="button" onclick="quitarClienteVenta()" style="background:#3f1d1d;border:1px solid #7f1d1d;color:#fecaca;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;">Quitar cliente</button>
+            </div>
           </div>
           <button class="ch-close" onclick="cerrarCobro()">&#10005;</button>
         </div>
@@ -480,6 +814,7 @@
     </div>
     <div class="cj-modal-actions">
       <button class="cj-btn-secondary" onclick="cerrarModalCierre()">Cancelar</button>
+      <button class="cj-btn-warning" onclick="imprimirCierre()" title="Imprimir recibo 80mm"><i class="fas fa-print"></i> Imprimir</button>
       <button class="cj-btn-primary"   onclick="cerrarTurno()">Confirmar Cierre</button>
     </div>
   </div>
@@ -495,17 +830,33 @@
         <option value="ingreso">Ingreso manual</option>
         <option value="egreso">Egreso manual</option>
         <option value="tirada_buzon">Tirada al buzón</option>
+        <option value="cobro_cta_cte">Cobro cuenta corriente</option>
       </select>
     </div>
+
+    <!-- Sección solo visible para cobro_cta_cte -->
+    <div id="div-cta-cte-seccion" style="display:none;">
+      <div class="cj-form-row">
+        <label>Buscar cliente</label>
+        <input type="text" id="inp-ctacte-buscar" placeholder="Nombre, ID o teléfono..." autocomplete="off"
+               oninput="onBuscarClienteCtaCte(this.value)" />
+      </div>
+      <div id="ctacte-lista-clientes" style="max-height:160px;overflow-y:auto;border:1px solid var(--cj-border);border-radius:6px;margin-bottom:8px;display:none;"></div>
+      <div id="ctacte-cliente-seleccionado" style="display:none;background:var(--cj-surface2);border:1px solid var(--cj-border);border-radius:6px;padding:8px 10px;margin-bottom:8px;font-size:13px;"></div>
+    </div>
+
     <div class="cj-form-row">
       <label>Monto ($)</label>
       <input type="number" id="inp-mov-monto" min="0.01" step="0.01" placeholder="0.00" />
+      <div id="div-mov-recomendado" style="display:none;margin-top:6px;font-size:12px;color:#666;">
+        <small>💡 Sugerencia: <strong id="monto-recomendado">$0</strong> <a href="#" onclick="copiarMontoRecomendado(event)" style="color:#0066cc;text-decoration:none;cursor:pointer;">usar</a></small>
+      </div>
     </div>
     <div class="cj-form-row">
-      <label>Método</label>
+      <label>Método de pago</label>
       <select id="inp-mov-metodo"></select>
     </div>
-    <div class="cj-form-row">
+    <div id="div-mov-referencia-row" class="cj-form-row">
       <label>Referencia</label>
       <input type="text" id="inp-mov-referencia" placeholder="Ej: retiro interno / sobre seguridad" />
     </div>
@@ -516,6 +867,23 @@
     <div class="cj-modal-actions">
       <button class="cj-btn-secondary" onclick="cerrarModalMovimiento()">Cancelar</button>
       <button class="cj-btn-primary" onclick="registrarMovimientoCaja()">Guardar Movimiento</button>
+    </div>
+  </div>
+</div>
+
+<!-- ====== MODAL: Asignar cliente a venta ====== -->
+<div class="cj-modal-overlay hidden" id="modal-cliente-venta">
+  <div class="cj-modal-box cliente-picker-box">
+    <h2>Asignar cliente a venta</h2>
+    <div class="cliente-picker-search">
+      <input type="text" id="inp-cliente-venta-buscar" placeholder="Buscar por nombre, ID, teléfono o dirección..." autocomplete="off" />
+    </div>
+    <div id="cliente-venta-lista" class="cliente-picker-list">
+      <div class="cliente-picker-empty">Escribí para buscar clientes.</div>
+    </div>
+    <div class="cj-modal-actions">
+      <button class="cj-btn-secondary" onclick="cerrarAsignadorClienteVenta()">Cancelar</button>
+      <button class="cj-btn-primary" id="btn-asignar-cliente-venta" onclick="confirmarAsignacionClienteVenta()" disabled>Asignar cliente</button>
     </div>
   </div>
 </div>
@@ -537,8 +905,77 @@ const CAJERO_ACTUAL = {
 };
 
 const cajaOwnerEl = document.getElementById('cj-caja-owner');
+const cajeroWrapEl = document.querySelector('.cajero-wrap');
+const btnOscuro = document.getElementById('btn-oscuro');
+const btnContraste = document.getElementById('btn-contraste');
+const STORAGE_TEMA = 'cajero_tema_visual_v1';
+const STORAGE_CONTRASTE_LEGACY = 'cajero_alto_contraste_v1';
 if (cajaOwnerEl) {
   cajaOwnerEl.textContent = `Caja de: ${CAJERO_ACTUAL.nombre || 'Cajero'} (#${CAJERO_ACTUAL.id || 0})`;
+}
+
+function aplicarTemaVisual(modo) {
+  if (!cajeroWrapEl) return;
+  const tema = ['claro', 'oscuro', 'contraste'].includes(modo) ? modo : 'claro';
+  cajeroWrapEl.classList.remove('modo-oscuro', 'modo-contraste');
+  if (tema === 'oscuro') {
+    cajeroWrapEl.classList.add('modo-oscuro');
+  } else if (tema === 'contraste') {
+    cajeroWrapEl.classList.add('modo-contraste');
+  }
+  cajeroWrapEl.dataset.temaVisual = tema;
+
+  if (btnOscuro) {
+    const oscuroActivo = tema === 'oscuro';
+    btnOscuro.classList.toggle('active', oscuroActivo);
+    btnOscuro.textContent = oscuroActivo ? 'Modo oscuro: ON' : 'Modo oscuro: OFF';
+    btnOscuro.setAttribute('aria-pressed', oscuroActivo ? 'true' : 'false');
+    btnOscuro.title = oscuroActivo ? 'Desactivar modo oscuro' : 'Activar modo oscuro';
+  }
+
+  if (btnContraste) {
+    const contrasteActivo = tema === 'contraste';
+    btnContraste.classList.toggle('active', contrasteActivo);
+    btnContraste.textContent = contrasteActivo ? 'Contraste: alto' : 'Contraste: normal';
+    btnContraste.setAttribute('aria-pressed', contrasteActivo ? 'true' : 'false');
+    btnContraste.title = contrasteActivo ? 'Desactivar alto contraste' : 'Activar alto contraste';
+  }
+}
+
+function temaVisualActual() {
+  if (!cajeroWrapEl) return 'claro';
+  return String(cajeroWrapEl.dataset.temaVisual || 'claro');
+}
+
+function guardarTemaVisual(modo) {
+  try {
+    localStorage.setItem(STORAGE_TEMA, modo);
+  } catch (_) {}
+}
+
+function cargarTemaVisual() {
+  let tema = 'oscuro'; // por defecto arranca en modo oscuro
+  try {
+    const guardado = String(localStorage.getItem(STORAGE_TEMA) || '').trim();
+    if (guardado) {
+      tema = guardado;
+    } else if (localStorage.getItem(STORAGE_CONTRASTE_LEGACY) === '1') {
+      tema = 'contraste';
+    }
+  } catch (_) {}
+  aplicarTemaVisual(tema);
+}
+
+function toggleModoOscuro() {
+  const prox = temaVisualActual() === 'oscuro' ? 'claro' : 'oscuro';
+  aplicarTemaVisual(prox);
+  guardarTemaVisual(prox);
+}
+
+function toggleModoContraste() {
+  const prox = temaVisualActual() === 'contraste' ? 'claro' : 'contraste';
+  aplicarTemaVisual(prox);
+  guardarTemaVisual(prox);
 }
 
 let turnoActual        = null;
@@ -546,6 +983,113 @@ let ventaSeleccionada  = null;
 let metodosPago        = [];
 let montosPago         = {};
 let ventasPendientes   = [];
+let clienteCtaCteSeleccionado = null;
+let timerBusquedaCtaCte = null;
+let lotesIngresoPendientes = [];
+let seccionPendientesActiva = 'ventas';
+let clientesBusquedaAsignador = [];
+let clienteAsignadorSeleccionado = null;
+let timerBusquedaClienteVenta = null;
+let scanFocusTimer = null;
+let loteIngresoReservadoId = 0;
+const INTERVALO_PENDIENTES_MS = 8000;
+
+function nombreCajeroReserva() {
+  return String((turnoActual && turnoActual.nombre_cajero) || CAJERO_ACTUAL.nombre || 'Cajero').trim();
+}
+
+function tieneReservaActiva(item) {
+  return (parseInt(item?.reservado_por_cajero_id || 0, 10) || 0) > 0 && String(item?.reservado_at || '').trim() !== '';
+}
+
+function reservaTomadaPorOtro(item) {
+  const idCajeroReserva = parseInt(item?.reservado_por_cajero_id || 0, 10) || 0;
+  return tieneReservaActiva(item) && idCajeroReserva > 0 && idCajeroReserva !== (CAJERO_ACTUAL.id || 0);
+}
+
+function reservaTomadaPorMi(item) {
+  return tieneReservaActiva(item) && (parseInt(item?.reservado_por_cajero_id || 0, 10) || 0) === (CAJERO_ACTUAL.id || 0);
+}
+
+function renderReservaBadge(item, textoLibre = '') {
+  if (reservaTomadaPorOtro(item)) {
+    return `<div class="reserva-badge otro">Tomado por ${escapeHtmlTicket(item.reservado_por_cajero_nombre || 'otro cajero')}</div>`;
+  }
+  if (reservaTomadaPorMi(item)) {
+    return '<div class="reserva-badge propia">Tomado por vos</div>';
+  }
+  return textoLibre ? `<div class="reserva-badge propia">${escapeHtmlTicket(textoLibre)}</div>` : '';
+}
+
+function actualizarResumenPendientes() {
+  const ventas = Array.isArray(ventasPendientes) ? ventasPendientes.length : 0;
+  const ingresos = Array.isArray(lotesIngresoPendientes) ? lotesIngresoPendientes.length : 0;
+  const pedidos = Array.isArray(pedidosPreparadosCajero) ? pedidosPreparadosCajero.length : 0;
+  const totalPendientes = ventas + ingresos + pedidos;
+
+  const ventasTomadas = Array.isArray(ventasPendientes) ? ventasPendientes.filter(reservaTomadaPorOtro).length : 0;
+  const ingresosTomados = Array.isArray(lotesIngresoPendientes) ? lotesIngresoPendientes.filter(reservaTomadaPorOtro).length : 0;
+  const pedidosTomados = Array.isArray(pedidosPreparadosCajero) ? pedidosPreparadosCajero.filter(reservaTomadaPorOtro).length : 0;
+
+  const kpiVentas = document.getElementById('kpi-ventas-pendientes');
+  const kpiIngresos = document.getElementById('kpi-ingresos-pendientes');
+  const kpiPedidos = document.getElementById('kpi-pedidos-pendientes');
+  const metaVentas = document.getElementById('kpi-ventas-meta');
+  const metaIngresos = document.getElementById('kpi-ingresos-meta');
+  const metaPedidos = document.getElementById('kpi-pedidos-meta');
+  const badgeTotal = document.getElementById('badge-total-pendientes');
+  const countVentas = document.getElementById('sec-count-ventas');
+  const countIngresos = document.getElementById('sec-count-ingresos');
+  const countPedidos = document.getElementById('badge-pedidos-prep');
+
+  if (kpiVentas) kpiVentas.textContent = String(ventas);
+  if (kpiIngresos) kpiIngresos.textContent = String(ingresos);
+  if (kpiPedidos) kpiPedidos.textContent = String(pedidos);
+  if (badgeTotal) {
+    badgeTotal.style.display = totalPendientes > 0 ? '' : 'none';
+    badgeTotal.textContent = `Total ${totalPendientes}`;
+    badgeTotal.title = `Pendientes: ${totalPendientes}`;
+  }
+  if (countVentas) countVentas.textContent = String(ventas);
+  if (countIngresos) countIngresos.textContent = String(ingresos);
+  if (countPedidos) countPedidos.textContent = String(pedidos);
+
+  if (metaVentas) metaVentas.textContent = ventasTomadas > 0 ? `${ventasTomadas} tomadas por otra caja` : (ventas > 0 ? 'Listas para cobrar' : 'Sin ventas en espera');
+  if (metaIngresos) metaIngresos.textContent = ingresosTomados > 0 ? `${ingresosTomados} en proceso por otra caja` : (ingresos > 0 ? 'Listos para ingresar' : 'Sin lotes para procesar');
+  if (metaPedidos) metaPedidos.textContent = pedidosTomados > 0 ? `${pedidosTomados} tomados por otra caja` : (pedidos > 0 ? 'Listos para pasar a cobro' : 'Sin pedidos listos');
+}
+
+async function reservarVenta(ventaId) {
+  return api('reserve_venta', {
+    venta_id: ventaId,
+    id_cajero: CAJERO_ACTUAL.id,
+    nombre_cajero: nombreCajeroReserva()
+  }, 'POST');
+}
+
+async function liberarVenta(ventaId) {
+  if (!ventaId || !CAJERO_ACTUAL.id) return;
+  await api('release_venta', {
+    venta_id: ventaId,
+    id_cajero: CAJERO_ACTUAL.id
+  }, 'POST');
+}
+
+async function reservarLoteIngreso(idLote) {
+  return api('reserve_ingreso_lote', {
+    idLote,
+    id_cajero: CAJERO_ACTUAL.id,
+    nombre_cajero: nombreCajeroReserva()
+  }, 'POST');
+}
+
+async function liberarLoteIngreso(idLote) {
+  if (!idLote || !CAJERO_ACTUAL.id) return;
+  await api('release_ingreso_lote', {
+    idLote,
+    id_cajero: CAJERO_ACTUAL.id
+  }, 'POST');
+}
 
 // Reloj
 const cjClock = document.getElementById('cj-clock');
@@ -553,24 +1097,229 @@ setInterval(() => { cjClock.textContent = new Date().toLocaleTimeString('es-AR')
 
 // ── Inicialización ────────────────────────────────────────────
 async function init() {
-    await Promise.all([cargarMetodosPago(), cargarEstadoTurno(), cargarVentas()]);
-    setInterval(cargarVentas, 8000);
+    configurarModalClienteVenta();
+  cargarTemaVisual();
+    await Promise.all([cargarMetodosPago(), cargarEstadoTurno(), cargarPendientes()]);
+    setSeccionPendientes('ventas');
+    instalarFocoScanner();
+    setInterval(cargarPendientes, INTERVALO_PENDIENTES_MS);
   setInterval(cargarEstadoTurno, 10000);
+}
+
+function obtenerInputScanner() {
+  return document.getElementById('scan-ticket');
+}
+
+function puedeTomarFocoScanner() {
+  const active = document.activeElement;
+  if (document.querySelector('.swal2-container.swal2-shown')) return false;
+  if (!active) return true;
+  const tag = String(active.tagName || '').toUpperCase();
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+    return active.id === 'scan-ticket';
+  }
+  return true;
+}
+
+function enfocarScanner(force = false) {
+  const inp = obtenerInputScanner();
+  if (!inp) return;
+  if (!force && !puedeTomarFocoScanner()) return;
+  try {
+    inp.focus({ preventScroll: true });
+  } catch (_) {
+    inp.focus();
+  }
+}
+
+function programarFocoScanner(delay = 120, force = false) {
+  if (scanFocusTimer) clearTimeout(scanFocusTimer);
+  scanFocusTimer = setTimeout(function () {
+    enfocarScanner(force);
+  }, delay);
+}
+
+function instalarFocoScanner() {
+  programarFocoScanner(120, true);
+  document.addEventListener('click', function (ev) {
+    const target = ev && ev.target ? ev.target : null;
+    if (!target) return;
+    if (target.closest('.swal2-container')) return;
+    if (target.closest('input, textarea, select')) return;
+    programarFocoScanner(80, true);
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) programarFocoScanner(120, true);
+  });
+}
+
+function setSeccionPendientes(seccion) {
+  const validos = ['ingresos', 'ventas', 'pedidos'];
+  seccionPendientesActiva = validos.includes(seccion) ? seccion : 'ventas';
+  const secIng = document.getElementById('seccion-ingresos');
+  const secVen = document.getElementById('seccion-ventas');
+  const secPed = document.getElementById('seccion-pedidos');
+  const btnIng = document.getElementById('sec-ingresos');
+  const btnVen = document.getElementById('sec-ventas');
+  const btnPed = document.getElementById('sec-pedidos');
+  if (secIng) secIng.style.display = seccionPendientesActiva === 'ingresos' ? '' : 'none';
+  if (secVen) secVen.style.display = seccionPendientesActiva === 'ventas'   ? '' : 'none';
+  if (secPed) secPed.style.display = seccionPendientesActiva === 'pedidos'  ? '' : 'none';
+  if (btnIng) btnIng.classList.toggle('active', seccionPendientesActiva === 'ingresos');
+  if (btnVen) btnVen.classList.toggle('active', seccionPendientesActiva === 'ventas');
+  if (btnPed) btnPed.classList.toggle('active', seccionPendientesActiva === 'pedidos');
+}
+
+async function cargarPendientes() {
+  await Promise.all([cargarVentas(), cargarLotesIngresoPendientes(), cargarPedidosPreparados()]);
+}
+
+// ── Pedidos de Preparación ────────────────────────────────────
+let pedidosPreparadosCajero = [];
+let pedidoPrepActivoId = null;  // ID del pedido que se está cobrando
+
+async function cargarPedidosPreparados() {
+  try {
+    const res = await fetch('ctrl/ctrl_pedidos_preparacion.php?action=obtener_pedidos');
+    const data = await res.json();
+    if (!data.success) return;
+    pedidosPreparadosCajero = (data.data || []).filter(p => p.estado === 'preparado');
+    renderPedidosPreparados();
+  } catch (e) {}
+}
+
+function renderPedidosPreparados() {
+  const el     = document.getElementById('lista-pedidos-prep');
+  const badge  = document.getElementById('badge-pedidos-prep');
+  if (!el) return;
+
+  const count = pedidosPreparadosCajero.length;
+  if (badge) {
+    badge.textContent = String(count);
+  }
+
+  if (count === 0) {
+    el.innerHTML = '<div class="empty-list"><i class="fas fa-check-double"></i><br>Sin pedidos preparados</div>';
+    actualizarResumenPendientes();
+    return;
+  }
+
+  el.innerHTML = pedidosPreparadosCajero.map(p => {
+    const bloqueado = reservaTomadaPorOtro(p);
+    const tipoPrecio = String(p.tipoPrecio || 'minorista').toLowerCase() === 'mayorista' ? 'Mayorista' : 'Minorista';
+    const tipoColor  = tipoPrecio === 'Mayorista' ? '#fdba74' : '#cbd5e1';
+    const items = (p.detalle || []).map(i =>
+      `<div style="font-size:12px;color:#94a3b8;padding:2px 0;">• ${escapeHtmlTicket(i.nombre)}: <strong>${fmtCantStock(i.cantidad)}</strong></div>`
+    ).join('');
+    const obs = p.observaciones
+      ? `<div style="font-size:11px;color:#64748b;font-style:italic;margin-top:4px;">${escapeHtmlTicket(p.observaciones)}</div>`
+      : '';
+    return `<div class="venta-card${bloqueado ? ' bloqueado' : ''}" style="border-left:4px solid #16a34a;margin-bottom:8px;"${bloqueado ? '' : ` onclick="cargarPedidoEnCajero(${p.idPedidoPrep})"`}>
+      <div class="vc-top">
+        <span class="vc-id">🥩 ${escapeHtmlTicket(p.codPedido)}</span>
+        <span class="vc-hora" style="font-size:11px;">Preparado ✓</span>
+      </div>
+      <div style="font-size:12px;color:#94a3b8;margin-top:3px;">
+        <i class="fas fa-user" style="margin-right:4px;"></i>${escapeHtmlTicket(p.nombreCliente)}
+      </div>
+      <div style="font-size:11px;color:${tipoColor};margin-top:2px;">
+        <i class="fas fa-tags" style="margin-right:4px;"></i>${tipoPrecio}
+      </div>
+      ${items}
+      ${obs}
+      <div class="vc-total" style="margin-top:6px;">
+        <span class="lbl">Total estimado</span>
+        <span class="val">$${fmt(p.total)}</span>
+      </div>
+      ${renderReservaBadge(p, bloqueado ? '' : 'Listo para pasar a caja')}
+    </div>`;
+  }).join('');
+  actualizarResumenPendientes();
+}
+
+async function cargarPedidoEnCajero(idPedidoPrep) {
+  const pedido = pedidosPreparadosCajero.find(p => parseInt(p.idPedidoPrep || 0, 10) === parseInt(idPedidoPrep || 0, 10));
+  if (pedido && reservaTomadaPorOtro(pedido)) {
+    await swalCj({ icon: 'warning', title: 'Pedido tomado', text: `Ese pedido ya lo está atendiendo ${pedido.reservado_por_cajero_nombre || 'otro cajero'}.` });
+    await cargarPedidosPreparados();
+    return;
+  }
+  const btn = event && event.currentTarget ? event.currentTarget : null;
+
+  try {
+    // Crear la balmanz_venta desde el pedido
+    const fd = new FormData();
+    fd.append('action', 'crear_balmanz_venta');
+    fd.append('idPedidoPrep', idPedidoPrep);
+
+    const res = await fetch('ctrl/ctrl_pedidos_preparacion.php', { method: 'POST', body: fd });
+    const data = await res.json();
+
+    if (!data.success) {
+      swalCj({ icon: 'error', title: 'Error', text: data.error || 'No se pudo cargar el pedido' });
+      await cargarPedidosPreparados();
+      await cargarVentas();
+      return;
+    }
+
+    const ventaId = data.data.venta_id;
+    pedidoPrepActivoId = idPedidoPrep;  // Recordar para vincular después de cobrar
+
+    // Actualizar lista y cargar en panel de cobro sin cambiar la pestaña activa
+    await cargarVentas();
+    await seleccionarVenta(ventaId, { yaReservada: true });
+
+  } catch (e) {
+    swalCj({ icon: 'error', title: 'Error de red', text: 'No se pudo conectar con el servidor' });
+  }
 }
 
 // ── Helper API ────────────────────────────────────────────────
 async function api(action, params = {}, method = 'GET') {
-    const url = API + '?action=' + encodeURIComponent(action);
-    if (method === 'POST') {
-        const r = await fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json; charset=utf-8' },
-            body: JSON.stringify(params)
-        });
-        return r.json();
+  const urlBase = API + '?action=' + encodeURIComponent(action);
+  const parseJsonSeguro = async (response) => {
+    const raw = await response.text();
+    try {
+      return JSON.parse(raw);
+    } catch (_) {
+      const ini = raw.indexOf('{');
+      const fin = raw.lastIndexOf('}');
+      if (ini !== -1 && fin > ini) {
+        try {
+          return JSON.parse(raw.slice(ini, fin + 1));
+        } catch (__e) {
+          // continúa a error normal
+        }
+      }
+      return {
+        success: false,
+        action,
+        error: `Respuesta inválida del servidor (${action})`,
+        rawSnippet: String(raw || '').slice(0, 240)
+      };
     }
+  };
+
+  try {
+    if (method === 'POST') {
+      const r = await fetch(urlBase, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json; charset=utf-8' },
+        body: JSON.stringify(params)
+      });
+      return await parseJsonSeguro(r);
+    }
+
     const qs = Object.entries(params).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
-    return fetch(url + (qs ? '&' + qs : '')).then(r => r.json());
+    const r = await fetch(urlBase + (qs ? '&' + qs : ''));
+    return await parseJsonSeguro(r);
+  } catch (e) {
+    return {
+      success: false,
+      action,
+      error: `Error de red (${action}): ${e?.message || e}`
+    };
+  }
 }
 
 // ── m&eacute;todos de pago ─────────────────────────────────────────────
@@ -643,8 +1392,15 @@ function renderMovimientosTurno(movs) {
     const tipo = String(m.tipo || '').replace('_', ' ');
     const estado = String(m.estado || 'pendiente');
     const sobre = parseInt(m.numero_sobre || 0) > 0 ? `Sobre #${m.numero_sobre} · ` : '';
+    const adminControl = String(m.admin_control_nombre || '').trim();
+    let controlTxt = '';
+    if (adminControl && estado === 'confirmado') {
+      controlTxt = `<div class="mi-meta">Aprobado por ${escapeHtmlTicket(adminControl)}</div>`;
+    } else if (adminControl && estado === 'rechazado') {
+      controlTxt = `<div class="mi-meta">Rechazado por ${escapeHtmlTicket(adminControl)}</div>`;
+    }
     return `<div class="mov-item">
-      <div class="mi-left">${sobre}${tipo}<span class="mov-badge ${estado}">${estado}</span></div>
+      <div class="mi-left">${sobre}${tipo}<span class="mov-badge ${estado}">${estado}</span>${controlTxt}</div>
       <div class="mi-right">$${fmt(m.monto || 0)}</div>
     </div>`;
   }).join('');
@@ -672,6 +1428,10 @@ function abrirModalMovimiento() {
   document.getElementById('inp-mov-monto').value = '';
   document.getElementById('inp-mov-referencia').value = '';
   document.getElementById('inp-mov-descripcion').value = '';
+  clienteCtaCteSeleccionado = null;
+  document.getElementById('inp-ctacte-buscar').value = '';
+  document.getElementById('ctacte-lista-clientes').style.display = 'none';
+  document.getElementById('ctacte-cliente-seleccionado').style.display = 'none';
   onTipoMovimientoChange();
   document.getElementById('modal-movimiento').classList.remove('hidden');
 }
@@ -684,15 +1444,42 @@ function onTipoMovimientoChange() {
   const tipo = document.getElementById('inp-mov-tipo').value;
   const selMetodo = document.getElementById('inp-mov-metodo');
   const ref = document.getElementById('inp-mov-referencia');
+  const divRecomendado = document.getElementById('div-mov-recomendado');
+  const seccionCtaCte = document.getElementById('div-cta-cte-seccion');
+  const divRefRow = document.getElementById('div-mov-referencia-row');
   const efectivo = metodosPago.find(m => String(m.codigo || '').toLowerCase() === 'efectivo');
+
+  // Ocultar / mostrar sección cta cte
+  seccionCtaCte.style.display = tipo === 'cobro_cta_cte' ? 'block' : 'none';
+  divRefRow.style.display = tipo === 'cobro_cta_cte' ? 'none' : 'block';
+
   if (tipo === 'tirada_buzon') {
     if (efectivo) selMetodo.value = String(efectivo.id_metodo_pago);
     selMetodo.disabled = true;
     ref.placeholder = 'El sistema asigna número de sobre correlativo';
+    if (turnoActual) {
+      const montoRecomendado = parseFloat(turnoActual.efectivo_esperado || 0);
+      document.getElementById('monto-recomendado').textContent = '$' + fmt(montoRecomendado);
+      divRecomendado.style.display = 'block';
+    } else {
+      divRecomendado.style.display = 'none';
+    }
+  } else if (tipo === 'cobro_cta_cte') {
+    selMetodo.disabled = false;
+    divRecomendado.style.display = 'none';
+    ref.placeholder = '';
   } else {
     selMetodo.disabled = false;
     ref.placeholder = 'Referencia opcional';
+    divRecomendado.style.display = 'none';
   }
+}
+
+function copiarMontoRecomendado(e) {
+  e.preventDefault();
+  const montoText = document.getElementById('monto-recomendado').textContent || '$0';
+  const montoValue = parseFloat(montoText.replace('$', '').replace(',', '.')) || 0;
+  document.getElementById('inp-mov-monto').value = montoValue.toFixed(2);
 }
 
 async function registrarMovimientoCaja() {
@@ -702,6 +1489,13 @@ async function registrarMovimientoCaja() {
   const idMetodo = parseInt(document.getElementById('inp-mov-metodo').value) || 0;
   const referencia = document.getElementById('inp-mov-referencia').value.trim();
   const descripcion = document.getElementById('inp-mov-descripcion').value.trim();
+
+  // ── Cobro cuenta corriente ──────────────────────────────
+  if (tipo === 'cobro_cta_cte') {
+    await registrarCobroCtaCte(monto, idMetodo, descripcion);
+    return;
+  }
+
   if (monto <= 0) {
     swalCj({ icon: 'warning', title: 'Ingresá un monto válido' });
     return;
@@ -722,6 +1516,116 @@ async function registrarMovimientoCaja() {
   cerrarModalMovimiento();
   await swalCj({ icon: 'success', title: 'Movimiento guardado', text: res?.data?.mensaje || 'Registrado correctamente', timer: 2200, showConfirmButton: false });
   await cargarEstadoTurno();
+}
+
+// ── Funciones cobro cuenta corriente ───────────────────────────────────────
+
+function onBuscarClienteCtaCte(query) {
+  if (timerBusquedaCtaCte) clearTimeout(timerBusquedaCtaCte);
+  const lista = document.getElementById('ctacte-lista-clientes');
+  if (!String(query || '').trim()) {
+    lista.style.display = 'none';
+    return;
+  }
+  timerBusquedaCtaCte = setTimeout(() => buscarClientesCtaCte(query), 300);
+}
+
+async function buscarClientesCtaCte(query) {
+  const lista = document.getElementById('ctacte-lista-clientes');
+  const q = String(query || '').trim();
+  if (q.length < 2) { lista.style.display = 'none'; return; }
+  lista.style.display = 'block';
+  lista.innerHTML = '<div style="padding:8px;font-size:12px;color:var(--cj-muted);">Buscando...</div>';
+  const res = await api('buscar_clientes', { query: q, limit: 40 });
+  const clientes = (res.success && Array.isArray(res.data))
+    ? res.data.filter(c => parseInt(c.ctaCte || 0) === 1)
+    : [];
+  if (!clientes.length) {
+    lista.innerHTML = '<div style="padding:8px;font-size:12px;color:var(--cj-muted);">Sin clientes con cta. cte. activa.</div>';
+    return;
+  }
+  lista.innerHTML = clientes.map(c => {
+    const id = parseInt(c.idCliente || 0);
+    const nombre = escapeHtmlTicket(String(c.nombre || 'Cliente'));
+    const saldo = parseFloat(c.saldoCtaCte || 0);
+    const saldoColor = saldo > 0 ? '#f87171' : '#86efac';
+    const saldoTxt = saldo > 0 ? `-$${fmt(saldo)}` : `+$${fmt(Math.abs(saldo))}`;
+    return `<div onclick="seleccionarClienteCtaCte(${id})"
+      style="padding:8px 10px;cursor:pointer;border-bottom:1px solid var(--cj-border);display:flex;justify-content:space-between;align-items:center;"
+      onmouseover="this.style.background='var(--cj-surface2)'" onmouseout="this.style.background=''">
+      <div>
+        <div style="font-weight:600;font-size:13px;">${nombre}</div>
+        <div style="font-size:11px;color:var(--cj-muted);">ID #${id}</div>
+      </div>
+      <div style="font-size:13px;font-weight:700;color:${saldoColor};">Saldo: ${saldoTxt}</div>
+    </div>`;
+  }).join('');
+}
+
+function seleccionarClienteCtaCte(idCliente) {
+  const lista = document.getElementById('ctacte-lista-clientes');
+  lista.style.display = 'none';
+  // Fetch fresh data
+  api('buscar_clientes', { query: String(idCliente), limit: 1 }).then(res => {
+    const clientes = (res.success && Array.isArray(res.data)) ? res.data : [];
+    const c = clientes.find(x => parseInt(x.idCliente) === parseInt(idCliente));
+    if (!c) return;
+    clienteCtaCteSeleccionado = c;
+    const saldo = parseFloat(c.saldoCtaCte || 0);
+    const saldoColor = saldo > 0 ? '#f87171' : 'var(--cj-success)';
+    const saldoTxt = saldo > 0 ? `Debe $${fmt(saldo)}` : `A favor $${fmt(Math.abs(saldo))}`;
+    const box = document.getElementById('ctacte-cliente-seleccionado');
+    box.style.display = 'block';
+    box.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div>
+          <strong>${escapeHtmlTicket(String(c.nombre || 'Cliente'))}</strong>
+          <span style="font-size:11px;color:var(--cj-muted);margin-left:6px;">ID #${idCliente}</span>
+        </div>
+        <div style="color:${saldoColor};font-weight:700;">${saldoTxt}</div>
+      </div>`;
+    document.getElementById('inp-ctacte-buscar').value = String(c.nombre || '');
+    if (saldo > 0) {
+      document.getElementById('inp-mov-monto').value = saldo.toFixed(2);
+    }
+  });
+}
+
+async function registrarCobroCtaCte(monto, idMetodo, descripcion) {
+  if (!clienteCtaCteSeleccionado) {
+    swalCj({ icon: 'warning', title: 'Seleccioná un cliente con cuenta corriente' });
+    return;
+  }
+  if (monto <= 0) {
+    swalCj({ icon: 'warning', title: 'Ingresá un monto válido' });
+    return;
+  }
+  const res = await api('cobro_cta_cte_cajero', {
+    id_turno_caja: turnoActual.id_turno_caja,
+    id_cajero: CAJERO_ACTUAL.id,
+    id_cliente: parseInt(clienteCtaCteSeleccionado.idCliente),
+    id_metodo_pago: idMetodo,
+    monto,
+    descripcion
+  }, 'POST');
+  if (!res.success) {
+    swalCj({ icon: 'error', title: res.error || 'No se pudo registrar el cobro' });
+    return;
+  }
+  cerrarModalMovimiento();
+  const d = res.data || {};
+  const imprimir = await swalCj({
+    icon: 'success',
+    title: 'Cobro registrado',
+    text: `$${fmt(d.monto || monto)} cobrado. Saldo anterior: $${fmt(d.saldo_anterior || 0)} → Nuevo: $${fmt(d.saldo_nuevo || 0)}`,
+    showCancelButton: true,
+    confirmButtonText: 'Imprimir ticket 80mm',
+    cancelButtonText: 'Cerrar'
+  });
+  await cargarEstadoTurno();
+  if (imprimir.isConfirmed) {
+    imprimirTicketPagoCtaCte(d);
+  }
 }
 
 function abrirModalTurno()  {
@@ -763,8 +1667,8 @@ async function abrirModalCierre() {
     const t = res.data;
     datosArqueo = t;
 
-    const efSistema = ((t.totales_por_metodo || []).find(m => m.codigo === 'efectivo')?.total ?? 0);
-    const efConFondo = efSistema + parseFloat(t.fondo_inicial ?? 0);
+    // Usar efectivo_esperado que ya descuenta tiradas confirmadas
+    const efConFondo = parseFloat(t.efectivo_esperado ?? 0);
     document.getElementById('inp-efectivo-contado').value = efConFondo.toFixed(2);
 
     let html = '<div style="margin-bottom:10px">';
@@ -775,6 +1679,31 @@ async function abrirModalCierre() {
                    <span>$${fmt(m.total)}</span>
                  </div>`;
     });
+    const ajuste = t.ajuste_efectivo_movimientos || {};
+    html += '<div style="font-size:11px;color:var(--cj-muted);margin-top:8px;margin-bottom:4px;text-transform:uppercase;letter-spacing:1px;">Movimientos efectivo confirmados</div>';
+    html += `<div class="arqueo-metodo"><span>Ingresos manuales</span><span>+$${fmt(ajuste.ingresos_efectivo || 0)}</span></div>`;
+    html += `<div class="arqueo-metodo"><span>Egresos manuales</span><span>-$${fmt(ajuste.egresos_efectivo || 0)}</span></div>`;
+    html += `<div class="arqueo-metodo"><span>Tiradas buzón</span><span>-$${fmt(ajuste.tiradas_efectivo || 0)}</span></div>`;
+    html += `<div class="arqueo-metodo"><span>Ajuste neto</span><strong>${(parseFloat(ajuste.neto || 0) >= 0 ? '+' : '')}$${fmt(ajuste.neto || 0)}</strong></div>`;
+
+    const porVendedor = Array.isArray(t.totales_por_vendedor) ? t.totales_por_vendedor : [];
+    html += '<div style="font-size:11px;color:var(--cj-muted);margin-top:10px;margin-bottom:6px;text-transform:uppercase;letter-spacing:1px;">Arqueo por vendedor</div>';
+    if (porVendedor.length) {
+      html += '<div style="max-height:180px;overflow:auto;border:1px solid var(--cj-border);border-radius:8px;padding:6px 8px;">';
+      porVendedor.forEach(v => {
+        const cod = String(v.codigo_vendedor || '').trim();
+        const nom = String(v.vendedor || 'Sin vendedor');
+        const ventas = parseInt(v.ventas || 0) || 0;
+        html += `<div class="arqueo-metodo" style="padding:4px 0;">
+          <span>${cod ? '[' + cod + '] ' : ''}${nom} · ${ventas} venta(s)</span>
+          <strong>$${fmt(v.total || 0)}</strong>
+        </div>`;
+      });
+      html += '</div>';
+    } else {
+      html += '<div style="font-size:12px;color:var(--cj-muted);margin-bottom:6px;">Sin ventas cobradas para agrupar por vendedor.</div>';
+    }
+
     html += `<div class="arqueo-total"><span>Total cobrado</span><span>$${fmt(t.gran_total)}</span></div>`;
     html += `<div style="font-size:11px;color:var(--cj-muted);margin-top:8px;">Fondo inicial: $${fmt(t.fondo_inicial)} &nbsp;|&nbsp; Ventas: ${t.ventas_cobradas}</div></div>`;
     html += `<div style="font-size:11px;color:var(--cj-muted);margin-bottom:6px;">Efectivo esperado (sistema + fondo): <strong>$${fmt(efConFondo)}</strong></div>`;
@@ -786,12 +1715,232 @@ function cerrarModalCierre() { document.getElementById('modal-cierre').classList
 
 function actualizarDiferencia() {
     if (!datosArqueo) return;
-    const efSistema  = ((datosArqueo.totales_por_metodo || []).find(m => m.codigo === 'efectivo')?.total ?? 0) + parseFloat(datosArqueo.fondo_inicial ?? 0);
+    const efSistema  = parseFloat(datosArqueo.efectivo_esperado ?? 0);
     const contado    = parseFloat(document.getElementById('inp-efectivo-contado').value) || 0;
     const dif        = contado - efSistema;
     const box        = document.getElementById('diferencia-box');
     const cls        = dif > 0 ? 'diferencia-pos' : dif < 0 ? 'diferencia-neg' : 'diferencia-zero';
     box.innerHTML    = `Diferencia: <span class="${cls}">${dif >= 0 ? '+' : ''}$${fmt(dif)}</span>`;
+}
+
+function imprimirTicketCierre80mm(d) {
+    // Genera el ticket de cierre a partir de los datos del API (response de cerrar_turno)
+    const efSistema  = parseFloat(d.efectivo_sistema ?? 0);
+    const efContado  = parseFloat(d.efectivo_contado ?? 0);
+    const dif        = parseFloat(d.diferencia ?? 0);
+    const aj         = d.ajuste_efectivo_movimientos || {};
+    const now        = new Date();
+    const fechaHora  = now.toLocaleString('es-AR');
+
+    const aperturaFmt = d.opened_at
+        ? new Date(d.opened_at.replace(' ', 'T')).toLocaleString('es-AR')
+        : '-';
+    const cierreFmt = d.closed_at
+        ? new Date(d.closed_at.replace(' ', 'T')).toLocaleString('es-AR')
+        : fechaHora;
+
+    const totalesMetodoHtml = (d.totales_por_metodo || []).map(function (m) {
+        return `<div class="row"><span>${escapeHtmlTicket(String(m.nombre || ''))}</span><span>$${fmt(m.total || 0)}</span></div>`;
+    }).join('') || '<div class="muted">Sin cobros</div>';
+
+    const vendedoresHtml = (d.totales_por_vendedor || []).map(function (v) {
+        const cod = String(v.codigo_vendedor || '').trim();
+        const nom = escapeHtmlTicket(String(v.vendedor || 'Sin vendedor'));
+        const ventas = parseInt(v.ventas || 0) || 0;
+        return `<div class="row"><span>${cod ? '[' + cod + '] ' : ''}${nom} (${ventas})</span><span>$${fmt(v.total || 0)}</span></div>`;
+    }).join('') || '';
+
+    const movHtml = (() => {
+        let h = '';
+        if (parseFloat(aj.ingresos_efectivo || 0) > 0) h += `<div class="row"><span>Ingresos manual</span><span>+$${fmt(aj.ingresos_efectivo)}</span></div>`;
+        if (parseFloat(aj.egresos_efectivo || 0) > 0)  h += `<div class="row"><span>Egresos manual</span><span>-$${fmt(aj.egresos_efectivo)}</span></div>`;
+        if (parseFloat(aj.tiradas_efectivo || 0) > 0)  h += `<div class="row"><span>Tiradas buzón</span><span>-$${fmt(aj.tiradas_efectivo)}</span></div>`;
+        return h || '<div class="muted">Sin movimientos</div>';
+    })();
+
+    const difSign = dif >= 0 ? '+' : '';
+    const html = `<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>Cierre de Turno #${d.id_turno_caja}</title>
+  <style>
+    @page { size: 80mm auto; margin: 0; }
+    html,body { margin:0;padding:0;width:80mm;font-family:'Courier New',monospace;font-size:13px;line-height:1.3;background:#fff; }
+    * { color:#000!important; }
+    .wrap { width:78mm;padding:1mm; }
+    .center { text-align:center; }
+    .bold { font-weight:700; }
+    .section { font-weight:700;font-size:13px;margin:2mm 0 1mm;text-transform:uppercase;letter-spacing:.5px; }
+    .row { display:flex;justify-content:space-between;align-items:flex-start;gap:4px;margin:.5mm 0; }
+    .row > span:first-child { max-width:52mm;word-break:break-word; }
+    .row > span:last-child { text-align:right;white-space:nowrap; }
+    .sep { border-top:1px dashed #000;margin:1.5mm 0; }
+    .muted { font-size:12px;margin:.5mm 0; }
+    .big { font-size:15px;font-weight:800; }
+    .footer { text-align:center;font-size:11px;margin-top:2mm; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="center big">CIERRE DE TURNO</div>
+  <div class="sep"></div>
+  <div class="row"><span>Cajero</span><span>${escapeHtmlTicket(String(d.nombre_cajero || CAJERO_ACTUAL.nombre || ''))}</span></div>
+  <div class="row"><span>Turno #</span><span>${d.id_turno_caja}</span></div>
+  <div class="row"><span>Apertura</span><span>${aperturaFmt}</span></div>
+  <div class="row"><span>Cierre</span><span>${cierreFmt}</span></div>
+  <div class="sep"></div>
+  <div class="section">Ventas por método</div>
+  ${totalesMetodoHtml}
+  <div class="row bold"><span>Total cobrado</span><span>$${fmt(d.gran_total || 0)}</span></div>
+  ${vendedoresHtml ? `<div class="sep"></div><div class="section">Por vendedor</div>${vendedoresHtml}` : ''}
+  <div class="sep"></div>
+  <div class="section">Efectivo</div>
+  <div class="row"><span>Fondo inicial</span><span>$${fmt(d.fondo_inicial || 0)}</span></div>
+  ${movHtml}
+  <div class="row"><span>Ajuste neto</span><span>${parseFloat(aj.neto || 0) >= 0 ? '+' : ''}$${fmt(aj.neto || 0)}</span></div>
+  <div class="sep"></div>
+  <div class="row bold"><span>Esperado en caja</span><span>$${fmt(efSistema)}</span></div>
+  <div class="row bold"><span>Contado físico</span><span>$${fmt(efContado)}</span></div>
+  <div class="row big"><span>Diferencia</span><span>${difSign}$${fmt(dif)}</span></div>
+  <div class="sep"></div>
+  <div class="footer">Generado: ${fechaHora}</div>
+</div>
+</body>
+</html>`;
+
+    const w = window.open('', '_blank', 'width=420,height=760');
+    if (!w) {
+        swalCj({ icon: 'warning', title: 'No se pudo abrir impresión', text: 'Habilitá popups para imprimir el cierre.' });
+        return;
+    }
+    w.document.open();
+    w.document.write(html);
+    w.document.close();
+    setTimeout(function () {
+        try { w.focus(); w.print(); } catch (e) {}
+    }, 200);
+}
+
+function imprimirCierre() {
+    if (!datosArqueo) {
+        alert('No hay datos para imprimir');
+        return;
+    }
+
+    const t = datosArqueo;
+    const efConFondo = parseFloat(t.efectivo_esperado ?? 0);
+    const contado = parseFloat(document.getElementById('inp-efectivo-contado').value) || 0;
+    const dif = contado - efConFondo;
+    const now = new Date();
+    const fechaHora = now.toLocaleDateString('es-AR') + ' ' + now.toLocaleTimeString('es-AR');
+
+    const totalesMetodoHtml = (t.totales_por_metodo || []).map(function (m) {
+      return `<div class="row"><span>${String(m.nombre || '').slice(0, 20)}</span><span>$${fmt(m.total || 0)}</span></div>`;
+    }).join('');
+
+    const movimientosHtml = (() => {
+      const aj = t.ajuste_efectivo_movimientos || {};
+      let html = '';
+      if (parseFloat(aj.ingresos_efectivo || 0) > 0) html += `<div class="row"><span>Ingresos</span><span>+$${fmt(aj.ingresos_efectivo || 0)}</span></div>`;
+      if (parseFloat(aj.egresos_efectivo || 0) > 0) html += `<div class="row"><span>Egresos</span><span>-$${fmt(aj.egresos_efectivo || 0)}</span></div>`;
+      if (parseFloat(aj.tiradas_efectivo || 0) > 0) html += `<div class="row"><span>Tiradas</span><span>-$${fmt(aj.tiradas_efectivo || 0)}</span></div>`;
+      if (html) return html;
+      return '<div class="muted">Sin movimientos</div>';
+    })();
+
+    // Construir contenido del recibo 80mm en formato compacto
+    const ticketHtml = `
+    <div id="ticket-cierre">
+      <div class="center strong">CIERRE DE TURNO</div>
+      <div class="line"></div>
+      <div class="row"><span>Cajero</span><span>${CAJERO_ACTUAL.nombre || 'Cajero'}</span></div>
+      <div class="row"><span>Turno</span><span>#${t.id_turno_caja}</span></div>
+      <div class="row"><span>Fecha</span><span>${fechaHora}</span></div>
+
+      <div class="line"></div>
+      <div class="section">VENTAS POR METODO</div>
+      ${totalesMetodoHtml || '<div class="muted">Sin cobros</div>'}
+
+      <div class="line"></div>
+      <div class="section">MOVIMIENTOS EFECTIVO</div>
+      ${movimientosHtml}
+
+      <div class="line"></div>
+      <div class="section">RESUMEN</div>
+      <div class="row"><span>Fondo inicial</span><span>$${fmt(t.fondo_inicial || 0)}</span></div>
+      <div class="row"><span>Total cobrado</span><span>$${fmt(t.gran_total || 0)}</span></div>
+      <div class="row"><span>Ajuste neto</span><span>${parseFloat(t.ajuste_efectivo_movimientos?.neto || 0) >= 0 ? '+' : ''}$${fmt(t.ajuste_efectivo_movimientos?.neto || 0)}</span></div>
+      <div class="row strong"><span>Efectivo esperado</span><span>$${fmt(efConFondo)}</span></div>
+      <div class="row strong"><span>Efectivo contado</span><span>$${fmt(contado)}</span></div>
+      <div class="row strong"><span>Diferencia</span><span>${dif >= 0 ? '+' : ''}$${fmt(dif)}</span></div>
+
+      <div class="line"></div>
+      <div class="footer">Copia de cierre electronico</div>
+      <div class="footer">${now.toLocaleString('es-AR')}</div>
+    </div>
+    `;
+
+    // Imprimir
+    const printWindow = window.open('', '_blank');
+      if (!printWindow) {
+        swalCj({ icon: 'warning', title: 'No se pudo abrir impresión', text: 'Habilitá popups para imprimir el cierre.' });
+        return;
+      }
+
+    printWindow.document.write(`
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <meta charset="UTF-8">
+            <title>Cierre de Turno</title>
+            <style>
+              @page { size: 80mm auto; margin: 0; }
+                @media print {
+                body { margin: 0; padding: 0; }
+                    * { margin: 0; padding: 0; }
+                }
+                body {
+                    width: 80mm;
+                    margin: 0;
+                padding: 1mm;
+                    font-family: 'Courier New', monospace;
+                font-size: 13px;
+                line-height: 1.3;
+                    background: #fff;
+                }
+              #ticket-cierre { width: 78mm; color: #000; }
+              .center { text-align: center; }
+              .strong { font-weight: 700; }
+              .section { font-weight: 700; margin: 1.6mm 0 1mm; font-size: 14px; }
+              .row {
+                display: flex;
+                justify-content: space-between;
+                align-items: flex-start;
+                gap: 6px;
+                margin: 0.7mm 0;
+              }
+              .row > span:first-child { max-width: 50mm; }
+              .row > span:last-child { text-align: right; white-space: nowrap; }
+              .line { border-top: 1px dashed #000; margin: 1.4mm 0; }
+              .muted { color: #333; margin: 0.8mm 0; }
+              .footer { text-align: center; font-size: 11px; color: #333; margin-top: 1mm; }
+            </style>
+        </head>
+        <body>
+              ${ticketHtml}
+        </body>
+        </html>
+    `);
+    printWindow.document.close();
+    
+    // Esperar a que cargue y luego imprimir
+    setTimeout(() => {
+      printWindow.focus();
+        printWindow.print();
+        // Cerrar después de imprimir (opcional)
+        setTimeout(() => printWindow.close(), 500);
+    }, 250);
 }
 
 async function cerrarTurno() {
@@ -809,15 +1958,30 @@ async function cerrarTurno() {
         let metHtml = (d.totales_por_metodo || []).map(m =>
             `<tr><td>${m.nombre}</td><td style="text-align:right;font-weight:700">$${fmt(m.total)}</td></tr>`
         ).join('');
-        await swalCj({
+        const vendHtml = (d.totales_por_vendedor || []).map(v => {
+          const cod = String(v.codigo_vendedor || '').trim();
+          const nom = String(v.vendedor || 'Sin vendedor');
+          const ventas = parseInt(v.ventas || 0) || 0;
+          return `<tr><td>${cod ? '[' + cod + '] ' : ''}${nom} (${ventas})</td><td style="text-align:right;font-weight:700">$${fmt(v.total || 0)}</td></tr>`;
+        }).join('');
+        const aj = d.ajuste_efectivo_movimientos || {};
+        const resultado = await swalCj({
             title: 'Turno cerrado',
             icon: 'success',
             html: `<table style="width:100%;font-size:13px;margin-bottom:10px">${metHtml}
                      <tr style="border-top:2px solid #2e3347"><td><strong>Total</strong></td><td style="text-align:right;font-weight:800">$${fmt(d.gran_total)}</td></tr>
                    </table>
+               <div style="font-size:11px;color:#8b95a8;margin:8px 0 4px;text-transform:uppercase;letter-spacing:1px;">Arqueo por vendedor</div>
+               <table style="width:100%;font-size:12px;margin-bottom:10px">${vendHtml || '<tr><td colspan="2" style="color:#8b95a8;">Sin datos por vendedor</td></tr>'}</table>
+               <div style="font-size:12px;color:#cbd5e1;margin-bottom:6px;">Ajuste efectivo: +$${fmt(aj.ingresos_efectivo || 0)} - $${fmt(aj.egresos_efectivo || 0)} - $${fmt(aj.tiradas_efectivo || 0)} = <strong>${(parseFloat(aj.neto || 0) >= 0 ? '+' : '')}$${fmt(aj.neto || 0)}</strong></div>
                    <div style="font-size:13px">Diferencia: <strong class="${difClass}">${d.diferencia >= 0 ? '+' : ''}$${fmt(d.diferencia)}</strong></div>`,
-            confirmButtonText: 'OK',
+            showCancelButton: true,
+            confirmButtonText: '<i class="fas fa-print"></i> Imprimir ticket 80mm',
+            cancelButtonText: 'Cerrar',
         });
+        if (resultado.isConfirmed) {
+            imprimirTicketCierre80mm(d);
+        }
     } else {
         swalCj({ icon: 'error', title: res.error || 'Error al cerrar turno' });
     }
@@ -831,23 +1995,876 @@ async function cargarVentas() {
     renderVentas();
 }
 
+async function cargarLotesIngresoPendientes() {
+  const res = await api('ingreso_lotes_pendientes');
+  if (!res.success) {
+    lotesIngresoPendientes = [];
+    renderLotesIngreso();
+    return;
+  }
+  const data = res.data;
+  if (Array.isArray(data)) {
+    lotesIngresoPendientes = data;
+  } else if (data && Array.isArray(data.lotes)) {
+    lotesIngresoPendientes = data.lotes;
+  } else {
+    lotesIngresoPendientes = [];
+  }
+  renderLotesIngreso();
+}
+
+function renderLotesIngreso() {
+  const el = document.getElementById('lista-ingresos');
+  if (!el) return;
+
+  if (!Array.isArray(lotesIngresoPendientes) || !lotesIngresoPendientes.length) {
+    el.innerHTML = '<div class="empty-list" style="padding:12px 0 16px;">No hay lotes de ingreso pendientes</div>';
+    actualizarResumenPendientes();
+    return;
+  }
+
+  el.innerHTML = lotesIngresoPendientes.map(function (lote) {
+    const bloqueado = reservaTomadaPorOtro(lote);
+    const idLote = parseInt(lote.idLote || lote.id_lote || 0) || 0;
+    const cantItems = parseInt(lote.cantItems || lote.cant_items || 0) || 0;
+    const cantidadTotal = parseFloat(lote.cantidadTotal || lote.cantidad_total || 0) || 0;
+    const fuente = String(lote.fuente_sistema || 'manual');
+    const pc = String(lote.pc_id || '-');
+    const fecha = String(lote.fechaCierre || lote.fecha_cierre || '').trim();
+    const hora = fecha.length >= 16 ? fecha.substring(11, 16) : '--:--';
+
+    return `<div class="ingreso-lote-card${bloqueado ? ' bloqueado' : ''}">
+      <div class="il-top">
+        <div class="il-id">Lote #${idLote}</div>
+        <div class="il-meta">${hora}</div>
+      </div>
+      <div class="il-row"><span>PC / fuente</span><strong>${pc} · ${fuente}</strong></div>
+      <div class="il-row"><span>Items</span><strong>${cantItems}</strong></div>
+      <div class="il-row"><span>Cantidad total</span><strong>${fmtCantStock(cantidadTotal)}</strong></div>
+      ${renderReservaBadge(lote)}
+      <div class="ingreso-lote-actions">
+        <button class="il-btn detalle" onclick="verDetalleLoteIngreso(${idLote})">Ver detalle</button>
+        <button class="il-btn" onclick="procesarLoteIngreso(${idLote})" ${bloqueado ? 'disabled' : ''}>Procesar lote</button>
+      </div>
+    </div>`;
+  }).join('');
+  actualizarResumenPendientes();
+}
+
+async function verDetalleLoteIngreso(idLote) {
+  if (!idLote) return;
+  const detalle = await obtenerDetalleLoteIngreso(idLote);
+  if (!detalle) {
+    await swalCj({ icon: 'error', title: 'No se pudo cargar el detalle del lote' });
+    return;
+  }
+
+  await swalCj({
+    title: `Detalle lote #${idLote}`,
+    html: construirDetalleLoteIngresoHtml(detalle),
+    width: 980,
+    confirmButtonText: 'Cerrar'
+  });
+  programarFocoScanner(120, true);
+}
+
+function normalizarCodigoScan(raw) {
+  return String(raw || '').trim().toUpperCase();
+}
+
+function extraerIdLoteDesdeScan(raw) {
+  const codigo = normalizarCodigoScan(raw);
+  const match = codigo.match(/^LOTE[-\s]?(\d+)$/i);
+  if (match) return parseInt(match[1], 10) || 0;
+  if (/^\d+$/.test(codigo)) return parseInt(codigo, 10) || 0;
+  return 0;
+}
+
+async function buscarLotePorScan(codigoRaw, opciones = {}) {
+  const idLote = extraerIdLoteDesdeScan(codigoRaw);
+  const silencioso = !!opciones.silencioso;
+  if (!idLote) {
+    if (!silencioso) {
+      await swalCj({ icon: 'warning', title: 'Código inválido', text: 'Escaneá un lote válido, por ejemplo LOTE-123 o 123.' });
+    }
+    return false;
+  }
+
+  let lote = Array.isArray(lotesIngresoPendientes)
+    ? lotesIngresoPendientes.find(function (item) {
+        return (parseInt(item.idLote || item.id_lote || 0, 10) || 0) === idLote;
+      })
+    : null;
+
+  if (!lote) {
+    await cargarLotesIngresoPendientes();
+    lote = Array.isArray(lotesIngresoPendientes)
+      ? lotesIngresoPendientes.find(function (item) {
+          return (parseInt(item.idLote || item.id_lote || 0, 10) || 0) === idLote;
+        })
+      : null;
+  }
+
+  if (!lote) {
+    if (!silencioso) {
+      await swalCj({ icon: 'warning', title: 'Lote no encontrado', text: 'No hay un lote pendiente para ese código.' });
+    }
+    return false;
+  }
+
+  if (reservaTomadaPorOtro(lote)) {
+    await swalCj({ icon: 'warning', title: 'Lote tomado', text: `Ese lote ya lo está procesando ${lote.reservado_por_cajero_nombre || 'otro cajero'}.` });
+    return true;
+  }
+
+  setSeccionPendientes('ingresos');
+  await procesarLoteIngreso(idLote);
+  return true;
+}
+
+function normalizarCodigoVentaScan(raw) {
+  return String(raw || '').trim().toUpperCase();
+}
+
+async function buscarVentaPorScan(codigoRaw) {
+  const codigo = normalizarCodigoVentaScan(codigoRaw);
+  if (!codigo) return false;
+
+  if (await buscarLotePorScan(codigo, { silencioso: true })) {
+    return true;
+  }
+
+  if (!Array.isArray(ventasPendientes) || ventasPendientes.length === 0) {
+    await cargarVentas();
+  }
+
+  let venta = ventasPendientes.find(function (v) {
+    return String(v.venta_id || '').toUpperCase() === codigo || String(v.numero_venta || '') === codigo;
+  });
+  if (!venta) {
+    await cargarVentas();
+    venta = ventasPendientes.find(function (v) {
+      return String(v.venta_id || '').toUpperCase() === codigo || String(v.numero_venta || '') === codigo;
+    });
+  }
+
+  if (!venta) {
+    await swalCj({ icon: 'warning', title: 'Código no encontrado', text: 'No hay venta pendiente ni lote pendiente para ese código.' });
+    return false;
+  }
+
+  setSeccionPendientes('ventas');
+  await seleccionarVenta(String(venta.venta_id || ''));
+  return true;
+}
+
+function onScanTicketKeydown(ev) {
+  if (!ev || ev.key !== 'Enter') return;
+  ev.preventDefault();
+  buscarPorScanInput();
+}
+
+async function buscarPorScanInput() {
+  const inp = obtenerInputScanner();
+  if (!inp) return;
+  const codigo = inp.value;
+  inp.value = '';
+  await buscarVentaPorScan(codigo);
+  programarFocoScanner(80, true);
+}
+
+async function obtenerDetalleLoteIngreso(idLote, idProveedor = 0) {
+  const params = { idLote };
+  if ((parseInt(idProveedor || 0, 10) || 0) > 0) {
+    params.idProveedor = parseInt(idProveedor || 0, 10) || 0;
+  }
+  const res = await api('ingreso_lote_detalle', params);
+  if (!res.success) return null;
+  return res.data || {};
+}
+
+function construirDetalleLoteIngresoHtml(detalle, opciones = {}) {
+  const data = detalle || {};
+  const lote = data.lote || {};
+  const items = Array.isArray(data.items) ? data.items : [];
+  const totales = data.totales || {};
+  const mostrarOrigen = !!opciones.mostrarOrigen;
+
+  const encabezado = `
+    <div style="text-align:left; font-size:12px; color:#94a3b8; margin-bottom:10px; line-height:1.5;">
+      PC: <strong style="color:#e2e8f0;">${String(lote.pc_id || '-')}</strong>
+      &nbsp;·&nbsp; Fuente: <strong style="color:#e2e8f0;">${String(lote.fuente_sistema || 'manual')}</strong>
+      &nbsp;·&nbsp; Ítems: <strong style="color:#e2e8f0;">${parseInt(totales.cantidadItems || items.length || 0, 10)}</strong>
+      &nbsp;·&nbsp; Cantidad: <strong style="color:#e2e8f0;">${fmtCantStock(totales.cantidadTotal || 0)}</strong>
+      &nbsp;·&nbsp; Total lote: <strong style="color:#facc15;">$${fmt(totales.totalCosto || 0)}</strong>
+    </div>
+  `;
+
+  const cuerpo = items.length
+    ? `<div style="max-height:320px; overflow:auto; border:1px solid #334155; border-radius:8px;">
+        <table style="width:100%; border-collapse:collapse; font-size:12px;">
+          <thead>
+            <tr style="background:#1f2937; color:#cbd5e1;">
+              <th style="text-align:left; padding:8px; border-bottom:1px solid #334155;">Código</th>
+              <th style="text-align:left; padding:8px; border-bottom:1px solid #334155;">Artículo</th>
+              <th style="text-align:right; padding:8px; border-bottom:1px solid #334155;">Cantidad</th>
+              <th style="text-align:right; padding:8px; border-bottom:1px solid #334155;">Mayorista</th>
+              <th style="text-align:right; padding:8px; border-bottom:1px solid #334155;">Costo</th>
+              <th style="text-align:right; padding:8px; border-bottom:1px solid #334155;">Subtotal</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${items.map(function (i) {
+              const codigo = String(i.codigoProducto || i.codigo_producto || '-');
+              const nombre = String(i.nombreProducto || i.nombre_producto || 'Producto');
+              const cantidad = fmtCantStock(i.cantidad || 0);
+              const precioMayorista = parseFloat(i.precioMayorista || 0) || 0;
+              const precioCosto = parseFloat(i.precioCostoResuelto || i.precioCosto || i.precio_costo || 0) || 0;
+              const subtotal = parseFloat(i.subtotalCosto || (parseFloat(i.cantidad || 0) * precioCosto) || 0) || 0;
+              const origenCosto = String(i.origenCosto || 'sin_costo');
+              const ayudaCosto = mostrarOrigen ? `<div style="font-size:10px;color:#94a3b8;">${escapeHtmlTicket(origenCosto)}</div>` : '';
+              return `<tr>
+                <td style="padding:7px 8px; border-bottom:1px solid #1f2937; color:#93c5fd;">${escapeHtmlTicket(codigo)}</td>
+                <td style="padding:7px 8px; border-bottom:1px solid #1f2937; color:#e2e8f0;">${escapeHtmlTicket(nombre)}</td>
+                <td style="padding:7px 8px; border-bottom:1px solid #1f2937; color:#f8fafc; text-align:right; font-weight:700;">${cantidad}</td>
+                <td style="padding:7px 8px; border-bottom:1px solid #1f2937; color:#cbd5e1; text-align:right;">${precioMayorista > 0 ? '$' + fmt(precioMayorista) : '-'}</td>
+                <td style="padding:7px 8px; border-bottom:1px solid #1f2937; color:#f8fafc; text-align:right; font-weight:700;">${precioCosto > 0 ? '$' + fmt(precioCosto) : '-'}${ayudaCosto}</td>
+                <td style="padding:7px 8px; border-bottom:1px solid #1f2937; color:#facc15; text-align:right; font-weight:700;">$${fmt(subtotal)}</td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>`
+    : '<div style="color:#94a3b8; font-size:13px;">El lote no tiene ítems activos.</div>';
+
+  return encabezado + cuerpo;
+}
+
+async function procesarLoteIngreso(idLote) {
+  if (!idLote) return;
+  if (!turnoActual) {
+    await swalCj({ icon: 'warning', title: 'Abrí un turno para procesar lotes de ingreso' });
+    return;
+  }
+
+  const lote = lotesIngresoPendientes.find(function (item) {
+    return (parseInt(item.idLote || item.id_lote || 0, 10) || 0) === (parseInt(idLote || 0, 10) || 0);
+  }) || null;
+  if (lote && reservaTomadaPorOtro(lote)) {
+    await swalCj({ icon: 'warning', title: 'Lote tomado', text: `Ese lote ya lo está procesando ${lote.reservado_por_cajero_nombre || 'otro cajero'}.` });
+    await cargarLotesIngresoPendientes();
+    return;
+  }
+
+  const reserva = await reservarLoteIngreso(idLote);
+  if (!reserva.success) {
+    await swalCj({ icon: 'warning', title: 'Lote tomado', text: reserva.error || 'Ese lote ya está reservado por otro cajero.' });
+    await cargarLotesIngresoPendientes();
+    return;
+  }
+  loteIngresoReservadoId = idLote;
+
+  let loteProcesado = false;
+
+  function extraerListaDesdeRespuesta(res, claves = []) {
+    if (!res || !res.success) return [];
+    if (Array.isArray(res.data)) return res.data;
+    if (res.data && typeof res.data === 'object') {
+      for (const clave of claves) {
+        if (Array.isArray(res.data[clave])) return res.data[clave];
+      }
+      const values = Object.values(res.data);
+      for (const v of values) {
+        if (Array.isArray(v) && v.length && typeof v[0] === 'object') return v;
+      }
+    }
+    return [];
+  }
+
+  const [provResLegacy, provResBuscar, ubiRes] = await Promise.all([
+    api('proveedores'),
+    api('buscar_proveedores', { query: '', limit: 500 }),
+    api('ubicaciones_stock')
+  ]);
+
+  const proveedores = [
+    ...extraerListaDesdeRespuesta(provResLegacy, ['proveedores']),
+    ...extraerListaDesdeRespuesta(provResBuscar, ['proveedores']),
+  ];
+  const proveedoresUnicos = [];
+  const seenProv = new Set();
+  proveedores.forEach(function (p) {
+    const id = parseInt(p.idProveedor || p.id || 0) || 0;
+    if (!id || seenProv.has(id)) return;
+    seenProv.add(id);
+    proveedoresUnicos.push(p);
+  });
+
+  const ubicaciones = extraerListaDesdeRespuesta(ubiRes, ['ubicaciones']);
+
+  if (!proveedoresUnicos.length || !ubicaciones.length) {
+    await swalCj({ icon: 'error', title: 'Faltan datos para procesar', text: 'Revisá proveedores y depósitos en el sistema.' });
+    return;
+  }
+
+  try {
+    const detalleData = await obtenerDetalleLoteIngreso(idLote);
+    const loteDetalle = detalleData.lote || {};
+    const itemsDetalle = Array.isArray(detalleData.items) ? detalleData.items : [];
+    let itemsDetalleResueltos = itemsDetalle.slice();
+
+    const proveedoresOptions = proveedoresUnicos.map(function (p) {
+    const id = parseInt(p.idProveedor || p.id || 0) || 0;
+    const nombre = String(p.nombre || p.razonSocial || p.razon_social || ('Proveedor #' + id));
+    return `<option value="${id}">${nombre}</option>`;
+    }).join('');
+
+    const ubicacionesOptions = ubicaciones.map(function (u) {
+    const id = parseInt(u.idUbicacion || u.id || 0) || 0;
+    const nombre = String(u.nombre || u.descripcion || ('Depósito #' + id));
+    return `<option value="${id}">${nombre}</option>`;
+    }).join('');
+
+    const modal = await swalCj({
+    title: `Procesar lote #${idLote}`,
+    html: `
+      <div style="text-align:left;display:flex;flex-direction:column;gap:10px;">
+        <label style="font-size:12px;color:#94a3b8;">Proveedor</label>
+        <select id="swal-prov" class="swal2-input" style="margin:0;">${proveedoresOptions}</select>
+        <label style="font-size:12px;color:#94a3b8;">Depósito</label>
+        <select id="swal-ubi" class="swal2-input" style="margin:0;">${ubicacionesOptions}</select>
+        <label style="font-size:12px;color:#94a3b8;">Observación (opcional)</label>
+        <textarea id="swal-obs" class="swal2-textarea" style="margin:0;" placeholder="Lote procesado por cajero"></textarea>
+        <div id="swal-lote-preview" style="margin-top:4px;"></div>
+      </div>
+    `,
+    showCancelButton: true,
+    confirmButtonText: 'Procesar',
+    cancelButtonText: 'Cancelar',
+    focusConfirm: false,
+    didOpen: () => {
+      const selectProveedor = document.getElementById('swal-prov');
+      const preview = document.getElementById('swal-lote-preview');
+
+      async function refrescarPreview() {
+        if (!preview || !selectProveedor) return;
+        preview.innerHTML = '<div style="font-size:12px;color:#94a3b8;">Cargando precios del lote...</div>';
+        const idProveedorActual = parseInt(selectProveedor.value || 0, 10) || 0;
+        const detalleActual = await obtenerDetalleLoteIngreso(idLote, idProveedorActual);
+        const detalleFinal = detalleActual || detalleData || {};
+        itemsDetalleResueltos = Array.isArray(detalleFinal.items) ? detalleFinal.items : [];
+        preview.innerHTML = construirDetalleLoteIngresoHtml(detalleFinal, { mostrarOrigen: true });
+      }
+
+      if (selectProveedor) {
+        selectProveedor.addEventListener('change', refrescarPreview);
+      }
+      refrescarPreview();
+    },
+    preConfirm: () => {
+      const idProveedor = parseInt(document.getElementById('swal-prov')?.value || 0) || 0;
+      const idUbicacion = parseInt(document.getElementById('swal-ubi')?.value || 0) || 0;
+      const observacion = String(document.getElementById('swal-obs')?.value || '').trim();
+      if (!idProveedor || !idUbicacion) {
+        Swal.showValidationMessage('Seleccioná proveedor y depósito');
+        return false;
+      }
+      return { idProveedor, idUbicacion, observacion };
+    }
+  });
+
+    if (!modal.isConfirmed || !modal.value) return;
+
+    const proveedorSeleccionado = proveedoresUnicos.find(function (p) {
+    const id = parseInt(p.idProveedor || p.id || 0) || 0;
+    return id === modal.value.idProveedor;
+    }) || null;
+    const ubicacionSeleccionada = ubicaciones.find(function (u) {
+    const id = parseInt(u.idUbicacion || u.id || 0) || 0;
+    return id === modal.value.idUbicacion;
+    }) || null;
+
+    const res = await api('ingreso_lote_procesar', {
+    idLote,
+    idProveedor: modal.value.idProveedor,
+    idUbicacion: modal.value.idUbicacion,
+    idUsuario: CAJERO_ACTUAL.id || 1,
+    nombre_cajero: nombreCajeroReserva(),
+    observacion: modal.value.observacion || ''
+    }, 'POST');
+
+    if (!res.success) {
+      await swalCj({ icon: 'error', title: res.error || 'No se pudo procesar el lote' });
+      return;
+    }
+    loteProcesado = true;
+
+    const msg = res.data?.mensaje || 'Lote procesado';
+    await swalCj({ icon: 'success', title: 'Ingreso aplicado', text: msg, timer: 1400, showConfirmButton: false });
+
+    const ticketPayload = {
+    idLote,
+    fecha: new Date(),
+    proveedorNombre: String((proveedorSeleccionado && (proveedorSeleccionado.nombre || proveedorSeleccionado.razonSocial || proveedorSeleccionado.razon_social)) || ('Proveedor #' + modal.value.idProveedor)),
+    ubicacionNombre: String((ubicacionSeleccionada && (ubicacionSeleccionada.nombre || ubicacionSeleccionada.descripcion)) || ('Depósito #' + modal.value.idUbicacion)),
+    observacion: String(modal.value.observacion || '').trim(),
+    fuenteSistema: String(loteDetalle.fuente_sistema || 'manual'),
+    pcId: String(loteDetalle.pc_id || '-'),
+    items: itemsDetalleResueltos.length ? itemsDetalleResueltos : itemsDetalle,
+    };
+
+    await mostrarTicketIngresoProcesado(ticketPayload);
+    await cargarPendientes();
+  } finally {
+    if (!loteProcesado) {
+      await liberarLoteIngreso(idLote);
+    }
+    loteIngresoReservadoId = 0;
+  }
+}
+
+function escapeHtmlTicket(txt) {
+  return String(txt || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function prepararItemsTicketIngreso(items) {
+  return (Array.isArray(items) ? items : []).map(function (it) {
+    const codigo = String(it.codigoProducto || it.codigo_producto || '-');
+    const nombre = String(it.nombreProducto || it.nombre_producto || 'Producto');
+    const cantidad = parseFloat(it.cantidad || 0) || 0;
+    const precioMayorista = parseFloat(it.precioMayorista || 0) || 0;
+    const precioCosto = parseFloat(it.precioCostoResuelto || it.precioCosto || it.precio_costo || 0) || 0;
+    const subtotal = parseFloat(it.subtotalCosto || 0) || (cantidad * precioCosto);
+    return {
+      codigo,
+      nombre,
+      cantidad,
+      precioMayorista,
+      precioCosto,
+      subtotal,
+    };
+  });
+}
+
+async function mostrarTicketIngresoProcesado(ticket) {
+  const items = prepararItemsTicketIngreso(ticket.items);
+  const totalConCosto = items.reduce(function (acc, it) { return acc + (it.subtotal || 0); }, 0);
+  const hayCostos = items.some(function (it) { return it.precioCosto > 0; });
+
+  const rowsHtml = items.length
+    ? items.map(function (it) {
+        const cantTxt = fmtCantStock(it.cantidad);
+        const mayoristaTxt = it.precioMayorista > 0 ? `$${fmt(it.precioMayorista)}` : '-';
+        const costoTxt = it.precioCosto > 0 ? `$${fmt(it.precioCosto)}` : '-';
+        return `<tr>
+          <td style="padding:6px 6px;border-bottom:1px solid #1f2937;color:#93c5fd;">${escapeHtmlTicket(it.codigo)}</td>
+          <td style="padding:6px 6px;border-bottom:1px solid #1f2937;color:#e2e8f0;">${escapeHtmlTicket(it.nombre)}</td>
+          <td style="padding:6px 6px;border-bottom:1px solid #1f2937;color:#f8fafc;text-align:right;">${cantTxt}</td>
+          <td style="padding:6px 6px;border-bottom:1px solid #1f2937;color:#f8fafc;text-align:right;">${mayoristaTxt}</td>
+          <td style="padding:6px 6px;border-bottom:1px solid #1f2937;color:#f8fafc;text-align:right;">${costoTxt}</td>
+          <td style="padding:6px 6px;border-bottom:1px solid #1f2937;color:#facc15;text-align:right;font-weight:700;">$${fmt(it.subtotal)}</td>
+        </tr>`;
+      }).join('')
+    : '<tr><td colspan="6" style="padding:8px;color:#94a3b8;">Sin ítems</td></tr>';
+
+  const html = `
+    <div style="text-align:left;display:flex;flex-direction:column;gap:8px;">
+      <div style="font-size:12px;color:#94a3b8;">Ticket de pago a proveedor</div>
+      <div style="font-size:12px;color:#e2e8f0;">
+        <strong>Lote #${ticket.idLote}</strong> · ${new Date(ticket.fecha).toLocaleString('es-AR')}<br>
+        Proveedor: <strong>${escapeHtmlTicket(ticket.proveedorNombre)}</strong><br>
+        Depósito: <strong>${escapeHtmlTicket(ticket.ubicacionNombre)}</strong><br>
+        PC/Fuente: <strong>${escapeHtmlTicket(ticket.pcId)} · ${escapeHtmlTicket(ticket.fuenteSistema)}</strong>
+      </div>
+      <div style="max-height:280px;overflow:auto;border:1px solid #334155;border-radius:8px;">
+        <table style="width:100%;border-collapse:collapse;font-size:12px;">
+          <thead>
+            <tr style="background:#1f2937;color:#cbd5e1;">
+              <th style="text-align:left;padding:7px 6px;">Cod</th>
+              <th style="text-align:left;padding:7px 6px;">Artículo</th>
+              <th style="text-align:right;padding:7px 6px;">Cant</th>
+              <th style="text-align:right;padding:7px 6px;">Mayorista</th>
+              <th style="text-align:right;padding:7px 6px;">Costo</th>
+              <th style="text-align:right;padding:7px 6px;">Subtotal</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+      <div style="font-size:12px;color:#cbd5e1;">
+        Ítems: <strong>${items.length}</strong>
+        ${hayCostos ? ` · Total estimado: <strong>$${fmt(totalConCosto)}</strong>` : ' · (Sin costos cargados en ítems)'}
+      </div>
+      ${ticket.observacion ? `<div style="font-size:12px;color:#94a3b8;">Obs: ${escapeHtmlTicket(ticket.observacion)}</div>` : ''}
+    </div>
+  `;
+
+  const r = await swalCj({
+    title: `Ticket lote #${ticket.idLote}`,
+    html,
+    width: 860,
+    showCancelButton: true,
+    confirmButtonText: 'Imprimir 80mm',
+    cancelButtonText: 'Cerrar'
+  });
+
+  if (r.isConfirmed) {
+    imprimirTicketIngreso80mm(ticket, items, totalConCosto, hayCostos);
+  }
+}
+
+function imprimirTicketPagoCtaCte(d) {
+  const cliente = escapeHtmlTicket(String(d.nombre_cliente || 'Cliente'));
+  const metodo = escapeHtmlTicket(String(d.metodo_nombre || 'Efectivo'));
+  const monto = parseFloat(d.monto || 0);
+  const saldoAnt = parseFloat(d.saldo_anterior || 0);
+  const saldoNuevo = parseFloat(d.saldo_nuevo || 0);
+  const fecha = new Date().toLocaleString('es-AR');
+  const html = `<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>Recibo cta. cte.</title>
+  <style>
+    @page { size: 80mm auto; margin: 1mm; }
+    html,body { margin:0;padding:0;width:80mm;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.3;color:#000;font-weight:600; }
+    * { color:#000!important; }
+    .wrap { width:76mm;padding:1mm; }
+    .center { text-align:center; }
+    .title { font-size:17px;font-weight:800; }
+    .sep { border-top:1px solid #000;margin:5px 0; }
+    .row { display:flex;justify-content:space-between;gap:4px; }
+    .muted { font-size:12px;font-weight:700; }
+    .big { font-size:16px;font-weight:800; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="center title">RECIBO CUENTA CORRIENTE</div>
+  <div class="center muted">${fecha}</div>
+  <div class="sep"></div>
+  <div class="row"><span>Cliente:</span><span>${cliente}</span></div>
+  <div class="sep"></div>
+  <div class="row"><span>Saldo anterior:</span><span>$${fmt(saldoAnt)}</span></div>
+  <div class="row"><span>Pago recibido:</span><span class="big">$${fmt(monto)}</span></div>
+  <div class="row"><span>Método:</span><span>${metodo}</span></div>
+  <div class="sep"></div>
+  <div class="row"><span><strong>Saldo nuevo:</strong></span><span class="big">$${fmt(saldoNuevo)}</span></div>
+  <div class="sep"></div>
+  <div class="center muted">¡Gracias por su pago!</div>
+</div>
+</body>
+</html>`;
+
+  const w = window.open('', '_blank', 'width=420,height=520');
+  if (!w) {
+    swalCj({ icon: 'warning', title: 'No se pudo abrir impresión', text: 'Habilitá popups para imprimir el ticket.' });
+    return;
+  }
+  w.document.open();
+  w.document.write(html);
+  w.document.close();
+  setTimeout(function () {
+    try { w.focus(); w.print(); } catch (e) {}
+  }, 120);
+}
+
+function imprimirTicketIngreso80mm(ticket, items, totalConCosto, hayCostos) {
+  const lineas = (Array.isArray(items) ? items : []).map(function (it) {
+    const cantTxt = fmtCantStock(it.cantidad);
+    const mayoristaTxt = it.precioMayorista > 0 ? `$${fmt(it.precioMayorista)}` : '-';
+    const costoTxt = it.precioCosto > 0 ? `$${fmt(it.precioCosto)}` : '-';
+    return `
+      <div class="row item-top"><span>${escapeHtmlTicket(it.codigo)}</span><span>${cantTxt}</span></div>
+      <div class="item-name">${escapeHtmlTicket(it.nombre)}</div>
+      <div class="row item-meta"><span>Mayorista</span><span>${mayoristaTxt}</span></div>
+      <div class="row item-meta"><span>Costo</span><span>${costoTxt}</span></div>
+      <div class="row item-meta"><span>Subtotal</span><span>$${fmt(it.subtotal)}</span></div>
+      <div class="sep"></div>
+    `;
+  }).join('');
+
+  const html = `
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>Ticket lote #${ticket.idLote}</title>
+  <style>
+    @page { size: 80mm auto; margin: 1mm; }
+    html, body {
+      margin:0;
+      padding:0;
+      width:80mm;
+      font-family: Arial, Helvetica, sans-serif;
+      font-size:14px;
+      line-height:1.28;
+      color:#000;
+      font-weight:600;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+      -webkit-font-smoothing: none;
+      font-smooth: never;
+      text-shadow: none;
+    }
+    * { color:#000 !important; text-shadow:none !important; }
+    .wrap { width:76.5mm; padding:0.9mm; }
+    .center { text-align:center; }
+    .title { font-size:18px; font-weight:800; }
+    .muted { color:#000; font-weight:700; }
+    .sep { border-top:1px solid #000; margin:6px 0; }
+    .row { display:flex; justify-content:space-between; gap:8px; }
+    .row > span:first-child { max-width: 49mm; word-break: break-word; }
+    .row > span:last-child { text-align:right; white-space:nowrap; }
+    .item-name { margin:3px 0 2px; font-weight:800; font-size:15px; word-break: break-word; }
+    .item-meta { font-size:13px; font-weight:700; }
+    .total { font-size:15px; font-weight:800; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="center title">TICKET INGRESO</div>
+    <div class="center">Lote #${ticket.idLote}</div>
+    <div class="center muted">${new Date(ticket.fecha).toLocaleString('es-AR')}</div>
+    <div class="sep"></div>
+    <div><strong>Proveedor:</strong> ${escapeHtmlTicket(ticket.proveedorNombre)}</div>
+    <div><strong>Depósito:</strong> ${escapeHtmlTicket(ticket.ubicacionNombre)}</div>
+    <div><strong>PC/Fuente:</strong> ${escapeHtmlTicket(ticket.pcId)} / ${escapeHtmlTicket(ticket.fuenteSistema)}</div>
+    <div class="sep"></div>
+    ${lineas || '<div>Sin ítems</div><div class="sep"></div>'}
+    <div class="row"><span>Ítems:</span><strong>${items.length}</strong></div>
+    <div class="row total"><span>Total estimado:</span><span>${hayCostos ? '$' + fmt(totalConCosto) : 's/costo'}</span></div>
+    ${ticket.observacion ? `<div class="sep"></div><div><strong>Obs:</strong> ${escapeHtmlTicket(ticket.observacion)}</div>` : ''}
+  </div>
+</body>
+</html>`;
+
+  const w = window.open('', '_blank', 'width=420,height=720');
+  if (!w) {
+    swalCj({ icon: 'warning', title: 'No se pudo abrir impresión', text: 'Habilitá popups para imprimir el ticket.' });
+    return;
+  }
+  w.document.open();
+  w.document.write(html);
+  w.document.close();
+  setTimeout(function () {
+    try {
+      w.focus();
+      w.print();
+    } catch (e) {
+      console.error('No se pudo imprimir ticket', e);
+    }
+  }, 120);
+}
+
+function prepararItemsTicketVenta(items) {
+  return (Array.isArray(items) ? items : []).map(function (it) {
+    const codigo = String(it.codigo_producto || it.codigo || it.codProd || '-');
+    const nombre = String(it.nombre || it.producto || 'Producto');
+    const cantidad = parseFloat(it.cantidad || 0) || 0;
+    const precio = parseFloat(it.precio || it.precio_unitario || 0) || 0;
+    const subtotal = parseFloat(it.subtotal || it.totalLinea || (cantidad * precio) || 0) || 0;
+    return { codigo, nombre, cantidad, precio, subtotal };
+  });
+}
+
+async function mostrarTicketVentaCobrada(ticket) {
+  const items = prepararItemsTicketVenta(ticket.activos || []);
+  const pagos = Array.isArray(ticket.pagos) ? ticket.pagos : [];
+  const modoVenta = normalizarModoVentaTicket(ticket.modo_venta, ticket.id_cliente);
+  const esMayorista = modoVenta === 'mayorista';
+  const clienteEstado = ticket.cliente_estado_cuenta || null;
+  const montoCtaCte = parseFloat(ticket.monto_cuenta_corriente || 0) || 0;
+  const saldoCtaCteAnterior = ticket.saldo_cta_cte_anterior !== null && ticket.saldo_cta_cte_anterior !== undefined
+    ? (parseFloat(ticket.saldo_cta_cte_anterior) || 0)
+    : (parseFloat(clienteEstado?.saldoCtaCte || 0) || 0);
+  const saldoCtaCteNuevo = ticket.saldo_cta_cte_nuevo !== null && ticket.saldo_cta_cte_nuevo !== undefined
+    ? (parseFloat(ticket.saldo_cta_cte_nuevo) || 0)
+    : (parseFloat(clienteEstado?.saldoCtaCte || 0) || 0);
+  const totalPagos = pagos.reduce(function (acc, p) { return acc + (parseFloat(p.monto || 0) || 0); }, 0);
+  const rowsHtml = items.length
+    ? items.map(function (it) {
+        return `<tr>
+          <td style="padding:6px 6px;border-bottom:1px solid #1f2937;color:#93c5fd;">${escapeHtmlTicket(it.codigo)}</td>
+          <td style="padding:6px 6px;border-bottom:1px solid #1f2937;color:#e2e8f0;">${escapeHtmlTicket(it.nombre)}</td>
+          <td style="padding:6px 6px;border-bottom:1px solid #1f2937;color:#f8fafc;text-align:right;">${fmtCantStock(it.cantidad)}</td>
+          <td style="padding:6px 6px;border-bottom:1px solid #1f2937;color:#f8fafc;text-align:right;">$${fmt(it.precio)}</td>
+          <td style="padding:6px 6px;border-bottom:1px solid #1f2937;color:#facc15;text-align:right;font-weight:700;">$${fmt(it.subtotal)}</td>
+        </tr>`;
+      }).join('')
+    : '<tr><td colspan="5" style="padding:8px;color:#94a3b8;">Sin ítems</td></tr>';
+
+  const pagosHtml = pagos.length
+    ? pagos.map(function (p) {
+        const ref = String(p.referencia || '').trim();
+        return `<div style="font-size:12px;color:#cbd5e1;">Pago: <strong>$${fmt(p.monto)}</strong>${ref ? ` · Ref: ${escapeHtmlTicket(ref)}` : ''}</div>`;
+      }).join('')
+    : '<div style="font-size:12px;color:#94a3b8;">Sin pagos registrados</div>';
+
+  const html = `
+    <div style="text-align:left;display:flex;flex-direction:column;gap:8px;">
+      <div style="font-size:12px;color:#94a3b8;">Ticket de venta ${esMayorista ? 'mayorista' : 'minorista'}</div>
+      <div style="font-size:12px;color:#e2e8f0;">
+        <strong>Venta ${ticket.numero_venta ? 'N° ' + ticket.numero_venta : ticket.venta_id}</strong> · ${new Date(ticket.created_at || Date.now()).toLocaleString('es-AR')}<br>
+        Vendedor: <strong>${escapeHtmlTicket(ticket.vendedor_cierre || '')}</strong><br>
+        ${esMayorista ? `Cliente: <strong>${escapeHtmlTicket(ticket.nombre_cliente || 'Cliente mayorista')}</strong><br>` : 'Cliente: <strong>Mostrador</strong><br>'}
+        Estado de cobro: <strong>${escapeHtmlTicket(ticket.estado_cobro || 'pagado')}</strong>
+      </div>
+      ${esMayorista && clienteEstado ? `<div style="font-size:12px;color:#cbd5e1;border:1px solid #334155;border-radius:8px;padding:8px;">
+        <div><strong>${escapeHtmlTicket(clienteEstado.estadoTexto || 'Cuenta corriente')}</strong></div>
+        <div>Saldo actual: <strong>$${fmt(saldoCtaCteAnterior)}</strong></div>
+        ${montoCtaCte > 0 ? `<div>Nuevo saldo: <strong>$${fmt(saldoCtaCteNuevo)}</strong></div>` : ''}
+      </div>` : ''}
+      <div style="max-height:280px;overflow:auto;border:1px solid #334155;border-radius:8px;">
+        <table style="width:100%;border-collapse:collapse;font-size:12px;">
+          <thead>
+            <tr style="background:#1f2937;color:#cbd5e1;">
+              <th style="text-align:left;padding:7px 6px;">Cod</th>
+              <th style="text-align:left;padding:7px 6px;">Artículo</th>
+              <th style="text-align:right;padding:7px 6px;">Cant</th>
+              <th style="text-align:right;padding:7px 6px;">Precio</th>
+              <th style="text-align:right;padding:7px 6px;">Subtotal</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+      <div style="font-size:12px;color:#cbd5e1;">
+        Total venta: <strong>$${fmt(ticket.total || 0)}</strong> · Pagado ahora: <strong>$${fmt(totalPagos)}</strong>
+        ${parseFloat(ticket.vuelto || 0) > 0 ? ` · Vuelto: <strong>$${fmt(ticket.vuelto || 0)}</strong>` : ''}
+        ${parseFloat(ticket.saldo_pendiente || 0) > 0 ? ` · Saldo pendiente: <strong>$${fmt(ticket.saldo_pendiente || 0)}</strong>` : ''}
+      </div>
+      <div>${pagosHtml}</div>
+    </div>
+  `;
+
+  const r = await swalCj({
+    title: `Ticket venta ${ticket.numero_venta ? 'N° ' + ticket.numero_venta : ticket.venta_id}`,
+    html,
+    width: 920,
+    showCancelButton: true,
+    confirmButtonText: 'Imprimir 80mm',
+    cancelButtonText: 'Cerrar'
+  });
+
+  if (r.isConfirmed) {
+    imprimirTicketVenta80mm(ticket, items, pagos, esMayorista, clienteEstado, montoCtaCte, saldoCtaCteAnterior, saldoCtaCteNuevo);
+  }
+}
+
+function imprimirTicketVenta80mm(ticket, items, pagos, esMayorista, clienteEstado, montoCtaCte, saldoCtaCteAnterior, saldoCtaCteNuevo) {
+  const lineas = (Array.isArray(items) ? items : []).map(function (it) {
+    return `
+      <div class="row item-top"><span>${escapeHtmlTicket(it.codigo)}</span><span>${fmtCantStock(it.cantidad)}</span></div>
+      <div class="item-name">${escapeHtmlTicket(it.nombre)}</div>
+      <div class="row item-meta"><span>$${fmt(it.precio)}</span><span>$${fmt(it.subtotal)}</span></div>
+      <div class="sep"></div>
+    `;
+  }).join('');
+
+  const pagosHtml = (Array.isArray(pagos) ? pagos : []).map(function (p) {
+    const ref = String(p.referencia || '').trim();
+    return `<div class="row"><span>Pago</span><span>$${fmt(p.monto)}</span></div>${ref ? `<div class="item-meta">Ref: ${escapeHtmlTicket(ref)}</div>` : ''}`;
+  }).join('');
+
+  const html = `
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>Ticket venta ${ticket.numero_venta ? 'N° ' + ticket.numero_venta : ticket.venta_id}</title>
+  <style>
+    @page { size: 80mm auto; margin: 1mm; }
+    html, body {
+      margin:0;
+      padding:0;
+      width:80mm;
+      font-family: Arial, Helvetica, sans-serif;
+      font-size:14px;
+      line-height:1.28;
+      color:#000;
+      font-weight:600;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+      -webkit-font-smoothing: none;
+      font-smooth: never;
+      text-shadow: none;
+    }
+    * { color:#000 !important; text-shadow:none !important; }
+    .wrap { width:76.5mm; padding:0.9mm; }
+    .center { text-align:center; }
+    .title { font-size:18px; font-weight:800; }
+    .muted { color:#000; font-weight:700; }
+    .sep { border-top:1px solid #000; margin:5px 0; }
+    .row { display:flex; justify-content:space-between; gap:6px; }
+    .row > span:first-child { max-width: 48mm; word-break: break-word; }
+    .row > span:last-child { text-align:right; white-space:nowrap; }
+    .item-name { margin:3px 0 2px; font-weight:800; font-size:15px; word-break: break-word; }
+    .item-meta { font-size:13px; font-weight:700; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="center title">TICKET ${esMayorista ? 'MAYORISTA' : 'MINORISTA'}</div>
+    <div class="center">Venta ${ticket.numero_venta ? 'N° ' + ticket.numero_venta : ticket.venta_id}</div>
+    <div class="center muted">${new Date(ticket.created_at || Date.now()).toLocaleString('es-AR')}</div>
+    <div class="sep"></div>
+    <div><strong>Vendedor:</strong> ${escapeHtmlTicket(ticket.vendedor_cierre || '')}</div>
+    <div><strong>Cliente:</strong> ${escapeHtmlTicket(esMayorista ? (ticket.nombre_cliente || 'Cliente mayorista') : 'Mostrador')}</div>
+    ${esMayorista && clienteEstado ? `<div><strong>${escapeHtmlTicket(clienteEstado.estadoTexto || 'Cuenta corriente')}</strong></div><div><strong>Saldo actual:</strong> $${fmt(saldoCtaCteAnterior)}</div>${montoCtaCte > 0 ? `<div><strong>Nuevo saldo:</strong> $${fmt(saldoCtaCteNuevo)}</div>` : ''}` : ''}
+    <div class="sep"></div>
+    ${lineas || '<div>Sin ítems</div>'}
+    <div class="row"><strong>Total</strong><strong>$${fmt(ticket.total || 0)}</strong></div>
+    ${(Array.isArray(pagos) && pagos.length) ? `<div class="sep"></div>${pagosHtml}` : ''}
+    ${parseFloat(ticket.vuelto || 0) > 0 ? `<div class="row"><strong>Vuelto</strong><strong>$${fmt(ticket.vuelto || 0)}</strong></div>` : ''}
+    ${parseFloat(ticket.saldo_pendiente || 0) > 0 ? `<div class="row"><strong>Saldo pend.</strong><strong>$${fmt(ticket.saldo_pendiente || 0)}</strong></div>` : ''}
+  </div>
+</body>
+</html>`;
+
+  const w = window.open('', '_blank', 'width=420,height=720');
+  if (!w) {
+    swalCj({ icon: 'warning', title: 'No se pudo abrir impresión', text: 'Habilitá popups para imprimir el ticket.' });
+    return;
+  }
+  w.document.open();
+  w.document.write(html);
+  w.document.close();
+  setTimeout(function () {
+    try {
+      w.focus();
+      w.print();
+    } catch (e) {
+      console.error('No se pudo imprimir ticket de venta', e);
+    }
+  }, 120);
+}
+
 function renderVentas() {
     const el    = document.getElementById('lista-ventas');
-    const badge = document.getElementById('badge-count');
     if (!ventasPendientes.length) {
         el.innerHTML = '<div class="empty-list">No hay ventas pendientes de cobro</div>';
-        badge.style.display = 'none';
+    actualizarResumenPendientes();
         return;
     }
-    badge.style.display  = '';
-    badge.textContent    = ventasPendientes.length;
     el.innerHTML = ventasPendientes.map(v => {
         const hora     = v.created_at ? v.created_at.substring(11, 16) : '';
         const esParcial = v.estado_cobro === 'parcial';
+    const bloqueado = reservaTomadaPorOtro(v);
         const sel      = ventaSeleccionada?.venta_id === v.venta_id ? ' selected' : '';
         const items    = parseInt(v.items_count) || 0;
         const numeroAmigable = (parseInt(v.numero_venta) > 0) ? `N° ${v.numero_venta}` : v.venta_id;
-        return `<div class="venta-card${esParcial ? ' parcial' : ''}${sel}" onclick="seleccionarVenta('${v.venta_id}')">
+        const modoVenta = normalizarModoVentaTicket(v.modo_venta, v.id_cliente);
+        const esMayorista = modoVenta === 'mayorista';
+        const nombreCliente = String(v.nombre_cliente || '').trim();
+        const estadoCuenta = v.cliente_estado_cuenta || null;
+        const saldoCuenta = estadoCuenta ? parseFloat(estadoCuenta.saldoCtaCte || 0) || 0 : 0;
+    return `<div class="venta-card${esParcial ? ' parcial' : ''}${sel}${bloqueado ? ' bloqueado' : ''}"${bloqueado ? '' : ` onclick="seleccionarVenta('${v.venta_id}')"`}>
           <div class="vc-top">
             <span class="vc-id">${numeroAmigable}<br><span class="vc-id-tech">${v.venta_id}</span></span>
             <span class="vc-hora">${hora}</span>
@@ -857,31 +2874,62 @@ function renderVentas() {
             <span class="dot" style="background:${v.color_hex||'#667EEA'}"></span>
             ${v.vendedor_cierre} &middot; ${items} &iacute;tem${items !== 1 ? 's' : ''}
           </div>
+          <div class="vc-vendedor" style="font-size:11px;color:#cbd5e1;">
+            ${esMayorista ? 'Mayorista' : 'Minorista'}${esMayorista && nombreCliente ? ' · ' + escapeHtmlTicket(nombreCliente) : ''}
+          </div>
           <div class="vc-total">
             <span class="lbl">Total</span>
             <span class="val">$${fmt(v.total)}</span>
           </div>
+          ${esMayorista && estadoCuenta ? `<div class="vc-saldo">Estado cta.: ${escapeHtmlTicket(estadoCuenta.estadoTexto || 'Cliente')} · Saldo $${fmt(saldoCuenta)}</div>` : ''}
           ${esParcial ? `<div class="vc-saldo">Saldo: $${fmt(v.saldo_pendiente)}</div>` : ''}
+          ${renderReservaBadge(v)}
         </div>`;
     }).join('');
+    actualizarResumenPendientes();
 }
 
 // ── Panel de cobro ────────────────────────────────────────────
-async function seleccionarVenta(ventaId) {
+async function seleccionarVenta(ventaId, opciones = {}) {
     const venta = ventasPendientes.find(v => v.venta_id === ventaId);
     if (!venta) return;
+    if (reservaTomadaPorOtro(venta)) {
+      await swalCj({ icon: 'warning', title: 'Venta tomada', text: `Esa venta ya la está atendiendo ${venta.reservado_por_cajero_nombre || 'otro cajero'}.` });
+      await cargarVentas();
+      return;
+    }
+    if (ventaSeleccionada && ventaSeleccionada.venta_id && ventaSeleccionada.venta_id !== ventaId) {
+      await liberarVenta(ventaSeleccionada.venta_id);
+    }
+    if (!opciones.yaReservada) {
+      const reserva = await reservarVenta(ventaId);
+      if (!reserva.success) {
+        await swalCj({ icon: 'warning', title: 'Venta tomada', text: reserva.error || 'La venta ya está siendo atendida por otro cajero.' });
+        await cargarVentas();
+        return;
+      }
+    }
     const det = await api('venta_detalle', { venta_id: ventaId });
-    if (!det.success) return;
+    if (!det.success) {
+      await liberarVenta(ventaId);
+      return;
+    }
+    await cargarMetodosPago();
     ventaSeleccionada = { ...venta, ...det.data };
     montosPago = {};
     renderCobro();
     renderVentas();
 }
 
-function cerrarCobro() {
+async function cerrarCobro() {
+    const ventaId = ventaSeleccionada?.venta_id || '';
     ventaSeleccionada = null;
     document.getElementById('cobro-empty').style.display   = '';
     document.getElementById('cobro-content').style.display = 'none';
+    if (ventaId) {
+      await liberarVenta(ventaId);
+      await cargarVentas();
+    }
     renderVentas();
 }
 
@@ -893,31 +2941,91 @@ function renderCobro() {
     cc.style.cssText = 'display:flex;flex:1;flex-direction:column;overflow:hidden;';
 
     document.getElementById('cobro-id').textContent   = (parseInt(v.numero_venta) > 0) ? `Venta N° ${v.numero_venta}` : v.venta_id;
-    document.getElementById('cobro-vend').textContent = v.vendedor_cierre;
+    const modoVenta = normalizarModoVentaTicket(v.modo_venta, v.id_cliente);
+    const esMayorista = modoVenta === 'mayorista';
+    document.getElementById('cobro-vend').textContent = `${v.vendedor_cierre} · ${esMayorista ? 'Mayorista' : 'Minorista'}`;
+    const clienteInfo = document.getElementById('cobro-cliente');
+    const idClienteActual = parseInt(v.id_cliente || 0, 10) || 0;
+    const accionesCliente = document.getElementById('cobro-cliente-actions');
+    if (accionesCliente) {
+      const botones = accionesCliente.querySelectorAll('button');
+      if (botones && botones.length >= 2) {
+        botones[1].style.display = idClienteActual > 0 ? '' : 'none';
+      }
+    }
+    const clienteEstado = v.cliente_estado_cuenta || null;
+    const clienteConCuentaCorriente = Boolean(esMayorista && clienteEstado && (parseInt(clienteEstado.ctaCte || 0, 10) === 1));
+    if (esMayorista) {
+      const nombreCliente = String(v.nombre_cliente || 'Cliente mayorista').trim();
+      const saldoCuenta = clienteEstado ? parseFloat(clienteEstado.saldoCtaCte || 0) || 0 : 0;
+      const estadoTxt = clienteEstado ? String(clienteEstado.estadoTexto || '') : '';
+      const limiteCuenta = clienteEstado ? Math.max(0, parseFloat(clienteEstado.limiteSaldoDeudor || 0) || 0) : 0;
+      let colorSaldo = '#cbd5e1';
+      if (limiteCuenta > 0) {
+        if (saldoCuenta > (limiteCuenta + 0.001)) {
+          colorSaldo = '#fca5a5';
+        } else if (saldoCuenta >= (limiteCuenta * 0.85)) {
+          colorSaldo = '#fdba74';
+        } else {
+          colorSaldo = '#86efac';
+        }
+      }
+      const limiteTxt = limiteCuenta > 0 ? ` · Límite $${fmt(limiteCuenta)}` : ' · Sin límite';
+      clienteInfo.innerHTML = `<strong>${escapeHtmlTicket(nombreCliente)}</strong>${estadoTxt ? ` · ${escapeHtmlTicket(estadoTxt)}` : ''}` +
+        `${clienteEstado ? ` · <span style="color:${colorSaldo};">Saldo actual $${fmt(saldoCuenta)}</span>${limiteTxt}` : ''}` +
+        `<div id="cobro-limite-alert" style="display:none;margin-top:4px;font-size:12px;"></div>`;
+    } else {
+      clienteInfo.textContent = 'Venta de mostrador';
+    }
 
     const saldo = v.estado_cobro === 'parcial' ? parseFloat(v.saldo_pendiente) : parseFloat(v.total);
     document.getElementById('cobro-total-val').textContent = '$' + fmt(v.total);
     document.getElementById('cobro-saldo-val').textContent = '$' + fmt(saldo);
 
+    const metodosCobro = (Array.isArray(metodosPago) ? metodosPago : []).filter(function (m) {
+      const codigo = String(m && m.codigo ? m.codigo : '').toLowerCase().trim();
+      const esCuentaCorriente = codigo === 'cuenta_corriente' || codigo === 'cta_cte' || codigo === 'cuentacorriente';
+      if (!esCuentaCorriente) return true;
+      return clienteConCuentaCorriente;
+    });
+
+    if (clienteConCuentaCorriente) {
+      const metodoCta = metodosCobro.find(function (m) {
+        const codigo = String(m && m.codigo ? m.codigo : '').toLowerCase().trim();
+        return codigo === 'cuenta_corriente' || codigo === 'cta_cte' || codigo === 'cuentacorriente';
+      });
+
+      const hayMontos = Object.keys(montosPago || {}).some(function (k) {
+        return !Number.isNaN(parseInt(k, 10));
+      });
+
+      if (metodoCta && !hayMontos && saldo > 0) {
+        montosPago = {};
+        montosPago[parseInt(metodoCta.id_metodo_pago, 10)] = Math.round(saldo * 100) / 100;
+      }
+    }
+
     // Tabla de items
     const activos = v.activos || [];
-    let tableHtml = '<table><thead><tr><th>Producto</th><th class="text-right">Cant</th><th class="text-right">$</th></tr></thead><tbody>';
+    let tableHtml = '<table><thead><tr><th>Producto</th><th class="text-right">Cant</th><th class="text-right">P.Unit</th><th class="text-right">$</th></tr></thead><tbody>';
     activos.forEach(i => {
+        const precioUnit = parseFloat(i.precio || i.precio_unitario || 0) || 0;
         tableHtml += `<tr>
           <td>${i.nombre}</td>
           <td class="text-right">${parseFloat(i.cantidad).toFixed(3)}</td>
+          <td class="text-right">$${fmt(precioUnit)}</td>
           <td class="text-right">$${fmt(i.subtotal)}</td>
         </tr>`;
     });
     tableHtml += `</tbody><tfoot><tr>
-      <td colspan="2" class="text-right">Total</td>
+      <td colspan="3" class="text-right">Total</td>
       <td class="text-right">$${fmt(v.total)}</td>
     </tr></tfoot></table>`;
     document.getElementById('cobro-items-table').innerHTML = tableHtml;
 
     // Inputs por m&eacute;todo
     let inputsHtml = '<div style="font-size:11px;color:var(--cj-muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:6px;">Forma de pago</div>';
-    metodosPago.forEach(m => {
+    metodosCobro.forEach(m => {
         const val = montosPago[m.id_metodo_pago] ?? '';
         const ref = montosPago['ref_' + m.id_metodo_pago] ?? '';
         const refInput = m.requiere_referencia
@@ -947,6 +3055,52 @@ function actualizarPago(el) {
     actualizarResumen();
 }
 
+function esMetodoCuentaCorriente(idMetodoPago) {
+  const id = parseInt(idMetodoPago || 0, 10) || 0;
+  if (!id) return false;
+  const metodo = (metodosPago || []).find(function (m) {
+    return (parseInt(m.id_metodo_pago || 0, 10) || 0) === id;
+  });
+  if (!metodo) return false;
+  const codigo = String(metodo.codigo || '').toLowerCase().trim();
+  return codigo === 'cuenta_corriente' || codigo === 'cta_cte' || codigo === 'cuentacorriente';
+}
+
+function obtenerMontoCuentaCorrienteSeleccionado() {
+  let total = 0;
+  Object.entries(montosPago || {}).forEach(function ([k, v]) {
+    const id = parseInt(k, 10);
+    if (!Number.isNaN(id) && id > 0 && esMetodoCuentaCorriente(id)) {
+      total += parseFloat(v) || 0;
+    }
+  });
+  return Math.round(total * 100) / 100;
+}
+
+function obtenerEstadoLimiteCuentaCorriente(venta) {
+  const v = venta || ventaSeleccionada;
+  if (!v) return null;
+  const clienteEstado = v.cliente_estado_cuenta || null;
+  if (!clienteEstado || (parseInt(clienteEstado.ctaCte || 0, 10) !== 1)) return null;
+
+  const limite = Math.max(0, parseFloat(clienteEstado.limiteSaldoDeudor || 0) || 0);
+  const saldoActual = parseFloat(clienteEstado.saldoCtaCte || 0) || 0;
+  const montoCta = obtenerMontoCuentaCorrienteSeleccionado();
+  const saldoProyectado = Math.round((saldoActual + montoCta) * 100) / 100;
+  const excede = limite > 0 && saldoProyectado > (limite + 0.001);
+  const disponible = limite > 0 ? Math.round((limite - saldoActual) * 100) / 100 : null;
+
+  return {
+    limite,
+    saldoActual,
+    montoCta,
+    saldoProyectado,
+    excede,
+    disponible,
+    sinLimite: limite <= 0,
+  };
+}
+
 function actualizarResumen() {
     if (!ventaSeleccionada) return;
     const saldo = ventaSeleccionada.estado_cobro === 'parcial'
@@ -968,9 +3122,31 @@ function actualizarResumen() {
     document.getElementById('cs-vuelto').textContent         = '$' + fmt(vuelto);
     document.getElementById('cs-faltante').textContent       = '$' + fmt(faltante);
 
+    const estadoLimite = obtenerEstadoLimiteCuentaCorriente(ventaSeleccionada);
+    const alertaLimite = document.getElementById('cobro-limite-alert');
+    if (alertaLimite) {
+      if (!estadoLimite || estadoLimite.montoCta <= 0 || estadoLimite.sinLimite) {
+        alertaLimite.style.display = 'none';
+        alertaLimite.textContent = '';
+      } else if (estadoLimite.excede) {
+        alertaLimite.style.display = '';
+        alertaLimite.style.color = '#fca5a5';
+        alertaLimite.textContent = `Límite excedido: proyectado $${fmt(estadoLimite.saldoProyectado)} sobre $${fmt(estadoLimite.limite)}`;
+      } else {
+        alertaLimite.style.display = '';
+        alertaLimite.style.color = '#86efac';
+        alertaLimite.textContent = `Disponible en cta cte: $${fmt(Math.max(0, estadoLimite.disponible || 0))}`;
+      }
+    }
+
     const btn = document.getElementById('btn-cobrar');
-    btn.disabled    = total <= 0;
-    btn.textContent = vuelto > 0 ? `Cobrar \u00b7 vuelto $${fmt(vuelto)}` : 'Cobrar';
+    const bloquearPorLimite = Boolean(estadoLimite && estadoLimite.excede && estadoLimite.montoCta > 0);
+    btn.disabled = total <= 0 || bloquearPorLimite;
+    if (bloquearPorLimite) {
+      btn.textContent = 'Excede límite cta cte';
+    } else {
+      btn.textContent = vuelto > 0 ? `Cobrar \u00b7 vuelto $${fmt(vuelto)}` : 'Cobrar';
+    }
 }
 
 function obtenerSaldoActualCobro() {
@@ -980,10 +3156,31 @@ function obtenerSaldoActualCobro() {
     : parseFloat(ventaSeleccionada.total);
 }
 
-function asignarSaldoMetodo(idMetodoPago) {
-  const saldo = Math.round(obtenerSaldoActualCobro() * 100) / 100;
-  if (!saldo || saldo <= 0) return;
-  montosPago = { [idMetodoPago]: saldo };
+function asignarSaldoMetodo(idMetodoPago, modo = 'restante') {
+  const saldoTotal = Math.round(obtenerSaldoActualCobro() * 100) / 100;
+  if (!saldoTotal || saldoTotal <= 0) return;
+
+  if (modo === 'total') {
+    // Modo "total exacto": deja un solo método con todo el saldo.
+    montosPago = { [idMetodoPago]: saldoTotal };
+    renderCobro();
+    return;
+  }
+
+  let sumaOtros = 0;
+  Object.entries(montosPago || {}).forEach(([k, v]) => {
+    const id = parseInt(k, 10);
+    if (!Number.isNaN(id) && id > 0 && id !== idMetodoPago) {
+      sumaOtros += parseFloat(v) || 0;
+    }
+  });
+
+  const restante = Math.max(0, Math.round((saldoTotal - sumaOtros) * 100) / 100);
+  if (restante > 0) {
+    montosPago[idMetodoPago] = restante;
+  } else {
+    delete montosPago[idMetodoPago];
+  }
   renderCobro();
 }
 
@@ -993,12 +3190,224 @@ function autoCobroEfectivo() {
     swalCj({ icon: 'warning', title: 'No existe método efectivo configurado' });
     return;
   }
-  asignarSaldoMetodo(parseInt(efectivo.id_metodo_pago));
+  asignarSaldoMetodo(parseInt(efectivo.id_metodo_pago), 'total');
 }
 
 function limpiarMontosCobro() {
   montosPago = {};
   renderCobro();
+}
+
+function configurarModalClienteVenta() {
+  const input = document.getElementById('inp-cliente-venta-buscar');
+  const overlay = document.getElementById('modal-cliente-venta');
+  if (!input || !overlay) return;
+
+  input.addEventListener('input', function () {
+    const query = String(input.value || '').trim();
+    if (timerBusquedaClienteVenta) {
+      clearTimeout(timerBusquedaClienteVenta);
+      timerBusquedaClienteVenta = null;
+    }
+    timerBusquedaClienteVenta = setTimeout(function () {
+      buscarClientesAsignador(query);
+    }, 220);
+  });
+
+  input.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (!clienteAsignadorSeleccionado && clientesBusquedaAsignador.length) {
+        const primero = clientesBusquedaAsignador[0];
+        seleccionarClienteAsignador(parseInt(primero.idCliente || 0, 10) || 0);
+      } else if (clienteAsignadorSeleccionado) {
+        confirmarAsignacionClienteVenta();
+      }
+      return;
+    }
+    if (e.key === 'Escape') {
+      cerrarAsignadorClienteVenta();
+    }
+  });
+
+  overlay.addEventListener('click', function (e) {
+    if (e.target === overlay) {
+      cerrarAsignadorClienteVenta();
+    }
+  });
+}
+
+function abrirAsignadorClienteVenta() {
+  if (!ventaSeleccionada) return;
+  const overlay = document.getElementById('modal-cliente-venta');
+  const input = document.getElementById('inp-cliente-venta-buscar');
+  if (!overlay || !input) return;
+
+  const nombreActual = String(ventaSeleccionada.nombre_cliente || '').trim();
+  clientesBusquedaAsignador = [];
+  clienteAsignadorSeleccionado = null;
+  input.value = nombreActual;
+  renderListaClientesAsignador([]);
+  actualizarBotonAsignarClienteVenta();
+
+  overlay.classList.remove('hidden');
+  setTimeout(function () {
+    input.focus();
+    input.select();
+  }, 30);
+
+  if (nombreActual.length >= 2) {
+    buscarClientesAsignador(nombreActual);
+  }
+}
+
+function cerrarAsignadorClienteVenta() {
+  const overlay = document.getElementById('modal-cliente-venta');
+  if (!overlay) return;
+  overlay.classList.add('hidden');
+}
+
+function actualizarBotonAsignarClienteVenta() {
+  const btn = document.getElementById('btn-asignar-cliente-venta');
+  if (!btn) return;
+  btn.disabled = !clienteAsignadorSeleccionado;
+}
+
+async function buscarClientesAsignador(query) {
+  const lista = document.getElementById('cliente-venta-lista');
+  if (!lista) return;
+
+  const q = String(query || '').trim();
+  if (q.length < 2) {
+    clientesBusquedaAsignador = [];
+    clienteAsignadorSeleccionado = null;
+    actualizarBotonAsignarClienteVenta();
+    renderListaClientesAsignador([]);
+    return;
+  }
+
+  lista.innerHTML = '<div class="cliente-picker-empty">Buscando clientes...</div>';
+  const res = await api('buscar_clientes', { query: q, limit: 120 });
+  clientesBusquedaAsignador = (res.success && Array.isArray(res.data)) ? res.data : [];
+  clienteAsignadorSeleccionado = null;
+  actualizarBotonAsignarClienteVenta();
+  renderListaClientesAsignador(clientesBusquedaAsignador);
+}
+
+function renderListaClientesAsignador(clientes) {
+  const lista = document.getElementById('cliente-venta-lista');
+  if (!lista) return;
+  if (!Array.isArray(clientes) || !clientes.length) {
+    lista.innerHTML = '<div class="cliente-picker-empty">No hay clientes para mostrar.</div>';
+    return;
+  }
+
+  const idSel = clienteAsignadorSeleccionado ? (parseInt(clienteAsignadorSeleccionado.idCliente || 0, 10) || 0) : 0;
+  lista.innerHTML = clientes.map(function (c) {
+    const id = parseInt(c.idCliente || 0, 10) || 0;
+    const nombre = escapeHtmlTicket(String(c.nombre || 'Cliente'));
+    const tel = escapeHtmlTicket(String(c.telefono || '').trim() || 'Sin teléfono');
+    const dir = escapeHtmlTicket(String(c.direccion || '').trim() || 'Sin dirección');
+    const saldoCta = parseFloat(c.saldoCtaCte || 0) || 0;
+    const limiteCta = Math.max(0, parseFloat(c.limiteSaldoDeudor || 0) || 0);
+    let badge = '';
+    if (parseInt(c.ctaCte || 0, 10) === 1) {
+      let color = '#60a5fa';
+      let estado = 'Cta. Cte.';
+      if (limiteCta > 0) {
+        if (saldoCta > (limiteCta + 0.001)) {
+          color = '#fca5a5';
+          estado = 'Excedido';
+        } else if (saldoCta >= (limiteCta * 0.85)) {
+          color = '#fdba74';
+          estado = 'Alto';
+        } else {
+          color = '#86efac';
+          estado = 'Disponible';
+        }
+      }
+      const detalleLimite = limiteCta > 0 ? ` · Límite $${fmt(limiteCta)}` : ' · Sin límite';
+      badge = `<span class="cp-badge" style="background:${color};color:#0f172a;">${estado}</span>`;
+      badge += `<div style="font-size:11px;color:${color};margin-top:2px;">Saldo $${fmt(saldoCta)}${detalleLimite}</div>`;
+    }
+    const active = idSel > 0 && idSel === id ? ' active' : '';
+    return `<div class="cliente-picker-item${active}" onclick="seleccionarClienteAsignador(${id})">
+      <div class="cp-top">
+        <div class="cp-nombre">${nombre}</div>
+        <div>${badge}</div>
+      </div>
+      <div class="cp-id">ID #${id}</div>
+      <div class="cp-meta">Teléfono: ${tel}<br>Dirección: ${dir}</div>
+    </div>`;
+  }).join('');
+}
+
+function seleccionarClienteAsignador(idCliente) {
+  const idSel = parseInt(idCliente || 0, 10) || 0;
+  if (!idSel) return;
+  const encontrado = clientesBusquedaAsignador.find(function (c) {
+    return (parseInt(c.idCliente || 0, 10) || 0) === idSel;
+  });
+  if (!encontrado) return;
+
+  clienteAsignadorSeleccionado = encontrado;
+  actualizarBotonAsignarClienteVenta();
+  renderListaClientesAsignador(clientesBusquedaAsignador);
+}
+
+async function confirmarAsignacionClienteVenta() {
+  if (!ventaSeleccionada || !clienteAsignadorSeleccionado) return;
+  const idClienteSel = parseInt(clienteAsignadorSeleccionado.idCliente || 0, 10) || 0;
+  if (!idClienteSel) return;
+
+  const asignar = await api('asignar_cliente_venta_pendiente', {
+    venta_id: ventaSeleccionada.venta_id,
+    id_cliente: idClienteSel,
+    modo_venta: 'mayorista'
+  }, 'POST');
+
+  if (!asignar.success) {
+    await swalCj({ icon: 'error', title: asignar.error || 'No se pudo asignar el cliente' });
+    return;
+  }
+
+  cerrarAsignadorClienteVenta();
+  await swalCj({ icon: 'success', title: 'Cliente asignado', timer: 1200, showConfirmButton: false });
+  const ventaIdActual = ventaSeleccionada.venta_id;
+  await cargarVentas();
+  await seleccionarVenta(ventaIdActual);
+}
+
+async function quitarClienteVenta() {
+  if (!ventaSeleccionada) return;
+  const idClienteActual = parseInt(ventaSeleccionada.id_cliente || 0, 10) || 0;
+  if (idClienteActual <= 0) return;
+
+  const conf = await swalCj({
+    icon: 'warning',
+    title: 'Quitar cliente de la venta',
+    text: 'La venta quedará como minorista.',
+    showCancelButton: true,
+    confirmButtonText: 'Quitar',
+    cancelButtonText: 'Cancelar'
+  });
+  if (!conf.isConfirmed) return;
+
+  const quitar = await api('asignar_cliente_venta_pendiente', {
+    venta_id: ventaSeleccionada.venta_id,
+    id_cliente: 0,
+    modo_venta: 'minorista'
+  }, 'POST');
+
+  if (!quitar.success) {
+    await swalCj({ icon: 'error', title: quitar.error || 'No se pudo quitar el cliente' });
+    return;
+  }
+
+  await swalCj({ icon: 'success', title: 'Cliente quitado', timer: 1200, showConfirmButton: false });
+  const ventaIdActual = ventaSeleccionada.venta_id;
+  await cargarVentas();
+  await seleccionarVenta(ventaIdActual);
 }
 
 async function confirmarCobro() {
@@ -1021,6 +3430,20 @@ async function confirmarCobro() {
         }
     });
     if (pagosArr.length === 0) return;
+
+    const limiteCuenta = obtenerEstadoLimiteCuentaCorriente(ventaSeleccionada);
+    if (limiteCuenta && limiteCuenta.excede && limiteCuenta.montoCta > 0) {
+      await swalCj({
+        icon: 'error',
+        title: 'Límite de cuenta corriente excedido',
+        html: `Saldo actual: <strong>$${fmt(limiteCuenta.saldoActual)}</strong><br>` +
+              `Monto a cuenta corriente: <strong>$${fmt(limiteCuenta.montoCta)}</strong><br>` +
+              `Saldo proyectado: <strong style="color:#fca5a5;">$${fmt(limiteCuenta.saldoProyectado)}</strong><br>` +
+              `Límite permitido: <strong>$${fmt(limiteCuenta.limite)}</strong>`
+      });
+      return;
+    }
+
     total = Math.round(total * 100) / 100;
     const vuelto   = Math.max(0, Math.round((total - saldo) * 100) / 100);
     const faltante = Math.max(0, Math.round((saldo - total) * 100) / 100);
@@ -1054,13 +3477,31 @@ async function confirmarCobro() {
         msg += `<br><div style="margin-top:8px;text-align:left"><div style="font-size:11px;color:#8b95a8;margin-bottom:4px;">Stock descontado al cerrar:</div>${stockCobroHtml}</div>`;
       }
         await swalCj({ title: '\u00a1Cobrado!', html: msg, icon: 'success', timer: 3000, showConfirmButton: false });
+        await mostrarTicketVentaCobrada(res.data);
+
+        // Vincular pedido de preparación si está activo
+        if (pedidoPrepActivoId) {
+          try {
+            const idPedAct = pedidoPrepActivoId;
+            pedidoPrepActivoId = null;
+            const fdVinc = new FormData();
+            fdVinc.append('action',       'vincular_venta');
+            fdVinc.append('idPedidoPrep', idPedAct);
+            fdVinc.append('idVenta',      res.data?.numero_venta || 0);
+            fetch('ctrl/ctrl_pedidos_preparacion.php', { method: 'POST', body: fdVinc }).catch(() => {});
+          } catch (e) {}
+        }
+
         ventaSeleccionada = null;
         montosPago = {};
         document.getElementById('cobro-empty').style.display   = '';
         document.getElementById('cobro-content').style.display = 'none';
-        cargarVentas();
-        cargarEstadoTurno();
+        await cargarVentas();
+        await cargarEstadoTurno();
+        await cargarPedidosPreparados();
+        await cargarLotesIngresoPendientes();
     } else {
+        await cargarVentas();
         swalCj({ icon: 'error', title: res.error || 'Error al cobrar' });
     }
 }
@@ -1072,6 +3513,12 @@ function fmt(n) {
 
 function fmtCantStock(n) {
   return parseFloat(n || 0).toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 3 });
+}
+
+function normalizarModoVentaTicket(modo, idCliente) {
+  const txt = String(modo || '').toLowerCase().trim();
+  if (txt === 'mayorista' || txt === 'minorista') return txt;
+  return (parseInt(idCliente || 0, 10) || 0) > 0 ? 'mayorista' : 'minorista';
 }
 
 function armarResumenStockHtml(stockRows) {

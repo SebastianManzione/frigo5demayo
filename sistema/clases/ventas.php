@@ -1,5 +1,128 @@
 <?php 
 
+function existeTablaSistemaVentas(PDO $pdo, string $tabla){
+
+  static $cache = [];
+  if (array_key_exists($tabla, $cache)) {
+    return $cache[$tabla];
+  }
+
+  $comando = $pdo->prepare('SHOW TABLES LIKE :tabla');
+  $comando->execute(['tabla' => $tabla]);
+  $cache[$tabla] = (bool)$comando->fetchColumn();
+  return $cache[$tabla];
+
+}
+
+function existeColumnaSistemaVentas(PDO $pdo, string $tabla, string $columna){
+
+  static $cache = [];
+  $key = $tabla . '.' . $columna;
+  if (array_key_exists($key, $cache)) {
+    return $cache[$key];
+  }
+
+  if (!existeTablaSistemaVentas($pdo, $tabla)) {
+    $cache[$key] = false;
+    return false;
+  }
+
+  $comando = $pdo->prepare("SHOW COLUMNS FROM `$tabla` LIKE :columna");
+  $comando->execute(['columna' => $columna]);
+  $cache[$key] = (bool)$comando->fetch(PDO::FETCH_ASSOC);
+  return $cache[$key];
+
+}
+
+function normalizarModoVentaBalmanz($modo, $idCliente = 0){
+
+  $modo = strtolower(trim((string)$modo));
+  if ($modo === 'mayorista' || $modo === 'minorista') {
+    return $modo;
+  }
+  if ((int)$idCliente > 0) {
+    return 'mayorista';
+  }
+  return '';
+
+}
+
+function getBalmanzVentasMetaByCodigos($codigosVenta){
+
+  require __DIR__ . "/conexion.php";
+
+  $codigos = [];
+  foreach ((array)$codigosVenta as $codigo) {
+    $codigo = trim((string)$codigo);
+    if ($codigo !== '') {
+      $codigos[$codigo] = $codigo;
+    }
+  }
+
+  if (empty($codigos) || !existeTablaSistemaVentas($pdo, 'balmanz_ventas')) {
+    return [];
+  }
+
+  $placeholders = [];
+  $data = [];
+  $i = 0;
+  foreach ($codigos as $codigo) {
+    $ph = ':cod' . $i;
+    $placeholders[] = $ph;
+    $data['cod' . $i] = $codigo;
+    $i++;
+  }
+
+  $selectCols = ['venta_id', 'id_cliente', 'nombre_cliente'];
+  if (existeColumnaSistemaVentas($pdo, 'balmanz_ventas', 'modo_venta')) {
+    $selectCols[] = 'modo_venta';
+  }
+
+  $consulta = 'SELECT ' . implode(', ', $selectCols) . ' FROM balmanz_ventas WHERE venta_id IN (' . implode(', ', $placeholders) . ')';
+  $comando = $pdo->prepare($consulta);
+  $comando->execute($data);
+  $resultado = $comando->fetchAll(PDO::FETCH_ASSOC);
+
+  $salida = [];
+  foreach ($resultado as $row) {
+    $ventaId = trim((string)($row['venta_id'] ?? ''));
+    if ($ventaId === '') {
+      continue;
+    }
+    $modoVenta = normalizarModoVentaBalmanz($row['modo_venta'] ?? '', (int)($row['id_cliente'] ?? 0));
+    $salida[$ventaId] = [
+      'venta_id' => $ventaId,
+      'es_balmanz' => true,
+      'modo_venta' => $modoVenta,
+      'nombre_cliente' => $row['nombre_cliente'] ?? '',
+      'id_cliente' => (int)($row['id_cliente'] ?? 0),
+    ];
+  }
+
+  return $salida;
+
+}
+
+function getVentaBalmanzMetaByCod($codVenta){
+
+  $codVenta = trim((string)$codVenta);
+  if ($codVenta === '') {
+    return ['venta_id' => '', 'es_balmanz' => false, 'modo_venta' => ''];
+  }
+
+  $map = getBalmanzVentasMetaByCodigos([$codVenta]);
+  if (isset($map[$codVenta])) {
+    return $map[$codVenta];
+  }
+
+  return [
+    'venta_id' => $codVenta,
+    'es_balmanz' => (bool)preg_match('/^V\d{14,}$/', $codVenta),
+    'modo_venta' => '',
+  ];
+
+}
+
 function getVentas(){
 
   require __DIR__ . "/conexion.php";

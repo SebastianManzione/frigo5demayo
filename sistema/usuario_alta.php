@@ -12,6 +12,7 @@ $rol = isset($_POST['rol']) ? (int)$_POST['rol'] : 5;
 $idUsuario=altaUsuario($nombre, $email, $clave, $rol);
 $data=['mayorista'=>$_POST['mayorista'] , 'idCondicionIva'=>$_POST['idCondicionIva'], 'txtCondicionIva1'=>$_POST['txtCondicionIva1'], 'txtCondicionIva2'=>$_POST['txtCondicionIva2'] ];
 insertarOActualizar($data, 'usuario', 'idUsuario', $idUsuario);
+setModulosUsuario($idUsuario, getModulosDefault($rol));
 if($idUsuario){
   alertar("Usuario Guardado correctamente", "success");
   redireccionarLento('usuario?idUsuario='.$idUsuario);

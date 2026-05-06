@@ -79,6 +79,10 @@
                   <?php 
                   $totalVentas=0;
                   $ventas=getVentas();
+                  $codigosVenta = array_values(array_filter(array_map(function($venta){
+                    return trim((string)($venta['codVenta'] ?? ''));
+                  }, $ventas)));
+                  $balmanzMetaPorCodigo = getBalmanzVentasMetaByCodigos($codigosVenta);
                   // Filtros
                   $filtro_origen = isset($_GET['filtro_origen']) ? $_GET['filtro_origen'] : '';
                   $filtro_estado = isset($_GET['filtro_estado']) ? $_GET['filtro_estado'] : '';
@@ -146,9 +150,18 @@
                     <?php
                       $codVenta = isset($value['codVenta']) ? (string)$value['codVenta'] : '';
                       $origenVenta = isset($value['origen']) ? strtolower((string)$value['origen']) : '';
-                      $esBalmanz = ($origenVenta === 'vendedor' && preg_match('/^V\d{14,}$/', $codVenta));
+                      $metaBalmanz = $balmanzMetaPorCodigo[$codVenta] ?? [
+                        'es_balmanz' => ($origenVenta === 'vendedor' && preg_match('/^V\d{14,}$/', $codVenta)),
+                        'modo_venta' => '',
+                      ];
+                      $esBalmanz = !empty($metaBalmanz['es_balmanz']);
+                      $modoBalmanz = strtolower((string)($metaBalmanz['modo_venta'] ?? ''));
+                      $modoTexto = $modoBalmanz === 'mayorista' ? 'Mayorista' : ($modoBalmanz === 'minorista' ? 'Minorista' : 'Sin dato');
+                      $modoClase = $modoBalmanz === 'mayorista' ? 'badge-warning' : ($modoBalmanz === 'minorista' ? 'badge-success' : 'badge-secondary');
                       if ($esBalmanz) {
-                        echo '<span class="badge badge-info"><i class="fas fa-cash-register"></i> Balmanz</span><br><small class="text-muted">' . htmlspecialchars($codVenta) . '</small>';
+                        echo '<span class="badge badge-info"><i class="fas fa-cash-register"></i> Balmanz</span> '
+                          . '<span class="badge ' . $modoClase . '">' . $modoTexto . '</span><br>'
+                          . '<small class="text-muted">' . htmlspecialchars($codVenta) . '</small>';
                       } elseif ($origenVenta !== '') {
                         echo '<small class="text-muted">' . htmlspecialchars($codVenta ?: '-') . '</small>';
                       } else {

@@ -59,6 +59,8 @@ require($_GLOBALS['path']."/sistema/clases/quienesSomos.php");
 require($_GLOBALS['path']."/sistema/clases/comoComprar.php");
 require($_GLOBALS['path']."/sistema/clases/puntosDeVenta.php");
 require($_GLOBALS['path']."/sistema/clases/sucursales.php");
+require($_GLOBALS['path']."/sistema/clases/stockUbicaciones.php");
+require($_GLOBALS['path']."/sistema/clases/precios.php");
 require($_GLOBALS['path']."/sistema/clases/contacto.php");
 require($_GLOBALS['path']."/sistema/clases/uploads.php");
 require($_GLOBALS['path']."/sistema/clases/generadorAleatorio.php");
@@ -131,32 +133,48 @@ include($_GLOBALS['path']."/includes/header.php");
 else{
 
 require($_GLOBALS['path']."/sistema/inc/header.php");
-//print_r($_SESSION['login']);
-	if (!isset($_SESSION['login'])) {
-		alertar('Debe iniciar sesión para utilizar el sistema', "error");
-		redireccionarLento('login');
-		exit();
-	}
-
-	$rolUsuario = (int)($_SESSION['login']['rol'] ?? 0);
 	$archivoNorm = strtolower(pathinfo($archivo_actual, PATHINFO_FILENAME));
-	$paginasPermitidasCajero = ['cajero', 'caja_reportes', 'logout', 'panel_central', 'carritos_cerrados', 'config', 'lista_precios_tv'];
+	$esPantallaTvPublica = ($archivoNorm === 'lista_precios_tv');
 
-	if ($rolUsuario !== 22) {
-		if ($rolUsuario === 5) {
-			if (!in_array($archivoNorm, $paginasPermitidasCajero, true)) {
-				alertar('Acceso restringido para usuario cajero', "warning");
-				redireccionarLento('cajero');
-				exit();
-			}
-		} else {
-			alertar('Usted no esta autorizado a utilizar el sistema', "error");
+	if (!$esPantallaTvPublica) {
+		if (!isset($_SESSION['login'])) {
+			alertar('Debe iniciar sesión para utilizar el sistema', "error");
 			redireccionarLento('login');
 			exit();
 		}
+
+		$rolUsuario = (int)($_SESSION['login']['rol'] ?? 0);
+
+		if ($rolUsuario !== 22) {
+			if ($rolUsuario === 5) {
+				// Construir lista de páginas permitidas según módulos asignados al usuario
+				$_modulosUsuario  = getModulosUsuario($_SESSION['login']['idUsuario']);
+				$_catalogoModulos = getCatalogoModulos();
+				$_paginasPermitidas = ['logout', 'debug_session'];
+				foreach ($_modulosUsuario as $_mod) {
+					if (isset($_catalogoModulos[$_mod])) {
+						$_paginasPermitidas = array_merge($_paginasPermitidas, $_catalogoModulos[$_mod]['paginas']);
+					}
+				}
+				// Fallback si el cajero aún no tiene módulos asignados
+				if (count($_paginasPermitidas) <= 2) {
+					$_paginasPermitidas = ['cajero', 'caja_reportes', 'logout', 'panel_central', 'carritos_cerrados', 'config', 'lista_precios_tv', 'tvs_admin'];
+				}
+				if (!in_array($archivoNorm, $_paginasPermitidas, true)) {
+					alertar('Acceso restringido', "warning");
+					redireccionarLento('cajero');
+					exit();
+				}
+			} else {
+				alertar('Usted no esta autorizado a utilizar el sistema', "error");
+				redireccionarLento('login');
+				exit();
+			}
+		}
+
+		require($_GLOBALS['path']."/sistema/inc/navbar.php");
+		require($_GLOBALS['path']."/sistema/inc/mainSidebar.php");
 	}
-	require($_GLOBALS['path']."/sistema/inc/navbar.php");
-	require($_GLOBALS['path']."/sistema/inc/mainSidebar.php");
 
 
 

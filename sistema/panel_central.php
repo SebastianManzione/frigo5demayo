@@ -467,6 +467,7 @@
                 <div class="legend" id="legendVendedores"></div>
                 <div class="footer-links">
                     <a href="config#balmanz_tv">Configuración</a>
+                    <a href="tvs_admin">Gestión TVs</a>
                     <a href="cajero">Abrir caja</a>
                     <a href="carritos_cerrados">Todos los carritos</a>
                     <a href="lista_precios_tv" target="_blank">📺 Lista de precios (TV)</a>

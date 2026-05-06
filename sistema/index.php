@@ -12,6 +12,7 @@ $productosSinStock = 0;
 $productosActivos = 0;
 $productosInactivos = 0;
 $productosSinStockDetalle = [];
+$mostrarProductosSinStock = false;
 
 foreach (getAllProductos() as $prod) {
     if (tieneStockDisponible($prod['idProducto'])) {
@@ -144,6 +145,7 @@ try {
             </div>
           </div>
           
+          <?php if ($mostrarProductosSinStock): ?>
           <div class="col-lg-3 col-6">
             <div class="small-box bg-warning">
               <div class="inner">
@@ -157,6 +159,7 @@ try {
               <a href="#productosSinStock" class="small-box-footer" style="color: white;" onclick="$('html,body').animate({scrollTop: $('#productosSinStock').offset().top - 100}, 500);">Ver detalle <i class="fas fa-arrow-circle-right"></i></a>
             </div>
           </div>
+          <?php endif; ?>
           
           <div class="col-lg-3 col-6">
             <div class="small-box bg-danger">
@@ -220,6 +223,7 @@ try {
         <!-- Contenido principal en dos columnas -->
         <div class="row">
           <!-- Columna izquierda: Productos sin stock -->
+          <?php if ($mostrarProductosSinStock): ?>
           <div class="col-md-6">
             <div class="card card-warning card-outline" id="productosSinStock">
               <div class="card-header">
@@ -276,9 +280,10 @@ try {
               </div>
             </div>
           </div>
+          <?php endif; ?>
           
           <!-- Columna derecha: Ventas recientes -->
-          <div class="col-md-6">
+          <div class="<?= $mostrarProductosSinStock ? 'col-md-6' : 'col-md-12' ?>">
             <div class="card card-primary card-outline">
               <div class="card-header">
                 <h3 class="card-title">

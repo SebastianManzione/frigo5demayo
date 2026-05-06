@@ -35,6 +35,13 @@ if (empty($venta)) {
 }
 
 $venta = $venta[0];
+$metaBalmanz = getVentaBalmanzMetaByCod((string)($venta['codVenta'] ?? ''));
+$esVentaBalmanz = !empty($metaBalmanz['es_balmanz']);
+$modoVentaBalmanz = strtolower((string)($metaBalmanz['modo_venta'] ?? ''));
+$modoVentaBalmanzTexto = $modoVentaBalmanz === 'mayorista' ? 'Mayorista' : ($modoVentaBalmanz === 'minorista' ? 'Minorista' : 'Sin dato');
+$modoVentaBalmanzClase = $modoVentaBalmanz === 'mayorista' ? 'badge-warning' : ($modoVentaBalmanz === 'minorista' ? 'badge-success' : 'badge-secondary');
+$origenVentaTexto = trim((string)($venta['origen'] ?? ''));
+$origenVentaTexto = $esVentaBalmanz ? 'Balmanz' : ($origenVentaTexto !== '' ? ucfirst($origenVentaTexto) : '-');
 $fechaRaw = $venta['fecha'] ?? $venta['fechaAlta'] ?? $venta['fecha_venta'] ?? $venta['fechaVenta'] ?? $venta['created_at'] ?? null;
 $timestamp = null;
 if ($fechaRaw !== null) {
@@ -130,7 +137,7 @@ switch ($venta['idEstadoVenta']) {
                 <div class="d-flex align-items-center" style="gap:12px;">
                   <img src="img/logo.png" alt="Logo" style="height:48px;width:auto;object-fit:contain;">
                   <div>
-                    <h3 class="card-title mb-1" style="font-weight:600;">Venta #<?=$venta['codVenta']?> <span class="badge <?=$claseEstado?>"><?=$estadoVentaNombre?></span></h3>
+                    <h3 class="card-title mb-1" style="font-weight:600;">Venta #<?=$venta['codVenta']?> <span class="badge <?=$claseEstado?>"><?=$estadoVentaNombre?></span><?php if($esVentaBalmanz){ ?> <span class="badge badge-info">Balmanz</span> <span class="badge <?=$modoVentaBalmanzClase?>"><?=$modoVentaBalmanzTexto?></span><?php } ?></h3>
                     <small style="color:#666;">Fecha: <?=$fechaMostrar?></small>
                   </div>
                 </div>
@@ -176,6 +183,10 @@ switch ($venta['idEstadoVenta']) {
                     <div class="border rounded p-2" style="background:#f8f9fa;">
                       <strong>Código Venta:</strong> <?=$venta['codVenta']?><br>
                       <strong>ID Interno:</strong> <?=$venta['idVenta']?><br>
+                      <strong>Origen:</strong> <?=htmlspecialchars($origenVentaTexto)?><br>
+                      <?php if($esVentaBalmanz){ ?>
+                        <strong>Modo Balmanz:</strong> <span class="badge <?=$modoVentaBalmanzClase?>"><?=$modoVentaBalmanzTexto?></span><br>
+                      <?php } ?>
                     </div>
                   </div>
                 </div>

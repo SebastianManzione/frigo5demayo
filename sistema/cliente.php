@@ -1,18 +1,90 @@
 <?php 
 include('includes.php');
 
+function asegurarColumnasClienteFiscalPdo(): void {
+  static $verificada = false;
+  if ($verificada) {
+    return;
+  }
+
+  require __DIR__ . '/clases/conexion.php';
+
+  // CUIT
+  $stmt = $pdo->query("SHOW COLUMNS FROM clientes LIKE 'cuitCliente'");
+  if ($stmt && $stmt->rowCount() === 0) {
+    $pdo->exec("ALTER TABLE clientes ADD COLUMN cuitCliente VARCHAR(20) NULL AFTER limiteSaldoDeudor");
+  }
+
+  // Razón Social
+  $stmt = $pdo->query("SHOW COLUMNS FROM clientes LIKE 'razonSocialCliente'");
+  if ($stmt && $stmt->rowCount() === 0) {
+    $pdo->exec("ALTER TABLE clientes ADD COLUMN razonSocialCliente VARCHAR(255) NULL AFTER cuitCliente");
+  }
+
+  // Condición IVA
+  $stmt = $pdo->query("SHOW COLUMNS FROM clientes LIKE 'idCondicionIvaCliente'");
+  if ($stmt && $stmt->rowCount() === 0) {
+    $pdo->exec("ALTER TABLE clientes ADD COLUMN idCondicionIvaCliente INT NULL AFTER razonSocialCliente");
+  }
+
+  // Tipo Documento
+  $stmt = $pdo->query("SHOW COLUMNS FROM clientes LIKE 'tipoDocCliente'");
+  if ($stmt && $stmt->rowCount() === 0) {
+    $pdo->exec("ALTER TABLE clientes ADD COLUMN tipoDocCliente INT NULL AFTER idCondicionIvaCliente");
+  }
+
+  // Número Documento
+  $stmt = $pdo->query("SHOW COLUMNS FROM clientes LIKE 'nroDocCliente'");
+  if ($stmt && $stmt->rowCount() === 0) {
+    $pdo->exec("ALTER TABLE clientes ADD COLUMN nroDocCliente VARCHAR(20) NULL AFTER tipoDocCliente");
+  }
+
+  $verificada = true;
+}
+
+asegurarColumnasClienteFiscalPdo();
+
+function asegurarColumnaLimiteSaldoDeudorClientePdo(): void {
+  static $verificada = false;
+  if ($verificada) {
+    return;
+  }
+
+  require __DIR__ . '/clases/conexion.php';
+  $stmt = $pdo->query("SHOW COLUMNS FROM clientes LIKE 'limiteSaldoDeudor'");
+  if ($stmt && $stmt->rowCount() === 0) {
+    $pdo->exec("ALTER TABLE clientes ADD COLUMN limiteSaldoDeudor DOUBLE NOT NULL DEFAULT 0 AFTER saldoCtaCte");
+  }
+
+  $verificada = true;
+}
+
+asegurarColumnaLimiteSaldoDeudorClientePdo();
+
 // Procesar actualización del cliente
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['telefono'])){
     try {
         $idCliente = intval($_POST['idCliente']);
         $ctaCte = isset($_POST['ctaCte']) ? 1 : 0;
+    $limiteSaldoDeudor = isset($_POST['limiteSaldoDeudor']) ? round((float)str_replace(',', '.', (string)$_POST['limiteSaldoDeudor']), 2) : 0;
+    if ($limiteSaldoDeudor < 0) {
+      $limiteSaldoDeudor = 0;
+    }
+    if ($ctaCte !== 1) {
+      $limiteSaldoDeudor = 0;
+    }
         
         $data = [
-            'nombre' => $_POST['nombre'],
-            'telefono' => $_POST['telefono'],
-            'direccion' => $_POST['direccion'],
-            'idMetodoPago' => intval($_POST['idMetodoPago']),
-            'ctaCte' => $ctaCte
+            'nombre'        => $_POST['nombre'],
+            'telefono'      => $_POST['telefono'],
+            'direccion'     => $_POST['direccion'],
+            'idMetodoPago'  => intval($_POST['idMetodoPago']),
+            'idListaPrecio' => !empty($_POST['idListaPrecio']) ? intval($_POST['idListaPrecio']) : null,
+            'ctaCte'        => $ctaCte,
+      'limiteSaldoDeudor' => $limiteSaldoDeudor,
+      'cuitCliente'       => !empty($_POST['cuitCliente']) ? trim($_POST['cuitCliente']) : null,
+      'razonSocialCliente' => !empty($_POST['razonSocialCliente']) ? trim($_POST['razonSocialCliente']) : null,
+      'idCondicionIvaCliente' => !empty($_POST['idCondicionIvaCliente']) ? intval($_POST['idCondicionIvaCliente']) : null,
         ];
         
         $resul = insertarOActualizar($data, 'clientes', 'idCliente', $idCliente);
@@ -48,6 +120,22 @@ try {
     }
     
     $cliente = $dato[0];
+    $saldoCtaCteCliente = round((float)($cliente['saldoCtaCte'] ?? 0), 2);
+    $limiteSaldoDeudorCliente = max(0, round((float)($cliente['limiteSaldoDeudor'] ?? 0), 2));
+    $saldoNivelClase = 'label-success';
+    $saldoNivelTexto = 'En rango';
+    if ($limiteSaldoDeudorCliente > 0) {
+      if ($saldoCtaCteCliente > $limiteSaldoDeudorCliente + 0.001) {
+        $saldoNivelClase = 'label-danger';
+        $saldoNivelTexto = 'Excedido';
+      } elseif ($saldoCtaCteCliente >= ($limiteSaldoDeudorCliente * 0.85)) {
+        $saldoNivelClase = 'label-warning';
+        $saldoNivelTexto = 'Alto';
+      }
+    } else {
+      $saldoNivelClase = 'label-primary';
+      $saldoNivelTexto = 'Sin límite';
+    }
     
     // Obtener estadísticas del cliente si tiene cuenta corriente
     $estadisticas = [];
@@ -238,6 +326,10 @@ try {
                   <span class="badge badge-status" style="background: #00c0ef;">
                     <i class="fa fa-credit-card"></i> Cuenta Corriente Activa
                   </span>
+                  &nbsp;&nbsp;
+                  <span class="label <?= $saldoNivelClase ?>" style="font-size:11px;vertical-align:middle;">
+                    <?= $saldoNivelTexto ?>
+                  </span>
                 <?php endif; ?>
               </div>
             </div>
@@ -346,6 +438,27 @@ try {
                 </div>
                 
                 <div class="form-group">
+                  <label><i class="fas fa-tags"></i> Lista de Precios Mayorista</label>
+                  <select name="idListaPrecio" class="form-control">
+                    <option value="">— Sin lista asignada (usa precio mayorista general) —</option>
+                    <?php
+                    $listasPrecios = getListasPrecios();
+                    foreach ($listasPrecios as $lp):
+                        if (!$lp['activo']) continue;
+                        $sel = (isset($cliente['idListaPrecio']) && $cliente['idListaPrecio'] == $lp['idLista']) ? 'selected' : '';
+                    ?>
+                    <option value="<?= $lp['idLista'] ?>" <?= $sel ?>>
+                      <?= htmlspecialchars($lp['nombre']) ?>
+                      <?php if ((float)$lp['porcentajeBase'] != 0): ?>
+                        (<?= $lp['porcentajeBase'] > 0 ? '+' : '' ?><?= number_format($lp['porcentajeBase'], 1) ?>%)
+                      <?php endif; ?>
+                    </option>
+                    <?php endforeach; ?>
+                  </select>
+                  <small class="form-text text-muted">Asigná una lista para que este cliente tenga precios mayoristas especiales.</small>
+                </div>
+
+                <div class="form-group">
                   <div class="checkbox">
                     <label>
                       <input type="checkbox" name="ctaCte" value="1" 
@@ -354,6 +467,63 @@ try {
                       <small class="text-muted">(Permite registrar debe/haber)</small>
                     </label>
                   </div>
+                </div>
+
+                <div class="form-group">
+                  <label><i class="fa fa-exclamation-triangle"></i> Límite de saldo deudor</label>
+                  <input
+                    type="number"
+                    class="form-control"
+                    name="limiteSaldoDeudor"
+                    min="0"
+                    step="0.01"
+                    value="<?= number_format($limiteSaldoDeudorCliente, 2, '.', '') ?>"
+                    <?= (isset($cliente['ctaCte']) && (int)$cliente['ctaCte'] === 1) ? '' : 'disabled' ?>
+                  >
+                  <small class="form-text text-muted">0 = sin límite. Si el saldo deudor supera este valor, en caja no se podrá cobrar a cuenta corriente.</small>
+                </div>
+
+                <?php if (isset($cliente['ctaCte']) && (int)$cliente['ctaCte'] === 1): ?>
+                <div class="alert <?= $saldoNivelClase === 'label-danger' ? 'alert-danger' : ($saldoNivelClase === 'label-warning' ? 'alert-warning' : 'alert-success') ?>" style="margin-top:10px;">
+                  <strong>Saldo deudor actual:</strong> $<?= number_format($saldoCtaCteCliente, 2) ?>
+                  <?php if ($limiteSaldoDeudorCliente > 0): ?>
+                    &nbsp;|&nbsp;
+                    <strong>Límite:</strong> $<?= number_format($limiteSaldoDeudorCliente, 2) ?>
+                  <?php else: ?>
+                    &nbsp;|&nbsp;
+                    <strong>Sin límite configurado</strong>
+                  <?php endif; ?>
+                </div>
+                <?php endif; ?>
+
+                <!-- DATOS FISCALES (para ARCA) -->
+                <hr>
+                <h5 style="margin-top: 15px; margin-bottom: 10px;"><i class="fa fa-file-invoice-dollar"></i> Datos Fiscales (para Emisión de Facturas)</h5>
+                
+                <div class="form-group">
+                  <label>CUIT (11 dígitos)</label>
+                  <input type="text" class="form-control" placeholder="ej: 20123456789" 
+                         name="cuitCliente" value="<?= isset($cliente['cuitCliente']) ? htmlspecialchars($cliente['cuitCliente']) : '' ?>">
+                  <small class="form-text text-muted">Dejar vacío si el cliente no tiene CUIT</small>
+                </div>
+
+                <div class="form-group">
+                  <label>Razón Social</label>
+                  <input type="text" class="form-control" placeholder="ej: Juan Pérez SRL" 
+                         name="razonSocialCliente" value="<?= isset($cliente['razonSocialCliente']) ? htmlspecialchars($cliente['razonSocialCliente']) : '' ?>">
+                  <small class="form-text text-muted">Nombre comercial o legal para emisión de facturas</small>
+                </div>
+
+                <div class="form-group">
+                  <label>Condición Fiscal para IVA</label>
+                  <select name="idCondicionIvaCliente" class="form-control">
+                    <option value="">— Sin definir (será Consumidor Final) —</option>
+                    <option value="1" <?= (isset($cliente['idCondicionIvaCliente']) && $cliente['idCondicionIvaCliente'] == 1) ? 'selected' : '' ?>>Responsable Inscripto (Factura A)</option>
+                    <option value="2" <?= (isset($cliente['idCondicionIvaCliente']) && $cliente['idCondicionIvaCliente'] == 2) ? 'selected' : '' ?>>Responsable No Inscripto (Factura B)</option>
+                    <option value="3" <?= (isset($cliente['idCondicionIvaCliente']) && $cliente['idCondicionIvaCliente'] == 3) ? 'selected' : '' ?>>No Responsable (Factura B)</option>
+                    <option value="9" <?= (isset($cliente['idCondicionIvaCliente']) && $cliente['idCondicionIvaCliente'] == 9) ? 'selected' : '' ?>>Exento (Factura B)</option>
+                  </select>
+                  <small class="form-text text-muted"><strong>Sin CUIT:</strong> → Factura C (Consumidor Final). <strong>Con CUIT:</strong> → Factura A o B según condición fiscal.</small>
                 </div>
               </div>
               
@@ -386,6 +556,10 @@ try {
                   La cuenta corriente está deshabilitada para este cliente.
                 </div>
               <?php endif; ?>
+
+              <a href="cliente_precios?idCliente=<?= $idCliente ?>" class="btn btn-primary btn-block" style="margin-bottom: 10px;">
+                <i class="fas fa-tags"></i> Precios por Producto (Cliente)
+              </a>
               
               <a href="clientes" class="btn btn-default btn-block">
                 <i class="fa fa-users"></i> Todos los Clientes
@@ -425,6 +599,8 @@ try {
 function validarYGuardar() {
     const nombre = document.querySelector('input[name="nombre"]').value.trim();
     const telefono = document.querySelector('input[name="telefono"]').value.trim();
+  const ctaCte = document.querySelector('input[name="ctaCte"]');
+  const limiteInput = document.querySelector('input[name="limiteSaldoDeudor"]');
     
     if (nombre === '') {
         alert('Por favor, ingrese el nombre del cliente.');
@@ -435,9 +611,36 @@ function validarYGuardar() {
         alert('Por favor, ingrese el teléfono del cliente.');
         return false;
     }
+
+    if (limiteInput) {
+      const limiteVal = parseFloat(limiteInput.value || '0');
+      if (limiteVal < 0) {
+        alert('El límite de saldo deudor no puede ser negativo.');
+        return false;
+      }
+      if (!ctaCte.checked) {
+        limiteInput.value = '0';
+      }
+    }
     
     if (confirm('¿Está seguro de guardar los cambios?')) {
         document.getElementById('formu1').submit();
     }
 }
+
+  (function () {
+    const ctaCte = document.querySelector('input[name="ctaCte"]');
+    const limiteInput = document.querySelector('input[name="limiteSaldoDeudor"]');
+    if (!ctaCte || !limiteInput) return;
+
+    function syncEstadoLimite() {
+      limiteInput.disabled = !ctaCte.checked;
+      if (!ctaCte.checked) {
+        limiteInput.value = '0.00';
+      }
+    }
+
+    ctaCte.addEventListener('change', syncEstadoLimite);
+    syncEstadoLimite();
+  })();
 </script>

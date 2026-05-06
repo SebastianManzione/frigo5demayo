@@ -22,6 +22,73 @@ function getUsuarios(){
 
 
 
+function getRolesSistema(){
+    return [
+        22 => 'Administrador',
+        5 => 'Cajero',
+    ];
+}
+
+function getNombreRol($rol){
+    $roles = getRolesSistema();
+    $rol = (int)$rol;
+    return isset($roles[$rol]) ? $roles[$rol] : 'Sin rol';
+}
+
+function getCatalogoModulos(){
+    return [
+        'cajero'              => ['label' => 'Caja / Cobro',          'icono' => 'fas fa-cash-register', 'paginas' => ['cajero']],
+        'caja_reportes'       => ['label' => 'Reportes de Caja',      'icono' => 'fas fa-chart-bar',     'paginas' => ['caja_reportes']],
+        'panel_central'       => ['label' => 'Panel Central',         'icono' => 'fas fa-tachometer-alt','paginas' => ['panel_central', 'index']],
+        'carritos_cerrados'   => ['label' => 'Ventas Cerradas',       'icono' => 'fas fa-shopping-bag',  'paginas' => ['carritos_cerrados']],
+        'pedidos_preparacion' => ['label' => 'Preparación de Pedidos','icono' => 'fas fa-clipboard-list','paginas' => ['pedidos_preparacion', 'pedidos_preparacion_cocina']],
+        'clientes'            => ['label' => 'Clientes',              'icono' => 'fas fa-users',         'paginas' => ['clientes', 'cliente', 'cliente_alta']],
+        'ventas'              => ['label' => 'Historial de Ventas',   'icono' => 'fas fa-receipt',       'paginas' => ['ventas', 'venta', 'venta_ticket', 'imprimeVenta', 'venta_alta']],
+        'productos'           => ['label' => 'Catálogo de Productos', 'icono' => 'fas fa-box',           'paginas' => ['productos', 'producto', 'productoImprimePrecio']],
+        'stock_general'       => ['label' => 'Stock y Etiquetas',     'icono' => 'fas fa-warehouse',     'paginas' => ['stock_general', 'stock', 'etiquetas_pendientes', 'producto_stock', 'marcar_etiqueta_impresa']],
+        'ingreso_stock'       => ['label' => 'Ingreso de Stock',      'icono' => 'fas fa-truck',         'paginas' => ['ingreso_stock_historial', 'producto_stock_alta', 'producto_stock_lector']],
+        'config'              => ['label' => 'Configuración / TVs',   'icono' => 'fas fa-cog',           'paginas' => ['config', 'tvs_admin', 'lista_precios_tv']],
+    ];
+}
+
+function getModulosDefault($rol){
+    $defaults = [
+        5  => ['cajero', 'caja_reportes', 'panel_central', 'carritos_cerrados'],
+        22 => [], // administrador: sin restricción de módulos
+    ];
+    return $defaults[(int)$rol] ?? [];
+}
+
+function getModulosUsuario($idUsuario){
+    require("conexion.php");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS usuario_modulos (
+        id        INT AUTO_INCREMENT PRIMARY KEY,
+        idUsuario INT NOT NULL,
+        modulo    VARCHAR(100) NOT NULL,
+        UNIQUE KEY uk_usuario_modulo (idUsuario, modulo)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $data = ["idUsuario" => (int)$idUsuario];
+    $cmd  = $pdo->prepare("SELECT modulo FROM usuario_modulos WHERE idUsuario = :idUsuario");
+    $cmd->execute($data);
+    return array_column($cmd->fetchAll(PDO::FETCH_ASSOC), 'modulo');
+}
+
+function setModulosUsuario($idUsuario, array $modulos){
+    require("conexion.php");
+    $idUsuario = (int)$idUsuario;
+    $pdo->prepare("DELETE FROM usuario_modulos WHERE idUsuario = :idUsuario")->execute(['idUsuario' => $idUsuario]);
+    if (!empty($modulos)) {
+        $catalogo = getCatalogoModulos();
+        $stmt = $pdo->prepare("INSERT INTO usuario_modulos (idUsuario, modulo) VALUES (:idUsuario, :modulo)");
+        foreach ($modulos as $m) {
+            $m = trim($m);
+            if ($m !== '' && isset($catalogo[$m])) {
+                $stmt->execute(['idUsuario' => $idUsuario, 'modulo' => $m]);
+            }
+        }
+    }
+}
+
     function getUsuario($idUsuario){
 
 
@@ -226,6 +293,21 @@ return $rowCount;
 
 }
 
+function setRolUsuario($idUsuario, $rol){
+
+require("conexion.php");
+ $data=[
+"idUsuario"=>(int)$idUsuario, "rol"=>(int)$rol];
+
+$consulta = "UPDATE usuario SET rol=:rol WHERE idUsuario = :idUsuario ";
+$comando = $pdo->prepare($consulta);
+$comando->execute($data);
+$rowCount = $comando->rowCount();
+
+return $rowCount;
+
+}
+
 
 function habilitarCobrador($idUsuario, $idCobrador){
 
@@ -408,12 +490,16 @@ return $rowCount;
 
 }
 
-function updateUsuario($idUsuario, $nombre, $email, $clave){
+function updateUsuario($idUsuario, $nombre, $email, $clave, $rol = null){
 
 
 $data=[ "nombre"=>$nombre, "email"=>$email,]; 
 if (strlen($clave)>=3) {
    $data=[ "nombre"=>$nombre, "email"=>$email, "clave"=>md5($clave)]; 
+}
+
+if ($rol !== null) {
+  $data['rol'] = (int)$rol;
 }
    
  

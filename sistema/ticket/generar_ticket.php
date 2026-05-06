@@ -1,6 +1,6 @@
 
 <?php
-$medidaTicket = 180;
+$medidaTicket = 260;
 
 ?>
 <!DOCTYPE html>
@@ -10,15 +10,15 @@ $medidaTicket = 180;
 
     <style>
         * {
-            font-size: 12px;
+            font-size: 14px;
             font-family: 'DejaVu Sans', serif;
         }
 
         h1 {
-            font-size: 18px;
+            font-size: 22px;
         }
   h3 {
-            font-size: 10px;
+            font-size: 11px;
         }
 
         .ticket {
@@ -36,11 +36,11 @@ $medidaTicket = 180;
 
         td.precio {
             text-align: right;
-            font-size: 10px;
+            font-size: 14px;
         }
 
         td.cantidad {
-            font-size: 10px;
+            font-size: 14px;
         }
 
         td.producto {
@@ -78,7 +78,9 @@ $medidaTicket = 180;
         }
 
         body {
-            
+            width: 80mm;
+            margin: 0;
+            padding: 0;
         }
     </style>
 </head>
@@ -120,7 +122,7 @@ $idTicket='CAE#'.$ventaAfip[0]['cae'];
                 ?>
                     <tr>
                         <td ><?= number_format($producto["cantidad"]) ?></td>
-                        <td ><?= substr($producto["nombre"], 0,12);  ?></td>
+                        <td ><?= substr($producto["nombre"], 0,16);  ?></td>
                         <td >$<?=number_format($totalLinea, 2) ?></td>
                     </tr>
                 <?php } ?>

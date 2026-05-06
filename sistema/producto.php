@@ -139,11 +139,15 @@ $precioMayorista=0;
 if (isset($_POST['precioMayorista'])) {
   $precioMayorista=$_POST['precioMayorista'];
 }   
+$precioCosto=0;
+if (isset($_POST['precioCosto'])) {
+  $precioCosto=$_POST['precioCosto'];
+}
     $activo=0;
 
 setProductoDestacado($destacado, $idProducto);
 
-$data=['nombre'=>$nombre, 'descripcionCorta'=>$descripcionCorta, 'descripcion'=>$descripcion, 'activo'=>$activo, 'precio'=>$precio, 'stock'=>$stock, 'stockPieza'=>$stockPieza, 'detalle'=>$_POST['detalle'], 'codProd'=>$_POST['codProd'], 'activo'=>$prodActivo,'idUnidad'=>$_POST['idUnidad'],'tienda'=>$tienda,'stockPieza'=>$stockPieza,'precio'=>$precio, 'precioAnterior'=>$_POST['precioAnterior'], 'precioMayorista'=>$precioMayorista, 'diasConsumirPreferentemente'=>$_POST['diasConsumirPreferentemente'], 'diasVencimiento'=>$_POST['diasVencimiento']];
+$data=['nombre'=>$nombre, 'descripcionCorta'=>$descripcionCorta, 'descripcion'=>$descripcion, 'activo'=>$activo, 'precio'=>$precio, 'stock'=>$stock, 'stockPieza'=>$stockPieza, 'detalle'=>$_POST['detalle'], 'codProd'=>$_POST['codProd'], 'activo'=>$prodActivo,'idUnidad'=>$_POST['idUnidad'],'tienda'=>$tienda,'stockPieza'=>$stockPieza,'precio'=>$precio, 'precioAnterior'=>$_POST['precioAnterior'], 'precioMayorista'=>$precioMayorista, 'precioCosto'=>$precioCosto, 'diasConsumirPreferentemente'=>$_POST['diasConsumirPreferentemente'], 'diasVencimiento'=>$_POST['diasVencimiento']];
 $resu=insertarOActualizar($data, 'productos', 'idProducto', $idProducto);
 
 
@@ -314,6 +318,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['idProducto'])){
               
                <label for="">Precio Mayorista (Reparto/Choferes)</label>
              <input class="form-control" type="number" name="precioMayorista" value="<?=$producto['precioMayorista']?>" step="0.01">
+
+               <label for="">Precio Costo (Base)</label>
+             <input class="form-control" type="number" name="precioCosto" value="<?= isset($producto['precioCosto']) ? $producto['precioCosto'] : 0 ?>" step="0.01">
               
               </div>
              

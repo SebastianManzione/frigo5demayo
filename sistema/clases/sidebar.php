@@ -7,9 +7,10 @@
 
 function getItemsSidebar(){
 
-
-$itemsSidebar=get('items_sidebar');
-return $itemsSidebar;
+    require __DIR__ . "/conexion.php";
+    $stmt = $pdo->query("SELECT * FROM items_sidebar WHERE activo = 1 ORDER BY orden ASC");
+    $itemsSidebar = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    return $itemsSidebar;
 
   
   }

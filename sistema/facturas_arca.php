@@ -1,15 +1,40 @@
 <?php  
 
 declare(strict_types=1);
-require_once __DIR__ . '/clases/phpqrcode/phpqrcode.php';
+
+$qrLegacyPath = __DIR__ . '/clases/phpqrcode/phpqrcode.php';
+$vendorAutoloadPath = __DIR__ . '/clases/vendor/autoload.php';
+
+if (is_file($qrLegacyPath)) {
+  require_once $qrLegacyPath;
+} elseif (is_file($vendorAutoloadPath)) {
+  require_once $vendorAutoloadPath;
+}
+
+function qr_library_available(): bool {
+  return class_exists('QRcode') && defined('QR_ECLEVEL_L');
+}
+
+function qr_png_fallback_placeholder(): string {
+  // PNG 1x1 transparente para evitar errores fatales si falta librería QR.
+  return (string)base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO5gY7cAAAAASUVORK5CYII=');
+}
+
 function render_qr_afip_inline(string $afipUrl, int $size = 6): void {
   // Cabeceras para devolver PNG
   header('Content-Type: image/png');
+  if (!qr_library_available()) {
+    echo qr_png_fallback_placeholder();
+    return;
+  }
   QRcode::png($afipUrl, null, QR_ECLEVEL_L, $size);
   // (si querés guardarlo en archivo, pasá ruta en lugar de null)
 }
 
 function qr_png_binary(string $data, int $size = 5): string {
+  if (!qr_library_available()) {
+    return qr_png_fallback_placeholder();
+  }
   // Inicia buffer de salida
   ob_start();
   // Genera PNG en buffer (no se pasa ruta)
@@ -20,6 +45,40 @@ function qr_png_binary(string $data, int $size = 5): string {
   return $png; // contenido binario del PNG
 }
 include('includes.php');
+
+function obtenerComprobanteFacturaArcaCompat($idComprobante, $totalFallback = 0.0): array {
+  $idComp = (int)$idComprobante;
+  $fallback = ['total' => (float)$totalFallback];
+  if ($idComp <= 0) {
+    return $fallback;
+  }
+
+  // Esquema nuevo
+  try {
+    $rows = consultar(['idComprobante' => $idComp], "SELECT c.*, COALESCE(c.monto, c.total, 0) AS total FROM comprobantes_pago c WHERE c.idComprobante = :idComprobante LIMIT 1");
+    if (!empty($rows) && is_array($rows[0])) {
+      $row = $rows[0];
+      $row['total'] = (float)($row['total'] ?? 0);
+      return $row;
+    }
+  } catch (Throwable $e) {
+    // Continuar con esquema legacy.
+  }
+
+  // Esquema legacy
+  try {
+    $rows = get('comprobantes', $idComp, 'idComprobante');
+    if (!empty($rows) && is_array($rows[0])) {
+      $row = $rows[0];
+      $row['total'] = (float)($row['total'] ?? $totalFallback);
+      return $row;
+    }
+  } catch (Throwable $e) {
+    // Sin tabla legacy.
+  }
+
+  return $fallback;
+}
 $ptoVta = (isset($config['afip_pto_vta']) && (int)$config['afip_pto_vta']>0) ? (int)$config['afip_pto_vta'] : 10; // Punto de Venta dinámico (default 10)
 $hasta='2025-'.date('m-d'); //le restamos un mes a la fecha actual
                $timestamp_original = strtotime($hasta);
@@ -47,23 +106,9 @@ require_once __DIR__.'/afip/afip_ws.php';
 
 // ================== PROCESAR NOTA DE CRÉDITO ==================
 if(isset($_POST['generar_nc']) && isset($_POST['idFacturaOriginal']) && is_numeric($_POST['idFacturaOriginal'])){
-  $ncExistente = [];
-  try {
-    $ncExistente = consultar(['idFacturaReferencia' => $idFacturaOriginal], "SELECT * FROM facturas_arca WHERE idFacturaReferencia = :idFacturaReferencia AND idTipoFactura IN (3,8,13) AND cae != '' LIMIT 1");
-  } catch (Throwable $e) {
-    // Ignorar si la columna no existe todavía
-  }
-  // Prioridad 2 (fallback): por idComprobante interno
-  if (empty($ncExistente)) {
-    $consultaFallback = "SELECT * FROM facturas_arca WHERE idComprobante = :idComprobante AND idTipoFactura IN (3, 8, 13) AND cae != '' LIMIT 1";
-    $ncExistente = consultar(['idComprobante' => $facturaOrig['idComprobante']], $consultaFallback);
-  }
-  // Prioridad 3 (solo si todo falla): por número AFIP original (menos fiable porque NC tiene otro número)
-  if (empty($ncExistente)) {
-    $consultaAfip = "SELECT * FROM facturas_arca WHERE idComprobanteAfip = :idComprobanteAfip AND idTipoFactura IN (3, 8, 13) AND cae != '' LIMIT 1";
-    $ncExistente = consultar(['idComprobanteAfip' => $facturaOrig['idComprobanteAfip']], $consultaAfip);
-  }
-    // Buscar factura original
+    $idFacturaOriginal = (int)$_POST['idFacturaOriginal'];
+
+    // Buscar factura original PRIMERO (necesaria para los fallbacks)
     $facturaOriginal = get('facturas_arca', $idFacturaOriginal, 'idFacturaArca');
     if(empty($facturaOriginal)){
         alertarNew('Error', 'Factura original no encontrada', 'danger');
@@ -71,13 +116,22 @@ if(isset($_POST['generar_nc']) && isset($_POST['idFacturaOriginal']) && is_numer
         exit();
     }
     $facturaOrig = $facturaOriginal[0];
-    
-    // Verificar si ya existe una NC para esta factura
-  // Buscar NC existente usando el número AFIP (idComprobanteAfip) en vez del id interno (idComprobante)
-  // Esto permite detectar correctamente incluso facturas importadas donde idComprobante puede ser 0
-  $consulta = "SELECT * FROM facturas_arca WHERE idComprobanteAfip = :idComprobanteAfip AND idTipoFactura IN (3, 8, 13) AND cae != ''";
-  $ncExistente = consultar(['idComprobanteAfip' => $facturaOrig['idComprobanteAfip']], $consulta);
-    
+
+    // Verificar si ya existe una NC para esta factura (3 niveles de búsqueda)
+    $ncExistente = [];
+    // Prioridad 1: por idFacturaReferencia
+    try {
+        $ncExistente = consultar(['idFacturaReferencia' => $idFacturaOriginal], "SELECT * FROM facturas_arca WHERE idFacturaReferencia = :idFacturaReferencia AND idTipoFactura IN (3,8,13) AND cae != '' LIMIT 1");
+    } catch (Throwable $e) {}
+    // Prioridad 2: por idComprobante interno
+    if (empty($ncExistente) && !empty($facturaOrig['idComprobante'])) {
+        $ncExistente = consultar(['idComprobante' => $facturaOrig['idComprobante']], "SELECT * FROM facturas_arca WHERE idComprobante = :idComprobante AND idTipoFactura IN (3, 8, 13) AND cae != '' LIMIT 1");
+    }
+    // Prioridad 3: por número AFIP
+    if (empty($ncExistente) && !empty($facturaOrig['idComprobanteAfip'])) {
+        $ncExistente = consultar(['idComprobanteAfip' => $facturaOrig['idComprobanteAfip']], "SELECT * FROM facturas_arca WHERE idComprobanteAfip = :idComprobanteAfip AND idTipoFactura IN (3, 8, 13) AND cae != '' LIMIT 1");
+    }
+
     if(!empty($ncExistente)){
         alertarNew('Advertencia', 'Ya existe una Nota de Crédito para esta factura (ID: '.$ncExistente[0]['idFacturaArca'].'). No se puede generar otra.', 'warning');
         redireccionarLento('facturas_arca');
@@ -102,10 +156,13 @@ if(isset($_POST['generar_nc']) && isset($_POST['idFacturaOriginal']) && is_numer
     $usuario = $usuario[0];
     
     // Determinar tipo de NC según tipo de factura original
-    // Si original es Factura B (tipo 6) -> NC B (tipo 8)
-    // Si original es Factura A (tipo 1) -> NC A (tipo 3)
+    // Factura A (1) -> NC A (3) | Factura B (6) -> NC B (8) | Factura C (11) -> NC C (13)
     $tipoFacturaOrig = (int)$facturaOrig['idTipoFactura'];
-    $tipoNC = ($tipoFacturaOrig == 6) ? 8 : 3; // 8=NC B, 3=NC A
+    $tipoNC = match($tipoFacturaOrig) {
+        6  => 8,   // NC B
+        11 => 13,  // NC C
+        default => 3, // NC A
+    };
     
     $impNeto = (float)$facturaOrig['ImpNeto'];
     $impIVA = (float)$facturaOrig['ImpIva'];
@@ -187,6 +244,7 @@ if(isset($_POST['generar_nc']) && isset($_POST['idFacturaOriginal']) && is_numer
                 'qrData'            => json_encode($qrData),
                 'observacion'       => json_encode($res->Observaciones ?? []),
                 'fecha'             => date('Y-m-d H:i:s'),
+                'idFacturaReferencia' => $idFacturaOriginal,
             ];
             
             insertarOActualizar($datosNC, 'facturas_arca');
@@ -253,8 +311,13 @@ if(isset($_GET['idFactura']) && is_numeric($_GET['idFactura'])){
                     $venta=$venta[0];
                     $usuario=getUsuario($venta['idUsuario']);
                     $usuario=$usuario[0];
-                    $comprobanteTmp=get('comprobantes', $facturaArca['idComprobante'], 'idComprobante');
-               $comprobanteTmp=$comprobanteTmp[0];
+                    $comprobanteTmp = obtenerComprobanteFacturaArcaCompat((int)($facturaArca['idComprobante'] ?? 0), (float)($facturaArca['ImpTotal'] ?? ($facturaArca['importeTotal'] ?? 0)));
+                    
+                    // Si obtenerComprobanteFacturaArcaCompat devolvió total=0 pero tenemos ImpTotal o importeTotal, usamos ese valor
+                    $totalFactura = (float)($facturaArca['ImpTotal'] ?? ($facturaArca['importeTotal'] ?? 0));
+                    if ((float)($comprobanteTmp['total'] ?? 0) === 0.0 && $totalFactura > 0) {
+                        $comprobanteTmp['total'] = $totalFactura;
+                    }
               
 $precioIVAIncluido = floatval($comprobanteTmp['total']);
 $iva = 0.21;
@@ -270,7 +333,7 @@ $impTotal = round($neto + $impIVA, 2);
 
 
 
-                    if($usuario['idCondicionIva']==5 || strlen($usuario['txtCondicionIva1'])!=11){
+                    if($usuario['idCondicionIva']==5 || strlen((string)($usuario['txtCondicionIva1'] ?? ''))!=11){
 
 
 
@@ -510,13 +573,19 @@ if (isset($_POST['desde'])){
                 
                 if ($esImportada) {
                     // Factura importada desde AFIP: usar datos de la propia tabla
-                    $comprobanteTmp = ['total' => (float)$value['ImpTotal']];
+                    $totalFactura = (float)($value['ImpTotal'] ?? ($value['importeTotal'] ?? 0));
+                    $comprobanteTmp = ['total' => $totalFactura];
                     $venta = null;
                     $usuario = ['idCondicionIva' => 5]; // Asumir CF por defecto
                 } else {
                     // Factura local: obtener datos normalmente
-                    $comprobanteTmp = get('comprobantes', $value['idComprobante'], 'idComprobante');
-                    $comprobanteTmp = !empty($comprobanteTmp) ? $comprobanteTmp[0] : ['total' => 0];
+                    $comprobanteTmp = obtenerComprobanteFacturaArcaCompat((int)($value['idComprobante'] ?? 0), (float)($value['ImpTotal'] ?? ($value['importeTotal'] ?? 0)));
+                    
+                    // Si obtenerComprobanteFacturaArcaCompat devolvió total=0 pero tenemos ImpTotal o importeTotal, usamos ese valor
+                    $totalFactura = (float)($value['ImpTotal'] ?? ($value['importeTotal'] ?? 0));
+                    if ((float)($comprobanteTmp['total'] ?? 0) === 0.0 && $totalFactura > 0) {
+                        $comprobanteTmp['total'] = $totalFactura;
+                    }
                     
                     $venta = getVenta($value['idVenta']);
                     $venta = !empty($venta) ? $venta[0] : null;
@@ -571,18 +640,24 @@ if (isset($_POST['desde'])){
                 }
 
                     /* tema qr */
-                    $payload = json_decode($value['qrData'], true);
-$b64 = rtrim(strtr(base64_encode(json_encode($payload, JSON_UNESCAPED_SLASHES)), '+/', '-_'), '=');
-$afipUrl = "https://www.afip.gob.ar/fe/qr/?p=".$b64;
-$pngBinary = qr_png_binary($afipUrl, 5);
-$base64 = base64_encode($pngBinary);
+                    $afipUrl = '';
+                    $base64  = '';
+                    if (!empty($value['qrData'])) {
+                        $payload = json_decode($value['qrData'], true);
+                        if (is_array($payload)) {
+                            $b64 = rtrim(strtr(base64_encode(json_encode($payload, JSON_UNESCAPED_SLASHES)), '+/', '-_'), '=');
+                            $afipUrl   = "https://www.afip.gob.ar/fe/qr/?p=".$b64;
+                            $pngBinary = qr_png_binary($afipUrl, 5);
+                            $base64    = base64_encode($pngBinary);
+                        }
+                    }
 $linkVer='factura_arca?idFactura='.$value['idFacturaArca'];
 $linkProcesar='facturas_arca.php?idFactura='.$value['idFacturaArca'];
 
 // Determinar si es Factura (no NC/ND) para mostrar botón de NC
 $esFactura = in_array((int)$value['idTipoFactura'], [1, 6, 11]); // 1=Fact A, 6=Fact B, 11=Fact C
 $btnNC = '';
-if($esFactura && strlen($value['cae']) > 2){
+if($esFactura && !empty($value['cae']) && strlen((string)$value['cae']) > 2){
     // Verificar si ya existe una NC para este comprobante
     // Buscar NC asociada priorizando referencia directa
     $existeNC = [];
@@ -591,11 +666,11 @@ if($esFactura && strlen($value['cae']) > 2){
     } catch (Throwable $e) { /* columna puede no existir aún */ }
     if (empty($existeNC)) {
       $consultaNC = "SELECT idFacturaArca FROM facturas_arca WHERE idComprobante = :idComprobante AND idTipoFactura IN (3, 8, 13) AND cae != '' LIMIT 1";
-      $existeNC = consultar(['idComprobante' => $value['idComprobante']], $consultaNC);
+      $existeNC = consultar(['idComprobante' => ($value['idComprobante'] ?? 0)], $consultaNC);
     }
     if (empty($existeNC)) {
       $consultaNC = "SELECT idFacturaArca FROM facturas_arca WHERE idComprobanteAfip = :idComprobanteAfip AND idTipoFactura IN (3, 8, 13) AND cae != '' LIMIT 1";
-      $existeNC = consultar(['idComprobanteAfip' => $value['idComprobanteAfip']], $consultaNC);
+      $existeNC = consultar(['idComprobanteAfip' => ($value['idComprobanteAfip'] ?? 0)], $consultaNC);
     }
     
     if(empty($existeNC)){
@@ -603,11 +678,11 @@ if($esFactura && strlen($value['cae']) > 2){
     } else {
         $idNC = $existeNC[0]['idFacturaArca'];
   // Tooltip enriquecido con número AFIP original
-  $btnNC = '<a href="factura_arca?idFactura='.$idNC.'" class="btn btn-sm btn-secondary ml-1" title="Ver Nota de Crédito #'.$idNC.' asociada al comprobante AFIP '.$value['idComprobanteAfip'].'"><i class="fas fa-check-circle"></i> NC #'.$idNC.'</a>';
+  $btnNC = '<a href="factura_arca?idFactura='.$idNC.'" class="btn btn-sm btn-secondary ml-1" title="Ver Nota de Crédito #'.$idNC.' asociada al comprobante AFIP '.($value['idComprobanteAfip'] ?? '').'"><i class="fas fa-check-circle"></i> NC #'.$idNC.'</a>';
     }
 }
 
-$lineaLink=strlen($value['cae']) >2 ? '<a class="btn btn-sm btn-info" href="'.$linkVer.'">'.getIcono('ojo').' Ver</a> '.$btnNC :'<a class="btn btn-sm btn-primary" href="'.$linkProcesar.'">Procesar</a> ';
+$lineaLink=!empty($value['cae']) && strlen((string)$value['cae']) >2 ? '<a class="btn btn-sm btn-info" href="'.$linkVer.'">'.getIcono('ojo').' Ver</a> '.$btnNC :'<a class="btn btn-sm btn-primary" href="'.$linkProcesar.'">Procesar</a> ';
 $totalVentas+=$comprobanteTmp['total'];
                     /* fin tema qr */
                    ?>
@@ -618,10 +693,10 @@ $totalVentas+=$comprobanteTmp['total'];
                 <td > <?=$value['idComprobante'];?></td>
                 <td> <?=$value['idVenta'];?></td>
                  
-                <td data-order="<?=strtotime($value['fecha'])?>"> <?=date("d/m/Y | H:i", strtotime($value['fecha']));?> </td>
-                   <td >$<?=formatearNumero($comprobanteTmp['total']);?></td>     
+                <td data-order="<?=!empty($value['fecha']) ? strtotime($value['fecha']) : 0?>"> <?=!empty($value['fecha']) ? date('d/m/Y | H:i', strtotime($value['fecha'])) : '-';?> </td>
+                   <td >$<?=number_format((float)($comprobanteTmp['total'] ?? 0), 2, ',', '.');?></td>     
                 <td ><?= $lineaLink ?></td>  
-                 <td><?php if (strlen($afipUrl)>2){ ?>  <img src="data:image/png;base64,<?= $base64 ?>" width="80" alt="QR AFIP"><?php } ?></td>
+                 <td><?php if (!empty($afipUrl) && strlen((string)$afipUrl)>2){ ?>  <img src="data:image/png;base64,<?= $base64 ?>" width="80" alt="QR AFIP"><?php } ?></td>
                 </tr>
                    <?php
                   } ?>
@@ -633,7 +708,7 @@ $totalVentas+=$comprobanteTmp['total'];
       
                     <td>Total comprobantes Arca </td>
                    
-                    <td>$<?=formatearNumero($totalVentas);?></td>
+                    <td>$<?=number_format((float)$totalVentas, 2, ',', '.');?></td>
                
                   </tr>
                   </tfoot>

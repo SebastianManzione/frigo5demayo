@@ -1,0 +1,159 @@
+{
+    "fecha": "2026-03-28T10:04:50+01:00",
+    "tablas": {
+        "pedidos_preparacion_detalle": {
+            "count": 8,
+            "rows": [
+                {
+                    "idDetalle": "2",
+                    "idPedidoPrep": "2",
+                    "idProducto": "1",
+                    "nombre": "SARDO UDAONDO",
+                    "cantidad": "1.000",
+                    "precio": "0.00",
+                    "subtotal": "0.00"
+                },
+                {
+                    "idDetalle": "3",
+                    "idPedidoPrep": "3",
+                    "idProducto": "145",
+                    "nombre": "ALA X10",
+                    "cantidad": "1.000",
+                    "precio": "2000.00",
+                    "subtotal": "2000.00"
+                },
+                {
+                    "idDetalle": "4",
+                    "idPedidoPrep": "3",
+                    "idProducto": "206",
+                    "nombre": "ALIBUE",
+                    "cantidad": "1.000",
+                    "precio": "37400.00",
+                    "subtotal": "37400.00"
+                },
+                {
+                    "idDetalle": "5",
+                    "idPedidoPrep": "3",
+                    "idProducto": "33",
+                    "nombre": "ALITA",
+                    "cantidad": "1.000",
+                    "precio": "3300.00",
+                    "subtotal": "3300.00"
+                },
+                {
+                    "idDetalle": "6",
+                    "idPedidoPrep": "4",
+                    "idProducto": "194",
+                    "nombre": "TERNERO ESPECIAL",
+                    "cantidad": "2.000",
+                    "precio": "11500.00",
+                    "subtotal": "23000.00"
+                },
+                {
+                    "idDetalle": "7",
+                    "idPedidoPrep": "5",
+                    "idProducto": "194",
+                    "nombre": "TERNERO ESPECIAL",
+                    "cantidad": "94.000",
+                    "precio": "11500.00",
+                    "subtotal": "1081000.00"
+                },
+                {
+                    "idDetalle": "8",
+                    "idPedidoPrep": "5",
+                    "idProducto": "154",
+                    "nombre": "POULET",
+                    "cantidad": "5.000",
+                    "precio": "72000.00",
+                    "subtotal": "360000.00"
+                },
+                {
+                    "idDetalle": "9",
+                    "idPedidoPrep": "5",
+                    "idProducto": "76",
+                    "nombre": "CUADRADA X PIEZA",
+                    "cantidad": "14.000",
+                    "precio": "17500.00",
+                    "subtotal": "245000.00"
+                }
+            ]
+        },
+        "pedidos_preparacion": {
+            "count": 4,
+            "rows": [
+                {
+                    "idPedidoPrep": "2",
+                    "codPedido": "PJWIK7378",
+                    "nombreCliente": "maxi",
+                    "tipoPrecio": "mayorista",
+                    "idCliente": "17",
+                    "observaciones": "Prueba CLI mayorista",
+                    "estado": "preparado",
+                    "idUsuario": "1",
+                    "idUsuarioPrep": null,
+                    "idVenta": null,
+                    "reservado_por_cajero_id": "1",
+                    "reservado_por_cajero_nombre": "admin",
+                    "reservado_at": "2026-03-28 06:03:58",
+                    "total": "0.00",
+                    "fechaAlta": "2026-03-23 15:05:01",
+                    "fechaPreparado": "2026-03-25 18:23:14"
+                },
+                {
+                    "idPedidoPrep": "3",
+                    "codPedido": "PPLKQ6154",
+                    "nombreCliente": "maxi",
+                    "tipoPrecio": "minorista",
+                    "idCliente": "17",
+                    "observaciones": null,
+                    "estado": "vendido",
+                    "idUsuario": "1",
+                    "idUsuarioPrep": null,
+                    "idVenta": "122",
+                    "reservado_por_cajero_id": null,
+                    "reservado_por_cajero_nombre": null,
+                    "reservado_at": null,
+                    "total": "42700.00",
+                    "fechaAlta": "2026-03-23 16:37:39",
+                    "fechaPreparado": "2026-03-23 16:37:52"
+                },
+                {
+                    "idPedidoPrep": "4",
+                    "codPedido": "PIGCX0264",
+                    "nombreCliente": "maxi",
+                    "tipoPrecio": "mayorista",
+                    "idCliente": "17",
+                    "observaciones": null,
+                    "estado": "vendido",
+                    "idUsuario": "1",
+                    "idUsuarioPrep": null,
+                    "idVenta": "125",
+                    "reservado_por_cajero_id": null,
+                    "reservado_por_cajero_nombre": null,
+                    "reservado_at": null,
+                    "total": "23000.00",
+                    "fechaAlta": "2026-03-24 10:08:59",
+                    "fechaPreparado": "2026-03-24 10:19:31"
+                },
+                {
+                    "idPedidoPrep": "5",
+                    "codPedido": "PQIVP5553",
+                    "nombreCliente": "maxi",
+                    "tipoPrecio": "mayorista",
+                    "idCliente": "17",
+                    "observaciones": null,
+                    "estado": "vendido",
+                    "idUsuario": "1",
+                    "idUsuarioPrep": null,
+                    "idVenta": "132",
+                    "reservado_por_cajero_id": null,
+                    "reservado_por_cajero_nombre": null,
+                    "reservado_at": null,
+                    "total": "1686000.00",
+                    "fechaAlta": "2026-03-27 15:20:16",
+                    "fechaPreparado": "2026-03-27 15:20:58"
+                }
+            ]
+        }
+    }
+}

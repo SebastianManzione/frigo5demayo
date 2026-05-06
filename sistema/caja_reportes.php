@@ -1,4 +1,14 @@
-<?php include('includes.php');
+﻿<?php include('includes.php');
+
+function fmtMoneySimple($value)
+{
+  return '$' . number_format((float)$value, 2, ',', '.');
+}
+
+function buildQuery(array $base, array $extra = [])
+{
+  return http_build_query(array_merge($base, $extra));
+}
 
 try {
   $pdoCaja = new PDO('mysql:host=localhost;dbname=frigo5demayo;charset=utf8mb4', 'root', '', [
@@ -9,251 +19,207 @@ try {
   $pdoCaja = null;
 }
 
-$desde = isset($_GET['desde']) && $_GET['desde'] !== '' ? $_GET['desde'] : date('Y-m-01');
-$hasta = isset($_GET['hasta']) && $_GET['hasta'] !== '' ? $_GET['hasta'] : date('Y-m-d');
+$desde = isset($_GET['desde']) && $_GET['desde'] !== '' ? (string)$_GET['desde'] : date('Y-m-01');
+$hasta = isset($_GET['hasta']) && $_GET['hasta'] !== '' ? (string)$_GET['hasta'] : date('Y-m-d');
+$estado = isset($_GET['estado']) ? strtolower(trim((string)$_GET['estado'])) : 'cerrado';
+if (!in_array($estado, ['cerrado', 'abierto', 'todos'], true)) {
+  $estado = 'cerrado';
+}
+$idCajeroFiltro = (int)($_GET['id_cajero'] ?? 0);
+$idTurnoDetalle = (int)($_GET['id_turno'] ?? 0);
 
 $desdeSql = $desde . ' 00:00:00';
 $hastaSql = $hasta . ' 23:59:59';
 
 $rolActual = (int)($_SESSION['login']['rol'] ?? 0);
 $idUsuarioActual = (int)($_SESSION['login']['idUsuario'] ?? 0);
-$whereCajero = '';
-if ($rolActual === 5 && $idUsuarioActual > 0) {
-  $whereCajero = " AND t.id_cajero = " . $idUsuarioActual;
-}
 
-$msgOk = '';
-$msgErr = '';
-
-$metodos = [];
-$turnos = [];
-$cajaActual = null;
-$movPendientes = [];
 $errores = [];
+$cajerosFiltro = [];
+$turnos = [];
+$turnoDetalle = null;
+$detallePagosMetodo = [];
+$detalleVentas = [];
+$detalleMovimientos = [];
 
 $totales = [
   'turnos' => 0,
   'ventas' => 0,
   'cobrado' => 0.0,
-  'dif_efectivo' => 0.0,
   'efectivo' => 0.0,
-  'debito' => 0.0,
-  'credito' => 0.0,
-  'transferencia' => 0.0,
-  'qr' => 0.0,
-  'otro' => 0.0,
+  'no_efectivo' => 0.0,
+  'cuenta_corriente' => 0.0,
+  'diferencia' => 0.0,
 ];
 
-function fmtMoney($v){
-  return '$' . number_format((float)$v, 2, ',', '.');
-}
+$filtrosBase = [
+  'desde' => $desde,
+  'hasta' => $hasta,
+  'estado' => $estado,
+  'id_cajero' => $idCajeroFiltro,
+];
 
 if ($pdoCaja) {
   try {
-    $pdoCaja->exec("CREATE TABLE IF NOT EXISTS balmanz_movimientos_caja (
-      id_movimiento INT PRIMARY KEY AUTO_INCREMENT,
-      id_turno_caja INT NOT NULL,
-      id_cajero INT NOT NULL,
-      id_admin_control INT DEFAULT NULL,
-      tipo ENUM('ingreso','egreso','tirada_buzon') NOT NULL,
-      id_metodo_pago INT DEFAULT NULL,
-      monto DECIMAL(12,2) NOT NULL,
-      numero_sobre INT DEFAULT NULL,
-      referencia VARCHAR(150) DEFAULT NULL,
-      descripcion TEXT DEFAULT NULL,
-      observacion_control TEXT DEFAULT NULL,
-      estado ENUM('pendiente','confirmado','rechazado') NOT NULL DEFAULT 'pendiente',
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      controlado_at TIMESTAMP NULL DEFAULT NULL,
-      INDEX idx_mov_caja_turno (id_turno_caja),
-      INDEX idx_mov_caja_estado (estado),
-      INDEX idx_mov_caja_tipo (tipo),
-      INDEX idx_mov_caja_fecha (created_at),
-      INDEX idx_mov_caja_sobre (numero_sobre)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-
-    if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion_movimiento'])) {
-      if ($rolActual === 5) {
-        $msgErr = 'No tenés permisos para controlar movimientos de caja.';
-      } else {
-        $accionMov = trim((string)($_POST['accion_movimiento'] ?? ''));
-        $idMov = (int)($_POST['id_movimiento'] ?? 0);
-        $obs = trim((string)($_POST['observacion_control'] ?? ''));
-        if ($idMov <= 0) {
-          $msgErr = 'Movimiento inválido.';
-        } else {
-          if ($accionMov === 'aprobar') {
-            $stmtA = $pdoCaja->prepare("UPDATE balmanz_movimientos_caja
-                                        SET estado='confirmado', id_admin_control=:idAdmin, observacion_control=:obs, controlado_at=NOW()
-                                        WHERE id_movimiento=:idMov AND estado='pendiente'");
-            $stmtA->execute([
-              ':idAdmin' => $idUsuarioActual,
-              ':obs' => $obs,
-              ':idMov' => $idMov,
-            ]);
-            if ($stmtA->rowCount() > 0) {
-              $msgOk = 'Movimiento aprobado correctamente.';
-            } else {
-              $msgErr = 'No se pudo aprobar (quizás ya fue controlado).';
-            }
-          } elseif ($accionMov === 'rechazar') {
-            if ($obs === '') {
-              $msgErr = 'Para rechazar, ingresá una observación.';
-            } else {
-              $stmtR = $pdoCaja->prepare("UPDATE balmanz_movimientos_caja
-                                          SET estado='rechazado', id_admin_control=:idAdmin, observacion_control=:obs, controlado_at=NOW()
-                                          WHERE id_movimiento=:idMov AND estado='pendiente'");
-              $stmtR->execute([
-                ':idAdmin' => $idUsuarioActual,
-                ':obs' => $obs,
-                ':idMov' => $idMov,
-              ]);
-              if ($stmtR->rowCount() > 0) {
-                $msgOk = 'Movimiento rechazado correctamente.';
-              } else {
-                $msgErr = 'No se pudo rechazar (quizás ya fue controlado).';
-              }
-            }
-          }
-        }
-      }
+    if ($rolActual !== 5) {
+      // Obtener nombre más reciente de cada cajero
+      $cajerosFiltro = $pdoCaja->query("SELECT t.id_cajero, t.nombre_cajero
+                                        FROM balmanz_caja_turnos t
+                                        INNER JOIN (
+                                          SELECT id_cajero, MAX(id_turno_caja) AS max_turno
+                                          FROM balmanz_caja_turnos
+                                          WHERE COALESCE(tipo_turno,'cajero')='cajero'
+                                          GROUP BY id_cajero
+                                        ) latest ON t.id_cajero = latest.id_cajero AND t.id_turno_caja = latest.max_turno
+                                        ORDER BY t.nombre_cajero ASC")->fetchAll();
     }
 
-    $metodos = $pdoCaja->query("SELECT codigo, nombre, color_hex FROM balmanz_metodos_pago WHERE activo=1 ORDER BY orden_visual ASC")->fetchAll();
+    $condiciones = [];
+    $params = [':desde' => $desdeSql, ':hasta' => $hastaSql];
+
+    if ($estado === 'cerrado') {
+      $condiciones[] = "COALESCE(t.closed_at, t.opened_at) BETWEEN :desde AND :hasta";
+      $condiciones[] = "t.estado='cerrado'";
+    } elseif ($estado === 'abierto') {
+      $condiciones[] = "t.opened_at BETWEEN :desde AND :hasta";
+      $condiciones[] = "t.estado='abierto'";
+    } else {
+      $condiciones[] = "(t.opened_at BETWEEN :desde AND :hasta OR COALESCE(t.closed_at, t.opened_at) BETWEEN :desde AND :hasta)";
+    }
+
+    if ($rolActual === 5 && $idUsuarioActual > 0) {
+      $condiciones[] = "t.id_cajero = :idSesion";
+      $params[':idSesion'] = $idUsuarioActual;
+    } elseif ($idCajeroFiltro > 0) {
+      $condiciones[] = "t.id_cajero = :idCajero";
+      $params[':idCajero'] = $idCajeroFiltro;
+    }
+
+    $whereTurnos = implode(' AND ', $condiciones);
 
     $sqlTurnos = "SELECT
-                    t.*,
-                    COALESCE(p.ventas_cobradas, 0) AS ventas_cobradas_calc,
-                    COALESCE(p.total_cobrado, 0) AS total_cobrado_calc
+                    t.id_turno_caja,
+                    t.id_cajero,
+                    t.nombre_cajero,
+                    t.estado,
+                    t.opened_at,
+                    t.closed_at,
+                    t.fondo_inicial,
+                    t.efectivo_sistema,
+                    t.efectivo_contado,
+                    t.diferencia_efectivo,
+                    COALESCE(p.ventas, 0) AS ventas,
+                    COALESCE(p.cobrado, 0) AS cobrado,
+                    COALESCE(p.efectivo, 0) AS efectivo,
+                    COALESCE(p.no_efectivo, 0) AS no_efectivo,
+                    COALESCE(p.cuenta_corriente, 0) AS cuenta_corriente
                   FROM balmanz_caja_turnos t
                   LEFT JOIN (
-                    SELECT id_turno_caja,
-                           COUNT(DISTINCT venta_id) AS ventas_cobradas,
-                           COALESCE(SUM(monto), 0) AS total_cobrado
-                    FROM balmanz_venta_pagos
-                    WHERE estado = 'aplicado'
-                    GROUP BY id_turno_caja
+                    SELECT
+                      vp.id_turno_caja,
+                      COUNT(DISTINCT vp.venta_id) AS ventas,
+                      COALESCE(SUM(vp.monto), 0) AS cobrado,
+                      COALESCE(SUM(CASE WHEN mp.codigo='efectivo' THEN vp.monto ELSE 0 END), 0) AS efectivo,
+                      COALESCE(SUM(CASE WHEN mp.codigo <> 'efectivo' THEN vp.monto ELSE 0 END), 0) AS no_efectivo,
+                      COALESCE(SUM(CASE WHEN mp.codigo='cuenta_corriente' THEN vp.monto ELSE 0 END), 0) AS cuenta_corriente
+                    FROM balmanz_venta_pagos vp
+                    LEFT JOIN balmanz_metodos_pago mp ON mp.id_metodo_pago = vp.id_metodo_pago
+                    WHERE vp.estado='aplicado'
+                    GROUP BY vp.id_turno_caja
                   ) p ON p.id_turno_caja = t.id_turno_caja
-                  WHERE t.opened_at BETWEEN :desde AND :hasta$whereCajero
-                  ORDER BY t.opened_at DESC
-                  LIMIT 200";
+                  WHERE $whereTurnos
+                  ORDER BY COALESCE(t.closed_at, t.opened_at) DESC
+                  LIMIT 300";
 
-    $stmt = $pdoCaja->prepare($sqlTurnos);
-    $stmt->execute([':desde' => $desdeSql, ':hasta' => $hastaSql]);
-    $turnos = $stmt->fetchAll();
+    $stmtTurnos = $pdoCaja->prepare($sqlTurnos);
+    $stmtTurnos->execute($params);
+    $turnos = $stmtTurnos->fetchAll();
 
-    // Caja actual abierta del cajero (o global para admin)
-    $sqlCajaActual = "SELECT t.*
-                      FROM balmanz_caja_turnos t
-                      WHERE t.estado='abierto'" . ($rolActual === 5 && $idUsuarioActual > 0 ? " AND t.id_cajero = $idUsuarioActual" : '') . "
-                      ORDER BY t.opened_at DESC
-                      LIMIT 1";
-    $cajaActual = $pdoCaja->query($sqlCajaActual)->fetch();
+    foreach ($turnos as $t) {
+      $totales['turnos'] += 1;
+      $totales['ventas'] += (int)($t['ventas'] ?? 0);
+      $totales['cobrado'] += (float)($t['cobrado'] ?? 0);
+      $totales['efectivo'] += (float)($t['efectivo'] ?? 0);
+      $totales['no_efectivo'] += (float)($t['no_efectivo'] ?? 0);
+      $totales['cuenta_corriente'] += (float)($t['cuenta_corriente'] ?? 0);
+      $totales['diferencia'] += (float)($t['diferencia_efectivo'] ?? 0);
+    }
 
-    $turnoIds = array_map(function($t){ return (int)$t['id_turno_caja']; }, $turnos);
-    $metodoPorTurno = [];
-    $movPorTurno = [];
+    if ($idTurnoDetalle <= 0 && !empty($turnos)) {
+      $idTurnoDetalle = (int)$turnos[0]['id_turno_caja'];
+    }
 
-    if (!empty($turnoIds)) {
-      $idsSql = implode(',', $turnoIds);
-      $sqlMetTurno = "SELECT vp.id_turno_caja, mp.codigo, COALESCE(SUM(vp.monto),0) AS total
+    if ($idTurnoDetalle > 0) {
+      $sqlDetalle = "SELECT t.*,
+                           COALESCE(p.ventas, 0) AS ventas,
+                           COALESCE(p.cobrado, 0) AS cobrado
+                    FROM balmanz_caja_turnos t
+                    LEFT JOIN (
+                      SELECT id_turno_caja, COUNT(DISTINCT venta_id) AS ventas, COALESCE(SUM(monto),0) AS cobrado
+                      FROM balmanz_venta_pagos
+                      WHERE estado='aplicado'
+                      GROUP BY id_turno_caja
+                    ) p ON p.id_turno_caja = t.id_turno_caja
+                    WHERE t.id_turno_caja = :idTurno";
+      $paramsDetalle = [':idTurno' => $idTurnoDetalle];
+      if ($rolActual === 5 && $idUsuarioActual > 0) {
+        $sqlDetalle .= " AND t.id_cajero = :idSesion";
+        $paramsDetalle[':idSesion'] = $idUsuarioActual;
+      }
+      $sqlDetalle .= " LIMIT 1";
+
+      $stmtDetalle = $pdoCaja->prepare($sqlDetalle);
+      $stmtDetalle->execute($paramsDetalle);
+      $turnoDetalle = $stmtDetalle->fetch();
+
+      if ($turnoDetalle) {
+        $stmtPagos = $pdoCaja->prepare("SELECT COALESCE(mp.nombre, 'Sin metodo') AS metodo,
+                                               COALESCE(mp.codigo, 'sin_metodo') AS codigo,
+                                               COALESCE(SUM(vp.monto), 0) AS total
+                                        FROM balmanz_venta_pagos vp
+                                        LEFT JOIN balmanz_metodos_pago mp ON mp.id_metodo_pago = vp.id_metodo_pago
+                                        WHERE vp.id_turno_caja = :idTurno AND vp.estado='aplicado'
+                                        GROUP BY mp.id_metodo_pago, mp.nombre, mp.codigo
+                                        ORDER BY total DESC");
+        $stmtPagos->execute([':idTurno' => $idTurnoDetalle]);
+        $detallePagosMetodo = $stmtPagos->fetchAll();
+
+         $stmtVentas = $pdoCaja->prepare("SELECT
+                        vp.venta_id,
+                        COALESCE(SUM(vp.monto), 0) AS total,
+                        COALESCE(SUM(CASE WHEN mp.codigo = 'cuenta_corriente' THEN vp.monto ELSE 0 END), 0) AS monto_cta_corriente,
+                        MAX(COALESCE(v.nombre_cliente, '')) AS cliente_nombre,
+                        MAX(COALESCE(v.vendedor_cierre, '')) AS vendedor_nombre,
+                        MAX(v.id_cliente) AS id_cliente,
+                        MAX(COALESCE(c.saldoCtaCte, 0)) AS saldo_cta_cte_cliente,
+                        MAX(COALESCE(c.ctaCte, 0)) AS cliente_tiene_cta_cte,
+                        GROUP_CONCAT(DISTINCT COALESCE(mp.codigo, 'sin_metodo') ORDER BY mp.codigo SEPARATOR ', ') AS metodos_codigos,
+                        GROUP_CONCAT(DISTINCT COALESCE(mp.nombre, 'Sin metodo') ORDER BY mp.nombre SEPARATOR ', ') AS metodos_nombres,
+                        MAX(vp.created_at) AS ultimo_pago_at
                       FROM balmanz_venta_pagos vp
-                      JOIN balmanz_metodos_pago mp ON mp.id_metodo_pago = vp.id_metodo_pago
-                      WHERE vp.estado='aplicado' AND vp.id_turno_caja IN ($idsSql)
-                      GROUP BY vp.id_turno_caja, mp.codigo";
-      $rows = $pdoCaja->query($sqlMetTurno)->fetchAll();
-      foreach ($rows as $r) {
-        $tid = (int)$r['id_turno_caja'];
-        $cod = (string)$r['codigo'];
-        $metodoPorTurno[$tid][$cod] = (float)$r['total'];
-      }
+                      LEFT JOIN balmanz_metodos_pago mp ON mp.id_metodo_pago = vp.id_metodo_pago
+                      LEFT JOIN balmanz_ventas v ON v.venta_id = vp.venta_id
+                      LEFT JOIN clientes c ON c.idCliente = v.id_cliente
+                      WHERE vp.id_turno_caja = :idTurno AND vp.estado='aplicado'
+                      GROUP BY vp.venta_id
+                      ORDER BY ultimo_pago_at DESC
+                      LIMIT 250");
+        $stmtVentas->execute([':idTurno' => $idTurnoDetalle]);
+        $detalleVentas = $stmtVentas->fetchAll();
 
-      $sqlMovTurno = "SELECT id_turno_caja, tipo, estado, COALESCE(SUM(monto),0) AS total
-                      FROM balmanz_movimientos_caja
-                      WHERE id_turno_caja IN ($idsSql)
-                      GROUP BY id_turno_caja, tipo, estado";
-      $movRows = $pdoCaja->query($sqlMovTurno)->fetchAll();
-      $movPorTurno = [];
-      foreach ($movRows as $mtr) {
-        $tid = (int)$mtr['id_turno_caja'];
-        $tipo = (string)$mtr['tipo'];
-        $estado = (string)$mtr['estado'];
-        $total = (float)$mtr['total'];
-        $movPorTurno[$tid][$estado][$tipo] = $total;
+        $stmtMov = $pdoCaja->prepare("SELECT id_movimiento, tipo, estado, monto, numero_sobre, referencia, descripcion, created_at
+                                      FROM balmanz_movimientos_caja
+                                      WHERE id_turno_caja = :idTurno
+                                      ORDER BY created_at DESC, id_movimiento DESC");
+        $stmtMov->execute([':idTurno' => $idTurnoDetalle]);
+        $detalleMovimientos = $stmtMov->fetchAll();
       }
     }
-
-    foreach ($turnos as &$t) {
-      $idT = (int)$t['id_turno_caja'];
-      $t['metodos'] = [
-        'efectivo' => (float)($metodoPorTurno[$idT]['efectivo'] ?? 0),
-        'debito' => (float)($metodoPorTurno[$idT]['debito'] ?? 0),
-        'credito' => (float)($metodoPorTurno[$idT]['credito'] ?? 0),
-        'transferencia' => (float)($metodoPorTurno[$idT]['transferencia'] ?? 0),
-        'qr' => (float)($metodoPorTurno[$idT]['qr'] ?? 0),
-        'otro' => (float)($metodoPorTurno[$idT]['otro'] ?? 0),
-      ];
-
-      $movConf = $movPorTurno[$idT]['confirmado'] ?? [];
-      $movPend = $movPorTurno[$idT]['pendiente'] ?? [];
-      $t['movimientos_confirmados'] = [
-        'ingreso' => (float)($movConf['ingreso'] ?? 0),
-        'egreso' => (float)($movConf['egreso'] ?? 0),
-        'tirada_buzon' => (float)($movConf['tirada_buzon'] ?? 0),
-      ];
-      $t['movimientos_pendientes_monto'] = [
-        'ingreso' => (float)($movPend['ingreso'] ?? 0),
-        'egreso' => (float)($movPend['egreso'] ?? 0),
-        'tirada_buzon' => (float)($movPend['tirada_buzon'] ?? 0),
-      ];
-      $t['ajuste_efectivo_confirmado'] =
-        (float)$t['movimientos_confirmados']['ingreso']
-        - (float)$t['movimientos_confirmados']['egreso']
-        - (float)$t['movimientos_confirmados']['tirada_buzon'];
-
-      $totales['turnos']++;
-      $totales['ventas'] += (int)($t['ventas_cobradas_calc'] ?? 0);
-      $totales['cobrado'] += (float)($t['total_cobrado_calc'] ?? 0);
-      $totales['dif_efectivo'] += (float)($t['diferencia_efectivo'] ?? 0);
-      foreach ($t['metodos'] as $cod => $monto) {
-        if (isset($totales[$cod])) $totales[$cod] += (float)$monto;
-      }
-    }
-    unset($t);
-
-    if ($cajaActual) {
-      $idActual = (int)$cajaActual['id_turno_caja'];
-      $sqlActMet = "SELECT mp.codigo, mp.nombre, mp.color_hex, COALESCE(SUM(vp.monto),0) AS total
-                    FROM balmanz_metodos_pago mp
-                    LEFT JOIN balmanz_venta_pagos vp ON vp.id_metodo_pago = mp.id_metodo_pago AND vp.id_turno_caja = $idActual AND vp.estado='aplicado'
-                    WHERE mp.activo=1
-                    GROUP BY mp.id_metodo_pago
-                    ORDER BY mp.orden_visual ASC";
-      $cajaActual['metodos'] = $pdoCaja->query($sqlActMet)->fetchAll();
-      $cajaActual['gran_total'] = 0;
-      $cajaActual['ventas_calc'] = 0;
-      foreach ($cajaActual['metodos'] as $m) {
-        $cajaActual['gran_total'] += (float)$m['total'];
-      }
-      $cajaActual['ventas_calc'] = (int)$pdoCaja->query("SELECT COUNT(DISTINCT venta_id) c FROM balmanz_venta_pagos WHERE id_turno_caja=$idActual AND estado='aplicado'")->fetch()['c'];
-    }
-
-    if ($rolActual !== 5) {
-      $stmtPend = $pdoCaja->query("SELECT m.*, t.nombre_cajero, t.opened_at, COALESCE(mp.nombre,'Sin método') AS metodo_nombre
-                                   FROM balmanz_movimientos_caja m
-                                   LEFT JOIN balmanz_caja_turnos t ON t.id_turno_caja = m.id_turno_caja
-                                   LEFT JOIN balmanz_metodos_pago mp ON mp.id_metodo_pago = m.id_metodo_pago
-                                   WHERE m.estado='pendiente'
-                                   ORDER BY m.created_at DESC
-                                   LIMIT 120");
-      $movPendientes = $stmtPend ? $stmtPend->fetchAll() : [];
-    }
-
   } catch (Exception $e) {
     $errores[] = $e->getMessage();
   }
 } else {
-  $errores[] = 'No se pudo conectar a la base local de caja (frigo5demayo).';
+  $errores[] = 'No se pudo conectar a la base local de caja.';
 }
 ?>
 
@@ -276,18 +242,11 @@ if ($pdoCaja) {
     <div class="container-fluid">
 
       <?php if (!empty($errores)): ?>
-        <div class="alert alert-danger">
+        <div class="alert alert-danger mb-3">
           <?php foreach ($errores as $err): ?>
-            <div><?= htmlspecialchars($err) ?></div>
+            <div><?= htmlspecialchars((string)$err) ?></div>
           <?php endforeach; ?>
         </div>
-      <?php endif; ?>
-
-      <?php if ($msgOk !== ''): ?>
-        <div class="alert alert-success"><?= htmlspecialchars($msgOk) ?></div>
-      <?php endif; ?>
-      <?php if ($msgErr !== ''): ?>
-        <div class="alert alert-warning"><?= htmlspecialchars($msgErr) ?></div>
       <?php endif; ?>
 
       <div class="card card-outline card-primary">
@@ -301,51 +260,239 @@ if ($pdoCaja) {
               <label>Hasta</label>
               <input type="date" class="form-control" name="hasta" value="<?= htmlspecialchars($hasta) ?>">
             </div>
-            <div class="col-md-3">
-              <button class="btn btn-primary" type="submit"><i class="fas fa-search"></i> Filtrar</button>
-              <a class="btn btn-secondary" href="caja_reportes">Hoy</a>
+            <div class="col-md-2">
+              <label>Estado</label>
+              <select class="form-control" name="estado">
+                <option value="cerrado" <?= $estado === 'cerrado' ? 'selected' : '' ?>>Cerrados</option>
+                <option value="abierto" <?= $estado === 'abierto' ? 'selected' : '' ?>>Abiertos</option>
+                <option value="todos" <?= $estado === 'todos' ? 'selected' : '' ?>>Todos</option>
+              </select>
             </div>
-            <div class="col-md-3 text-md-right mt-2 mt-md-0">
-              <a class="btn btn-success" href="cajero"><i class="fas fa-cash-register"></i> Ir a Cajero</a>
+            <?php if ($rolActual !== 5): ?>
+            <div class="col-md-2">
+              <label>Cajero</label>
+              <select class="form-control" name="id_cajero">
+                <option value="0">Todos</option>
+                <?php foreach ($cajerosFiltro as $cj): ?>
+                  <option value="<?= (int)$cj['id_cajero'] ?>" <?= $idCajeroFiltro === (int)$cj['id_cajero'] ? 'selected' : '' ?>>
+                    <?= htmlspecialchars((string)($cj['nombre_cajero'] ?? ('Cajero #' . (int)$cj['id_cajero']))) ?>
+                  </option>
+                <?php endforeach; ?>
+              </select>
+            </div>
+            <?php endif; ?>
+            <div class="col-md-2">
+              <button class="btn btn-primary" type="submit"><i class="fas fa-search"></i> Filtrar</button>
+              <a class="btn btn-secondary" href="caja_reportes">Limpiar</a>
             </div>
           </form>
         </div>
       </div>
 
-      <?php if ($cajaActual): ?>
-      <div class="card card-warning card-outline">
+      <div class="row">
+        <div class="col-md-2 col-6"><div class="small-box bg-info"><div class="inner"><h3><?= (int)$totales['turnos'] ?></h3><p>Turnos</p></div><div class="icon"><i class="fas fa-calendar"></i></div></div></div>
+        <div class="col-md-2 col-6"><div class="small-box bg-success"><div class="inner"><h3><?= (int)$totales['ventas'] ?></h3><p>Ventas</p></div><div class="icon"><i class="fas fa-shopping-cart"></i></div></div></div>
+        <div class="col-md-3 col-6"><div class="small-box bg-primary"><div class="inner"><h3><?= fmtMoneySimple($totales['cobrado']) ?></h3><p>Total cobrado</p></div><div class="icon"><i class="fas fa-dollar-sign"></i></div></div></div>
+        <div class="col-md-2 col-6"><div class="small-box bg-dark"><div class="inner"><h3><?= fmtMoneySimple($totales['efectivo']) ?></h3><p>Efectivo</p></div><div class="icon"><i class="fas fa-money-bill-wave"></i></div></div></div>
+        <div class="col-md-1 col-6"><div class="small-box bg-indigo"><div class="inner"><h3><?= fmtMoneySimple($totales['no_efectivo']) ?></h3><p>No efectivo</p></div><div class="icon"><i class="fas fa-credit-card"></i></div></div></div>
+        <div class="col-md-2 col-6"><div class="small-box bg-teal"><div class="inner"><h3><?= fmtMoneySimple($totales['cuenta_corriente']) ?></h3><p>Cta cte</p></div><div class="icon"><i class="fas fa-file-invoice-dollar"></i></div></div></div>
+        <div class="col-md-2 col-12"><?php $classDif = $totales['diferencia'] == 0 ? 'bg-secondary' : ($totales['diferencia'] > 0 ? 'bg-warning' : 'bg-danger'); ?><div class="small-box <?= $classDif ?>"><div class="inner"><h3><?= fmtMoneySimple($totales['diferencia']) ?></h3><p>Diferencia acumulada</p></div><div class="icon"><i class="fas fa-balance-scale"></i></div></div></div>
+      </div>
+
+      <div class="card card-outline card-info">
+        <div class="card-header"><h3 class="card-title">Turnos</h3></div>
+        <div class="card-body table-responsive p-0">
+          <table class="table table-sm table-hover text-nowrap mb-0">
+            <thead>
+              <tr>
+                <th>Detalle</th>
+                <th>Turno</th>
+                <th>Cajero</th>
+                <th>Estado</th>
+                <th>Apertura</th>
+                <th>Cierre</th>
+                <th>Ventas</th>
+                <th>Cobrado</th>
+                <th>Efectivo</th>
+                <th>No efectivo</th>
+                <th>Cta cte</th>
+                <th>Diferencia</th>
+              </tr>
+            </thead>
+            <tbody>
+              <?php if (empty($turnos)): ?>
+                <tr><td colspan="12" class="text-center text-muted py-3">Sin resultados para el filtro seleccionado.</td></tr>
+              <?php else: foreach ($turnos as $t): ?>
+                <?php $dif = (float)($t['diferencia_efectivo'] ?? 0); ?>
+                <?php $isSelected = (int)$t['id_turno_caja'] === (int)$idTurnoDetalle; ?>
+                <tr class="<?= $isSelected ? 'table-primary' : '' ?>">
+                  <td>
+                    <a class="btn btn-xs btn-outline-primary" href="caja_reportes?<?= htmlspecialchars(buildQuery($filtrosBase, ['id_turno' => (int)$t['id_turno_caja']])) ?>">
+                      Ver detalle
+                    </a>
+                  </td>
+                  <td>#<?= (int)$t['id_turno_caja'] ?></td>
+                  <td><?= htmlspecialchars((string)($t['nombre_cajero'] ?? ('Cajero #' . (int)$t['id_cajero']))) ?></td>
+                  <td>
+                    <?php if ((string)$t['estado'] === 'cerrado'): ?>
+                      <span class="badge badge-secondary">cerrado</span>
+                    <?php else: ?>
+                      <span class="badge badge-success">abierto</span>
+                    <?php endif; ?>
+                  </td>
+                  <td><?= htmlspecialchars((string)($t['opened_at'] ?? '-')) ?></td>
+                  <td><?= htmlspecialchars((string)($t['closed_at'] ?? '-')) ?></td>
+                  <td><?= (int)($t['ventas'] ?? 0) ?></td>
+                  <td><strong><?= fmtMoneySimple($t['cobrado'] ?? 0) ?></strong></td>
+                  <td><?= fmtMoneySimple($t['efectivo'] ?? 0) ?></td>
+                  <td><?= fmtMoneySimple($t['no_efectivo'] ?? 0) ?></td>
+                  <td><?= fmtMoneySimple($t['cuenta_corriente'] ?? 0) ?></td>
+                  <td><span class="badge <?= $dif == 0 ? 'badge-secondary' : ($dif > 0 ? 'badge-warning' : 'badge-danger') ?>"><?= fmtMoneySimple($dif) ?></span></td>
+                </tr>
+              <?php endforeach; endif; ?>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <?php if ($turnoDetalle): ?>
+      <div class="card card-outline card-dark">
         <div class="card-header">
-          <h3 class="card-title"><i class="fas fa-store"></i> Caja actual abierta (Turno #<?= (int)$cajaActual['id_turno_caja'] ?>)</h3>
+          <h3 class="card-title">Detalle de turno #<?= (int)$turnoDetalle['id_turno_caja'] ?> - <?= htmlspecialchars((string)($turnoDetalle['nombre_cajero'] ?? '-')) ?></h3>
         </div>
         <div class="card-body">
           <div class="row mb-3">
-            <div class="col-md-3"><strong>Cajero:</strong> <?= htmlspecialchars($cajaActual['nombre_cajero'] ?? '-') ?></div>
-            <div class="col-md-3"><strong>Apertura:</strong> <?= htmlspecialchars($cajaActual['opened_at'] ?? '-') ?></div>
-            <div class="col-md-3"><strong>Fondo inicial:</strong> <?= fmtMoney($cajaActual['fondo_inicial'] ?? 0) ?></div>
-            <div class="col-md-3"><strong>Ventas:</strong> <?= (int)($cajaActual['ventas_calc'] ?? 0) ?></div>
+            <div class="col-md-3"><strong>Estado:</strong> <?= htmlspecialchars((string)$turnoDetalle['estado']) ?></div>
+            <div class="col-md-3"><strong>Apertura:</strong> <?= htmlspecialchars((string)($turnoDetalle['opened_at'] ?? '-')) ?></div>
+            <div class="col-md-3"><strong>Cierre:</strong> <?= htmlspecialchars((string)($turnoDetalle['closed_at'] ?? '-')) ?></div>
+            <div class="col-md-3"><strong>Fondo inicial:</strong> <?= fmtMoneySimple($turnoDetalle['fondo_inicial'] ?? 0) ?></div>
           </div>
+
+          <div class="row">
+            <div class="col-md-4">
+              <h5 class="mb-2">Cobros por metodo</h5>
+              <table class="table table-sm table-bordered">
+                <thead><tr><th>Metodo</th><th>Total</th></tr></thead>
+                <tbody>
+                  <?php if (empty($detallePagosMetodo)): ?>
+                    <tr><td colspan="2" class="text-center text-muted">Sin cobros aplicados</td></tr>
+                  <?php else: foreach ($detallePagosMetodo as $pm): ?>
+                    <tr>
+                      <td><?= htmlspecialchars((string)$pm['metodo']) ?></td>
+                      <td><strong><?= fmtMoneySimple($pm['total'] ?? 0) ?></strong></td>
+                    </tr>
+                  <?php endforeach; endif; ?>
+                  <tr class="table-primary">
+                    <th>Total</th>
+                    <th><?= fmtMoneySimple($turnoDetalle['cobrado'] ?? 0) ?></th>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="col-md-4">
+              <h5 class="mb-2">Arqueo del turno</h5>
+              <?php $difDet = (float)($turnoDetalle['diferencia_efectivo'] ?? 0); ?>
+              <table class="table table-sm table-bordered">
+                <tbody>
+                  <tr><th>Ventas cobradas</th><td><?= (int)($turnoDetalle['ventas'] ?? 0) ?></td></tr>
+                  <tr><th>Cobrado</th><td><?= fmtMoneySimple($turnoDetalle['cobrado'] ?? 0) ?></td></tr>
+                  <tr><th>Efectivo sistema</th><td><?= fmtMoneySimple($turnoDetalle['efectivo_sistema'] ?? 0) ?></td></tr>
+                  <tr><th>Efectivo contado</th><td><?= fmtMoneySimple($turnoDetalle['efectivo_contado'] ?? 0) ?></td></tr>
+                  <tr>
+                    <th>Diferencia</th>
+                    <td><span class="badge <?= $difDet == 0 ? 'badge-secondary' : ($difDet > 0 ? 'badge-warning' : 'badge-danger') ?>"><?= fmtMoneySimple($difDet) ?></span></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="col-md-4">
+              <h5 class="mb-2">Movimientos de caja</h5>
+              <div class="table-responsive" style="max-height: 400px; overflow-y: auto;">
+                <table class="table table-sm table-bordered">
+                  <thead style="position: sticky; top: 0; background: #f8f9fa;"><tr><th>Tipo</th><th>Estado</th><th>Monto</th><th>Ref</th></tr></thead>
+                  <tbody>
+                    <?php 
+                      $sumaPendiente = 0;
+                      $sumaConfirmado = 0;
+                      if (empty($detalleMovimientos)): 
+                    ?>
+                      <tr><td colspan="4" class="text-center text-muted">Sin movimientos</td></tr>
+                    <?php else: 
+                      foreach ($detalleMovimientos as $mv): 
+                        $tipo = str_replace('_', ' ', (string)$mv['tipo']);
+                        $estado = (string)$mv['estado'];
+                        $monto = (float)($mv['monto'] ?? 0);
+                        $badgeEstado = $estado === 'confirmado' ? 'badge-success' : ($estado === 'pendiente' ? 'badge-warning' : 'badge-danger');
+                        $ref = $mv['numero_sobre'] ? '#' . (int)$mv['numero_sobre'] : ($mv['referencia'] ?? '-');
+                        
+                        if ($estado === 'confirmado') $sumaConfirmado += $monto;
+                        if ($estado === 'pendiente') $sumaPendiente += $monto;
+                    ?>
+                      <tr>
+                        <td><small><?= htmlspecialchars($tipo) ?></small></td>
+                        <td><span class="badge <?= $badgeEstado ?>" title="<?= htmlspecialchars((string)$mv['created_at']) ?>"><?= htmlspecialchars($estado) ?></span></td>
+                        <td><small><strong><?= fmtMoneySimple($monto) ?></strong></small></td>
+                        <td><small><?= htmlspecialchars($ref) ?></small></td>
+                      </tr>
+                    <?php endforeach; endif; ?>
+                  </tbody>
+                </table>
+              </div>
+              <?php if ($sumaPendiente > 0 || $sumaConfirmado > 0): ?>
+              <div class="mt-2 pt-2 border-top" style="font-size: 12px;">
+                <?php if ($sumaConfirmado > 0): ?>
+                  <div><strong>Confirmado:</strong> <span class="badge badge-success"><?= fmtMoneySimple($sumaConfirmado) ?></span></div>
+                <?php endif; ?>
+                <?php if ($sumaPendiente > 0): ?>
+                  <div><strong>Pendiente:</strong> <span class="badge badge-warning"><?= fmtMoneySimple($sumaPendiente) ?></span></div>
+                <?php endif; ?>
+              </div>
+              <?php endif; ?>
+            </div>
+          </div>
+
+          <h5 class="mt-3 mb-2">Ventas del turno</h5>
           <div class="table-responsive">
-            <table class="table table-sm table-bordered">
+            <table class="table table-sm table-hover table-bordered mb-0">
               <thead>
                 <tr>
-                  <th>Método</th>
+                  <th>Venta ID</th>
+                  <th>Cliente</th>
+                  <th>Vendedor</th>
+                  <th>Cta cte</th>
+                  <th>Metodos</th>
+                  <th>Codigos</th>
                   <th>Total</th>
                 </tr>
               </thead>
               <tbody>
-                <?php foreach (($cajaActual['metodos'] ?? []) as $m): ?>
-                <tr>
-                  <td>
-                    <span class="badge" style="background:<?= htmlspecialchars($m['color_hex'] ?: '#6b7280') ?>">&nbsp;</span>
-                    <?= htmlspecialchars($m['nombre']) ?>
-                  </td>
-                  <td><?= fmtMoney($m['total']) ?></td>
-                </tr>
-                <?php endforeach; ?>
-                <tr class="table-primary">
-                  <th>Total caja actual</th>
-                  <th><?= fmtMoney($cajaActual['gran_total'] ?? 0) ?></th>
-                </tr>
+                <?php if (empty($detalleVentas)): ?>
+                  <tr><td colspan="7" class="text-center text-muted">Sin ventas aplicadas en este turno</td></tr>
+                <?php else: foreach ($detalleVentas as $v): ?>
+                  <?php
+                    $montoCta = (float)($v['monto_cta_corriente'] ?? 0);
+                    $saldoCta = (float)($v['saldo_cta_cte_cliente'] ?? 0);
+                    $tieneCta = (int)($v['cliente_tiene_cta_cte'] ?? 0) === 1;
+                    $usoCtaEnVenta = $montoCta > 0;
+                    $txtCta = '-';
+                    if ($usoCtaEnVenta) {
+                      $txtCta = 'Pago cta: ' . fmtMoneySimple($montoCta) . ' | Saldo: ' . fmtMoneySimple($saldoCta);
+                    } elseif ($tieneCta) {
+                      $txtCta = 'Cliente con cta | Saldo: ' . fmtMoneySimple($saldoCta);
+                    }
+                  ?>
+                  <tr>
+                    <td><?= htmlspecialchars((string)($v['venta_id'] ?? '-')) ?></td>
+                    <td><?= htmlspecialchars((string)($v['cliente_nombre'] !== '' ? $v['cliente_nombre'] : '-')) ?></td>
+                    <td><?= htmlspecialchars((string)($v['vendedor_nombre'] !== '' ? $v['vendedor_nombre'] : '-')) ?></td>
+                    <td><?= htmlspecialchars($txtCta) ?></td>
+                    <td><?= htmlspecialchars((string)($v['metodos_nombres'] ?? '-')) ?></td>
+                    <td><?= htmlspecialchars((string)($v['metodos_codigos'] ?? '-')) ?></td>
+                    <td><strong><?= fmtMoneySimple($v['total'] ?? 0) ?></strong></td>
+                  </tr>
+                <?php endforeach; endif; ?>
               </tbody>
             </table>
           </div>
@@ -353,143 +500,9 @@ if ($pdoCaja) {
       </div>
       <?php endif; ?>
 
-      <?php if ($rolActual !== 5): ?>
-      <div class="card card-outline card-warning">
-        <div class="card-header"><h3 class="card-title">Control admin de movimientos / tiradas al buzón</h3></div>
-        <div class="card-body table-responsive p-0">
-          <table class="table table-sm table-hover">
-            <thead>
-              <tr>
-                <th>ID</th>
-                <th>Fecha</th>
-                <th>Turno</th>
-                <th>Cajero</th>
-                <th>Tipo</th>
-                <th>Método</th>
-                <th>Sobre</th>
-                <th>Monto</th>
-                <th>Referencia</th>
-                <th>Descripción</th>
-                <th>Control</th>
-              </tr>
-            </thead>
-            <tbody>
-              <?php if (empty($movPendientes)): ?>
-                <tr><td colspan="11" class="text-center text-muted">Sin movimientos pendientes de control</td></tr>
-              <?php else: foreach ($movPendientes as $m): ?>
-                <tr>
-                  <td><?= (int)$m['id_movimiento'] ?></td>
-                  <td><?= htmlspecialchars($m['created_at']) ?></td>
-                  <td>#<?= (int)$m['id_turno_caja'] ?></td>
-                  <td><?= htmlspecialchars($m['nombre_cajero'] ?? '-') ?></td>
-                  <td><?= htmlspecialchars(str_replace('_', ' ', (string)$m['tipo'])) ?></td>
-                  <td><?= htmlspecialchars($m['metodo_nombre'] ?? '-') ?></td>
-                  <td><?= (int)($m['numero_sobre'] ?? 0) > 0 ? ('#' . (int)$m['numero_sobre']) : '-' ?></td>
-                  <td><strong><?= fmtMoney($m['monto']) ?></strong></td>
-                  <td><?= htmlspecialchars($m['referencia'] ?? '-') ?></td>
-                  <td><?= htmlspecialchars($m['descripcion'] ?? '-') ?></td>
-                  <td>
-                    <form method="post" class="mb-1">
-                      <input type="hidden" name="id_movimiento" value="<?= (int)$m['id_movimiento'] ?>">
-                      <input type="hidden" name="accion_movimiento" value="aprobar">
-                      <input type="text" name="observacion_control" class="form-control form-control-sm" placeholder="Obs (opcional)">
-                      <button type="submit" class="btn btn-success btn-xs mt-1">Aprobar</button>
-                    </form>
-                    <form method="post">
-                      <input type="hidden" name="id_movimiento" value="<?= (int)$m['id_movimiento'] ?>">
-                      <input type="hidden" name="accion_movimiento" value="rechazar">
-                      <input type="text" name="observacion_control" class="form-control form-control-sm" placeholder="Motivo rechazo (obligatorio)">
-                      <button type="submit" class="btn btn-danger btn-xs mt-1">Rechazar</button>
-                    </form>
-                  </td>
-                </tr>
-              <?php endforeach; endif; ?>
-            </tbody>
-          </table>
-        </div>
-      </div>
-      <?php endif; ?>
-
-      <div class="row">
-        <div class="col-md-2 col-6">
-          <div class="small-box bg-info"><div class="inner"><h3><?= (int)$totales['turnos'] ?></h3><p>Turnos</p></div><div class="icon"><i class="fas fa-calendar"></i></div></div>
-        </div>
-        <div class="col-md-2 col-6">
-          <div class="small-box bg-success"><div class="inner"><h3><?= (int)$totales['ventas'] ?></h3><p>Ventas</p></div><div class="icon"><i class="fas fa-shopping-cart"></i></div></div>
-        </div>
-        <div class="col-md-2 col-6">
-          <div class="small-box bg-primary"><div class="inner"><h3><?= fmtMoney($totales['cobrado']) ?></h3><p>Cobrado</p></div><div class="icon"><i class="fas fa-dollar-sign"></i></div></div>
-        </div>
-        <div class="col-md-2 col-6">
-          <div class="small-box bg-dark"><div class="inner"><h3><?= fmtMoney($totales['efectivo']) ?></h3><p>Efectivo</p></div><div class="icon"><i class="fas fa-money-bill-wave"></i></div></div>
-        </div>
-        <div class="col-md-2 col-6">
-          <div class="small-box bg-indigo"><div class="inner"><h3><?= fmtMoney($totales['debito'] + $totales['credito']) ?></h3><p>Tarjetas</p></div><div class="icon"><i class="fas fa-credit-card"></i></div></div>
-        </div>
-        <div class="col-md-2 col-6">
-          <?php $clsDif = $totales['dif_efectivo'] == 0 ? 'bg-secondary' : ($totales['dif_efectivo'] > 0 ? 'bg-warning' : 'bg-danger'); ?>
-          <div class="small-box <?= $clsDif ?>"><div class="inner"><h3><?= fmtMoney($totales['dif_efectivo']) ?></h3><p>Diferencia Ef.</p></div><div class="icon"><i class="fas fa-balance-scale"></i></div></div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-header"><h3 class="card-title">Detalle profesional de cierres por turno</h3></div>
-        <div class="card-body table-responsive p-0">
-          <table class="table table-hover table-sm text-nowrap">
-            <thead>
-              <tr>
-                <th>ID</th>
-                <th>Estado</th>
-                <th>Cajero</th>
-                <th>Apertura</th>
-                <th>Cierre</th>
-                <th>Ventas</th>
-                <th>Total</th>
-                <th>Efectivo</th>
-                <th>Débito</th>
-                <th>Crédito</th>
-                <th>Transferencia</th>
-                <th>QR</th>
-                <th>Otro</th>
-                <th>Ajuste mov.</th>
-                <th>Ef. sistema</th>
-                <th>Ef. contado</th>
-                <th>Diferencia</th>
-              </tr>
-            </thead>
-            <tbody>
-              <?php if (!$turnos): ?>
-                <tr><td colspan="17" class="text-center text-muted">Sin turnos para el rango seleccionado</td></tr>
-              <?php else: foreach($turnos as $t): ?>
-                <tr>
-                  <td><?= (int)$t['id_turno_caja'] ?></td>
-                  <td><?= htmlspecialchars($t['estado']) ?></td>
-                  <td><?= htmlspecialchars($t['nombre_cajero'] ?? '-') ?></td>
-                  <td><?= htmlspecialchars($t['opened_at'] ?? '-') ?></td>
-                  <td><?= htmlspecialchars($t['closed_at'] ?? '-') ?></td>
-                  <td><?= (int)($t['ventas_cobradas_calc'] ?? 0) ?></td>
-                  <td><strong><?= fmtMoney($t['total_cobrado_calc'] ?? 0) ?></strong></td>
-                  <td><?= fmtMoney($t['metodos']['efectivo'] ?? 0) ?></td>
-                  <td><?= fmtMoney($t['metodos']['debito'] ?? 0) ?></td>
-                  <td><?= fmtMoney($t['metodos']['credito'] ?? 0) ?></td>
-                  <td><?= fmtMoney($t['metodos']['transferencia'] ?? 0) ?></td>
-                  <td><?= fmtMoney($t['metodos']['qr'] ?? 0) ?></td>
-                  <td><?= fmtMoney($t['metodos']['otro'] ?? 0) ?></td>
-                  <td><?= fmtMoney($t['ajuste_efectivo_confirmado'] ?? 0) ?></td>
-                  <td><?= fmtMoney($t['efectivo_sistema'] ?? 0) ?></td>
-                  <td><?= fmtMoney($t['efectivo_contado'] ?? 0) ?></td>
-                  <td>
-                    <?php $d = (float)($t['diferencia_efectivo'] ?? 0); ?>
-                    <span class="badge <?= $d==0 ? 'badge-secondary' : ($d>0 ? 'badge-warning' : 'badge-danger') ?>"><?= fmtMoney($d) ?></span>
-                  </td>
-                </tr>
-              <?php endforeach; endif; ?>
-            </tbody>
-          </table>
-        </div>
-      </div>
     </div>
   </section>
 </div>
 
-<?php include('inc/footer.php'); ?>
+<?php include('inc/footer.php');
+

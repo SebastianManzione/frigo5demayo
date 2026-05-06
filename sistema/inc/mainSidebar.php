@@ -37,6 +37,9 @@ function colorizarIconoSidebar($nombre, $icono){
     // insertar clase sin romper otros atributos
     $icono = preg_replace('/<i(.*?)class="([^"]*)"/','<i$1class="$2 '.$clase.'"',$icono);
   }
+  if (stripos($icono, '<i') === false) {
+    $icono = '<i class="nav-icon fas fa-circle '.($clase !== '' ? $clase : '').'"></i>';
+  }
   return $icono;
 }
 
@@ -54,15 +57,39 @@ function normalizarArchivo($nombre){
 // Archivo actual normalizado (usa variable global definida en includes.php)
 global $archivo_actual;
 $archivoActualNorm = normalizarArchivo($archivo_actual);
+$sidebarTieneProductosPrecios = false;
 
 $rolUsuarioSidebar = (int)($_SESSION['login']['rol'] ?? 0);
 $esRolCajero = ($rolUsuarioSidebar === 5);
-$paginasPermitidasCajero = ['cajero', 'caja_reportes', 'panel_central', 'carritos_cerrados', 'config', 'lista_precios_tv'];
+$paginasPermitidasCajero = ['cajero', 'caja_reportes', 'panel_central', 'carritos_cerrados', 'config', 'lista_precios_tv', 'tvs_admin'];
 
 function permitidoParaRol($archivo, $esRolCajero, $paginasPermitidasCajero){
   if (!$esRolCajero) { return true; }
   $norm = normalizarArchivo((string)$archivo);
   return in_array($norm, $paginasPermitidasCajero, true);
+}
+
+function prioridadSidebar($nombre){
+  $nombre = strtolower((string)$nombre);
+  $map = [
+    'inicio' => 10,
+    'dashboard' => 10,
+    'clientes' => 20,
+    'proveedores' => 22,
+    'ventas' => 30,
+    'caja' => 35,
+    'productos' => 40,
+    'stock' => 45,
+    'listas' => 50,
+    'reparto' => 60,
+    'veh' => 62,
+    'config' => 90,
+    'usuario' => 92,
+  ];
+  foreach($map as $k => $v){
+    if (strpos($nombre, $k) !== false) { return $v; }
+  }
+  return 70;
 }
 ?>
 
@@ -72,44 +99,57 @@ function permitidoParaRol($archivo, $esRolCajero, $paginasPermitidasCajero){
 
   <!-- Main Sidebar Container -->
   <aside class="main-sidebar sidebar-dark-primary elevation-4" id="main-sidebar" style="<?=$GLOBALS['navbarActivada']?>">
-    <!-- Brand Logo -->
-    <a href="index" class="brand-link" style="text-align: center; display: block;">
-      <?php 
-      $logoPath = '../assets/images/logo.png';
-      if (!is_file($logoPath)) {
-        $logoPath = '../assets/images/favicon.png';
-      }
-      if (is_file($logoPath)) {
-      ?>
-        <img src="<?=$logoPath?>" alt="<?=$config['nombre_empresa']?>" style="max-width: 85%; max-height: 60px; height: auto; display: inline-block; margin: 0 auto;">
-      <?php } else { ?>
-        <span class="brand-text font-weight-light"><?=$config['nombre_empresa'];?></span>
-      <?php } ?>
-    </a>
-
-
-
-
-
     <!-- Sidebar -->
     <div class="sidebar">
       <!-- Sidebar user panel (optional) -->
-      <div class="user-panel mt-3 pb-3 mb-3 d-flex">
-        <div class="image">
-          <img src="dist/img/user2-160x160.jpg" class="img-circle elevation-2" alt="User Image">
-        </div>
-        <div class="info">
+      <div class="user-panel mt-3 pb-3 mb-3 d-flex align-items-center">
+        <div class="info pl-2">
           <a href="#" class="d-block"><?=$_SESSION['login']['nombre'];?></a>
         </div>
       </div>
 
       <!-- SidebarSearch Form -->
+      <div class="form-inline mb-2">
+        <div class="input-group" data-widget="sidebar-search" style="width:100%;">
+          <input class="form-control form-control-sidebar" type="search" placeholder="Buscar en menú..." aria-label="Buscar" id="sidebarMenuSearch">
+          <div class="input-group-append">
+            <button class="btn btn-sidebar" type="button">
+              <i class="fas fa-search fa-fw"></i>
+            </button>
+          </div>
+        </div>
+      </div>
 
       <!-- Sidebar Menu -->
       <nav class="mt-2">
         <ul class="nav nav-pills nav-sidebar flex-column" data-widget="treeview" role="menu" data-accordion="false">
           <!-- Add icons to the links using the .nav-icon class
                with font-awesome or any other icon font library -->
+<?php if (!$esRolCajero): ?>
+          <li class="nav-item" data-menu-label="Control Buzón Admin">
+            <a href="#" class="nav-link <?=(in_array($archivoActualNorm, ['buzon_admin', 'buzon_admin_historico']) ? 'active' : '')?>">
+              <i class="nav-icon fas fa-envelope-open-text text-danger"></i>
+              <p>
+                Control Buzón Admin
+                <i class="right fas fa-angle-left"></i>
+              </p>
+            </a>
+            <ul class="nav nav-treeview">
+              <li class="nav-item">
+                <a href="buzon_admin" class="nav-link <?=($archivoActualNorm==='buzon_admin' ? 'active' : '')?>">
+                  <i class="far fa-circle nav-icon"></i>
+                  <p>Control Actual</p>
+                </a>
+              </li>
+              <li class="nav-item">
+                <a href="buzon_admin_historico" class="nav-link <?=($archivoActualNorm==='buzon_admin_historico' ? 'active' : '')?>">
+                  <i class="far fa-circle nav-icon"></i>
+                  <p>Histórico</p>
+                </a>
+              </li>
+            </ul>
+          </li>
+<?php endif; ?>
 <?php $itemsSidebar=getItemsSidebar();
 // Normalizar y deduplicar items por idItemSidebar y ordenar por nombre
 if (is_array($itemsSidebar)){
@@ -119,17 +159,18 @@ if (is_array($itemsSidebar)){
     if (!isset($it['idItemSidebar'])) { continue; }
     $id = (string)$it['idItemSidebar'];
     if (isset($seen[$id])) { continue; }
+    $archivoNorm = normalizarArchivo((string)($it['nombre_archivo'] ?? ''));
+    if ($archivoNorm === 'vender' || $archivoNorm === 'ingreso_stock_mercaderia') { continue; }
     // Filtrar por activo si existe
     if (isset($it['activo']) && (string)$it['activo'] !== '1') { continue; }
     $seen[$id] = true;
     $norm[] = $it;
   }
-  // Ordenar por 'orden' si existe, si no, por nombre
+  // Ordenar por campo orden de la base de datos
   usort($norm, function($a,$b){ 
     $oa = isset($a['orden']) && is_numeric($a['orden']) ? intval($a['orden']) : 9999;
     $ob = isset($b['orden']) && is_numeric($b['orden']) ? intval($b['orden']) : 9999;
-    if ($oa === $ob) { return strcasecmp($a['nombre'] ?? '', $b['nombre'] ?? ''); }
-    return $oa <=> $ob; 
+    return $oa <=> $ob;
   });
   $itemsSidebar = $norm;
 }
@@ -138,14 +179,17 @@ if (is_array($itemsSidebar)){
         $idItemSidebar=$value['idItemSidebar'];
 
           $archivo=$value['nombre_archivo'];
+          if (normalizarArchivo((string)$archivo) === 'productos_precios') {
+            $sidebarTieneProductosPrecios = true;
+          }
             $tmp= archivoActual($archivo,$archivo_actual); //pasamos el filename y $archivo_actual y devuelve archivoActual()['filename'], archivoActual['active']
             if (strlen($archivo)>0) { //si  tiene nombre de archivos desplegamos una li
               if (!permitidoParaRol($archivo, $esRolCajero, $paginasPermitidasCajero)) { continue; }
               // code...
            
       ?>
- <li class="nav-item ">
-  <a href=" <?=$tmp['filename']?>" class="nav-link <?=$tmp['active']?>">
+ <li class="nav-item " data-menu-label="<?=htmlspecialchars((string)$value['nombre'], ENT_QUOTES, 'UTF-8')?>">
+  <a href="<?=trim((string)$tmp['filename'])?>" class="nav-link <?=$tmp['active']?>">
         <?=colorizarIconoSidebar($value['nombre'],$value['icono'])?>
               <p><?=$value['nombre']?> </p>
             </a>
@@ -159,6 +203,8 @@ if (is_array($itemsSidebar)){
                 $seenSub = [];
                 $normSub = [];
                 foreach($subItems as $si){
+                  $subArchivoNorm = normalizarArchivo((string)($si['nombre_archivo'] ?? ''));
+                  if ($subArchivoNorm === 'vender' || $subArchivoNorm === 'ingreso_stock_mercaderia') { continue; }
                   if (!permitidoParaRol($si['nombre_archivo'] ?? '', $esRolCajero, $paginasPermitidasCajero)) { continue; }
                   $k = strtolower(($si['nombre_archivo'] ?? '').'|'.($si['nombre'] ?? ''));
                   if (isset($seenSub[$k])) { continue; }
@@ -168,6 +214,9 @@ if (is_array($itemsSidebar)){
                   $normSub[] = $si;
                 }
                 usort($normSub, function($a,$b){ 
+                  $pa = prioridadSidebar($a['nombre'] ?? '');
+                  $pb = prioridadSidebar($b['nombre'] ?? '');
+                  if ($pa !== $pb) { return $pa <=> $pb; }
                   $oa = isset($a['orden']) && is_numeric($a['orden']) ? intval($a['orden']) : 9999;
                   $ob = isset($b['orden']) && is_numeric($b['orden']) ? intval($b['orden']) : 9999;
                   if ($oa === $ob) { return strcasecmp($a['nombre'] ?? '', $b['nombre'] ?? ''); }
@@ -175,23 +224,94 @@ if (is_array($itemsSidebar)){
                 });
                 $subItems = $normSub;
               }
+              $nombreGrupoSidebar = (string)($value['nombre'] ?? '');
+              $esGrupoClientes   = (stripos($nombreGrupoSidebar, 'cliente') !== false);
+              $esGrupoProveedores = (stripos($nombreGrupoSidebar, 'proveedor') !== false);
+              $esGrupoProductos  = (stripos($nombreGrupoSidebar, 'producto') !== false);
+              $esGrupoStock      = (stripos($nombreGrupoSidebar, 'stock') !== false);
+              if (is_array($subItems)) {
+                $archivosSubItems = array_map(fn($si) => normalizarArchivo((string)($si['nombre_archivo'] ?? '')), $subItems);
+              } else {
+                $archivosSubItems = [];
+                $subItems = [];
+              }
+              if (in_array('productos_precios', $archivosSubItems, true)) {
+                $sidebarTieneProductosPrecios = true;
+              }
+              if ($esGrupoClientes && !in_array('estadisticas_clientes', $archivosSubItems, true) && permitidoParaRol('estadisticas_clientes', $esRolCajero, $paginasPermitidasCajero)) {
+                $subItems[] = [
+                  'nombre_archivo' => 'estadisticas_clientes',
+                  'nombre' => 'Estadísticas de Clientes',
+                  'icono' => '<i class="fas fa-chart-bar"></i>',
+                  'orden' => 998,
+                  'activo' => 1,
+                ];
+              }
+              if ($esGrupoClientes && !in_array('estadisticas_proveedores', $archivosSubItems, true) && permitidoParaRol('estadisticas_proveedores', $esRolCajero, $paginasPermitidasCajero)) {
+                $subItems[] = [
+                  'nombre_archivo' => 'estadisticas_proveedores',
+                  'nombre' => 'Estadísticas de Proveedores',
+                  'icono' => '<i class="fas fa-chart-line"></i>',
+                  'orden' => 999,
+                  'activo' => 1,
+                ];
+              }
+              if ($esGrupoProveedores && !in_array('estadisticas_proveedores', $archivosSubItems, true) && permitidoParaRol('estadisticas_proveedores', $esRolCajero, $paginasPermitidasCajero)) {
+                $subItems[] = [
+                  'nombre_archivo' => 'estadisticas_proveedores',
+                  'nombre' => 'Estadísticas de Proveedores',
+                  'icono' => '<i class="fas fa-chart-line"></i>',
+                  'orden' => 998,
+                  'activo' => 1,
+                ];
+              }
+              if ($esGrupoStock && !in_array('ingreso_stock_historial', $archivosSubItems, true) && permitidoParaRol('ingreso_stock_historial', $esRolCajero, $paginasPermitidasCajero)) {
+                $subItems[] = [
+                  'nombre_archivo' => 'ingreso_stock_historial',
+                  'nombre' => 'Historial de Ingresos',
+                  'icono' => '<i class="fas fa-truck-loading nav-icon"></i>',
+                  'orden' => 46,
+                  'activo' => 1,
+                ];
+              }
+              if ($esGrupoStock && !in_array('stock_movimientos_reporte', $archivosSubItems, true) && permitidoParaRol('stock_movimientos_reporte', $esRolCajero, $paginasPermitidasCajero)) {
+                $subItems[] = [
+                  'nombre_archivo' => 'stock_movimientos_reporte',
+                  'nombre' => 'Entradas y Salidas',
+                  'icono' => '<i class="fas fa-balance-scale nav-icon"></i>',
+                  'orden' => 47,
+                  'activo' => 1,
+                ];
+              }
+              if ($esGrupoProductos && !in_array('productos_precios', $archivosSubItems, true) && permitidoParaRol('productos_precios', $esRolCajero, $paginasPermitidasCajero)) {
+                $subItems[] = [
+                  'nombre_archivo' => 'productos_precios',
+                  'nombre' => 'Productos - Precios',
+                  'icono' => '<i class="fas fa-tags nav-icon"></i>',
+                  'orden' => 41,
+                  'activo' => 1,
+                ];
+                $sidebarTieneProductosPrecios = true;
+              }
               // Si no hay subitems en DB, omitimos el grupo (no inyectar fallbacks)
               if (empty($subItems)) { continue; }
            
-      $active="";   $menu="";
+      $active="";
+      $menu="";
 
               for ($i=0; $i < count($subItems); $i++) { 
                 $subNorm = normalizarArchivo($subItems[$i]['nombre_archivo']);
                 if ($archivoActualNorm==$subNorm) {
-                  $active=" active menu-open";$menu="  menu-open";
+                  $active="active";
+                  $menu="menu-open";
                   break;
                 } 
               }
           
               ?>
 
-  <li class="nav-item <?=$active.$menu?>">
-            <a href="#" class="nav-link <?= $active ?>">
+  <li class="nav-item <?=trim($menu)?>" data-menu-label="<?=htmlspecialchars((string)$value['nombre'], ENT_QUOTES, 'UTF-8')?>">
+            <a href="#" class="nav-link <?=trim($active)?>">
            <?=colorizarIconoSidebar($value['nombre'],$value['icono'])?>
               <p>
                 <?=$value['nombre']?>
@@ -205,14 +325,22 @@ if (is_array($itemsSidebar)){
   if ($archivoActualNorm==normalizarArchivo($subItem['nombre_archivo'])) {
     $active2=" active";
   } 
+  $nombreSubItem = $subItem['nombre'] ?? '';
+  $archivoSubItem = normalizarArchivo((string)($subItem['nombre_archivo'] ?? ''));
+  if ($archivoSubItem === 'estadisticas_clientes') {
+    $nombreSubItem = 'Estadísticas de Clientes';
+  }
+  if ($archivoSubItem === 'estadisticas_proveedores') {
+    $nombreSubItem = 'Estadísticas de Proveedores';
+  }
  ?>
-    <li class="nav-item">
-                <a href="<?=$subItem['nombre_archivo']?>.php" class="nav-link <?=$active2?>">
+    <li class="nav-item" data-menu-label="<?=htmlspecialchars((string)$nombreSubItem, ENT_QUOTES, 'UTF-8')?>">
+                <a href="<?=normalizarArchivo((string)$subItem['nombre_archivo'])?>" class="nav-link <?=$active2?>">
                   <?php 
                   $iconoSub = $subItem['icono'] ?? '<i class="far fa-circle nav-icon"></i>';
-                  echo colorizarIconoSidebar($subItem['nombre'], $iconoSub);
+                  echo colorizarIconoSidebar($nombreSubItem, $iconoSub);
                   ?>
-                  <p><?=$subItem['nombre']?></p>
+                  <p><?=$nombreSubItem?></p>
                 </a>
               </li>
 
@@ -234,6 +362,15 @@ if (is_array($itemsSidebar)){
 
  ?>
 
+<?php if (!$sidebarTieneProductosPrecios && permitidoParaRol('productos_precios', $esRolCajero, $paginasPermitidasCajero)): ?>
+  <li class="nav-item" data-menu-label="Productos - Precios">
+    <a href="productos_precios" class="nav-link <?=$archivoActualNorm==='productos_precios' ? 'active' : ''?>">
+      <i class="nav-icon fas fa-tags text-success"></i>
+      <p>Productos - Precios</p>
+    </a>
+  </li>
+<?php endif; ?>
+
    
 
 
@@ -247,14 +384,50 @@ if (is_array($itemsSidebar)){
   </aside>
 
 
- <?php            
-if ($GLOBALS['navbarActivada']==0) { //
-  echo "string";
-  echo '<script>
-    $("#main-sidebar").css("display", "none");
-  
-</script>';
-   ?>
+<?php if ((string)$GLOBALS['navbarActivada'] === '0' || $GLOBALS['navbarActivada'] === 0): ?>
+<script>
+  $("#main-sidebar").css("display", "none");
+</script>
+<?php endif; ?>
 
-   <?php
- } ?>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var input = document.getElementById('sidebarMenuSearch');
+  if (!input) return;
+
+  var topItems = Array.prototype.slice.call(document.querySelectorAll('#main-sidebar .nav-sidebar > .nav-item'));
+
+  function textNorm(t){
+    return (t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+  }
+
+  function aplicarFiltro(){
+    var term = textNorm(input.value);
+    topItems.forEach(function(item){
+      var ownLabel = textNorm(item.getAttribute('data-menu-label') || item.textContent || '');
+      var subItems = Array.prototype.slice.call(item.querySelectorAll(':scope > ul.nav-treeview > li.nav-item'));
+      var matchedSub = 0;
+
+      if (subItems.length){
+        subItems.forEach(function(sub){
+          var subLabel = textNorm(sub.getAttribute('data-menu-label') || sub.textContent || '');
+          var hit = !term || subLabel.indexOf(term) !== -1 || ownLabel.indexOf(term) !== -1;
+          sub.style.display = hit ? '' : 'none';
+          if (hit) matchedSub++;
+        });
+      }
+
+      var hitOwn = !term || ownLabel.indexOf(term) !== -1;
+      var visible = hitOwn || matchedSub > 0;
+      item.style.display = visible ? '' : 'none';
+
+      if (subItems.length){
+        if (term && matchedSub > 0) item.classList.add('menu-open');
+        if (!term) item.classList.remove('menu-open');
+      }
+    });
+  }
+
+  input.addEventListener('input', aplicarFiltro);
+});
+</script>

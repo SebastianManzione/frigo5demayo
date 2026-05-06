@@ -235,4 +235,215 @@ try {
     </section>
   </div>
 
+        <!-- ── PRECIOS DE COSTO POR PRODUCTO ──────────────────────────────── -->
+<div class="content-wrapper" style="min-height:unset;">
+  <section class="content">
+    <div class="container-fluid">
+      <div class="row mt-2">
+        <div class="col-md-12">
+          <div class="card card-olive card-outline">
+            <div class="card-header">
+              <h3 class="card-title">
+                <i class="fas fa-coins"></i> Precios de Costo — Productos de este Proveedor
+              </h3>
+              <div class="card-tools">
+                <button type="button" class="btn btn-tool" data-card-widget="collapse">
+                  <i class="fas fa-minus"></i>
+                </button>
+              </div>
+            </div>
+            <div class="card-body">
+
+              <?php $preciosProv = getPreciosProductoProveedor($idProveedor); ?>
+
+              <?php if (!empty($preciosProv)): ?>
+              <table class="table table-hover table-sm mb-3">
+                <thead class="thead-light">
+                  <tr>
+                    <th>Producto</th>
+                    <th class="text-center">Costo $</th>
+                    <th class="text-center">Costo USD</th>
+                    <th class="text-center">Precio Mayorista</th>
+                    <th>Notas</th>
+                    <th class="text-center">Última mod.</th>
+                    <th class="text-center">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody>
+                <?php foreach ($preciosProv as $pp): ?>
+                  <tr id="fila-costo-<?= $pp['idPrecioProveedor'] ?>">
+                    <td><strong><?= htmlspecialchars($pp['nombreProducto']) ?></strong></td>
+                    <td class="text-center">$<?= number_format((float)$pp['precio'], 2) ?></td>
+                    <td class="text-center">
+                      <?= $pp['precioUsd'] !== null ? 'USD ' . number_format((float)$pp['precioUsd'], 2) : '<span class="text-muted">—</span>' ?>
+                    </td>
+                    <td class="text-center text-muted">
+                      $<?= number_format((float)($pp['precioMayorista'] ?? 0), 2) ?>
+                    </td>
+                    <td><?= htmlspecialchars($pp['notas'] ?? '') ?></td>
+                    <td class="text-center text-muted" style="font-size:12px;">
+                      <?= !empty($pp['fechaModificacion']) ? date('d/m/Y', strtotime($pp['fechaModificacion'])) : '—' ?>
+                    </td>
+                    <td class="text-center">
+                      <button class="btn btn-xs btn-warning btn-editar-costo"
+                              data-id="<?= $pp['idPrecioProveedor'] ?>"
+                              data-idproducto="<?= $pp['idProducto'] ?>"
+                              data-nombre="<?= htmlspecialchars($pp['nombreProducto']) ?>"
+                              data-precio="<?= $pp['precio'] ?>"
+                              data-preciousd="<?= $pp['precioUsd'] ?? '' ?>"
+                              data-notas="<?= htmlspecialchars($pp['notas'] ?? '') ?>">
+                        <i class="fas fa-edit"></i>
+                      </button>
+                      <button class="btn btn-xs btn-danger btn-borrar-costo"
+                              data-id="<?= $pp['idPrecioProveedor'] ?>">
+                        <i class="fas fa-trash"></i>
+                      </button>
+                    </td>
+                  </tr>
+                <?php endforeach; ?>
+                </tbody>
+              </table>
+              <?php else: ?>
+              <div class="alert alert-light border mb-3">
+                <i class="fas fa-info-circle"></i> No hay precios de costo cargados para este proveedor. Usá el formulario de abajo para agregar.
+              </div>
+              <?php endif; ?>
+
+              <!-- Formulario agregar / editar costo -->
+              <div class="card card-light card-outline">
+                <div class="card-header py-2">
+                  <h3 class="card-title" id="tituloCostoForm">
+                    <i class="fas fa-plus"></i> Agregar precio de costo
+                  </h3>
+                </div>
+                <div class="card-body">
+                  <form id="formCosto">
+                    <input type="hidden" id="costo_idPrecioProveedor" value="">
+                    <div class="form-row">
+                      <div class="form-group col-md-4">
+                        <label><i class="fas fa-box"></i> Producto <span class="text-danger">*</span></label>
+                        <select id="costo_idProducto" class="form-control" required>
+                          <option value="">— Seleccionar —</option>
+                          <?php
+                          $todosProductos = consultarNodata(
+                              "SELECT idProducto, nombre FROM productos WHERE activo=1 ORDER BY nombre"
+                          );
+                          foreach ($todosProductos as $tp):
+                          ?>
+                          <option value="<?= $tp['idProducto'] ?>"><?= htmlspecialchars($tp['nombre']) ?></option>
+                          <?php endforeach; ?>
+                        </select>
+                      </div>
+                      <div class="form-group col-md-2">
+                        <label><i class="fas fa-dollar-sign"></i> Costo $ <span class="text-danger">*</span></label>
+                        <input type="number" step="0.01" min="0" id="costo_precio"
+                               class="form-control" placeholder="0.00" required>
+                      </div>
+                      <div class="form-group col-md-2">
+                        <label><i class="fas fa-dollar-sign"></i> Costo USD</label>
+                        <input type="number" step="0.01" min="0" id="costo_precioUsd"
+                               class="form-control" placeholder="—">
+                      </div>
+                      <div class="form-group col-md-4">
+                        <label><i class="fas fa-sticky-note"></i> Notas</label>
+                        <input type="text" id="costo_notas" class="form-control"
+                               placeholder="Observaciones opcionales">
+                      </div>
+                    </div>
+                    <button type="button" id="btnGuardarCosto" class="btn btn-success">
+                      <i class="fas fa-save"></i> Guardar Costo
+                    </button>
+                    <button type="button" id="btnCancelarCosto" class="btn btn-secondary d-none">
+                      <i class="fas fa-times"></i> Cancelar edición
+                    </button>
+                  </form>
+                </div>
+              </div>
+
+            </div><!-- card-body -->
+          </div><!-- card -->
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+const idProveedor = <?= $idProveedor ?>;
+
+document.getElementById('btnGuardarCosto').addEventListener('click', function () {
+  const idProd = document.getElementById('costo_idProducto').value;
+  const precio = document.getElementById('costo_precio').value;
+  if (!idProd || !precio) { alert('Seleccioná un producto e ingresá el costo.'); return; }
+
+  const body = new URLSearchParams({
+    accion:            'guardar_costo',
+    idProveedor:       idProveedor,
+    idPrecioProveedor: document.getElementById('costo_idPrecioProveedor').value,
+    idProducto:        idProd,
+    precio:            precio,
+    precioUsd:         document.getElementById('costo_precioUsd').value,
+    notas:             document.getElementById('costo_notas').value
+  });
+
+  fetch('ajax_precios_proveedor.php', { method: 'POST', body })
+    .then(async r => {
+      const text = await r.text();
+      try { return JSON.parse(text); }
+      catch (e) { throw new Error(text || 'Respuesta inválida del servidor'); }
+    })
+    .then(data => {
+      if (data.ok) { location.reload(); }
+      else { alert('Error: ' + (data.msg || 'No se pudo guardar')); }
+    })
+    .catch(err => {
+      alert('Error al guardar costo: ' + (err.message || 'sin detalle'));
+    });
+});
+
+document.querySelectorAll('.btn-editar-costo').forEach(btn => {
+  btn.addEventListener('click', function () {
+    document.getElementById('costo_idPrecioProveedor').value = this.dataset.id;
+    document.getElementById('costo_idProducto').value        = this.dataset.idproducto;
+    document.getElementById('costo_precio').value            = this.dataset.precio;
+    document.getElementById('costo_precioUsd').value         = this.dataset.preciousd;
+    document.getElementById('costo_notas').value             = this.dataset.notas;
+    document.getElementById('tituloCostoForm').innerHTML     =
+      '<i class="fas fa-edit"></i> Editando: ' + this.dataset.nombre;
+    document.getElementById('btnCancelarCosto').classList.remove('d-none');
+    document.getElementById('formCosto').scrollIntoView({ behavior: 'smooth' });
+  });
+});
+
+document.getElementById('btnCancelarCosto').addEventListener('click', function () {
+  document.getElementById('formCosto').reset();
+  document.getElementById('costo_idPrecioProveedor').value = '';
+  document.getElementById('tituloCostoForm').innerHTML = '<i class="fas fa-plus"></i> Agregar precio de costo';
+  this.classList.add('d-none');
+});
+
+document.querySelectorAll('.btn-borrar-costo').forEach(btn => {
+  btn.addEventListener('click', function () {
+    if (!confirm('¿Eliminar este precio de costo?')) return;
+    const id = this.dataset.id;
+    fetch('ajax_precios_proveedor.php', {
+      method: 'POST',
+      body: new URLSearchParams({ accion: 'borrar_costo', idPrecioProveedor: id })
+    })
+    .then(async r => {
+      const text = await r.text();
+      try { return JSON.parse(text); }
+      catch (e) { throw new Error(text || 'Respuesta inválida del servidor'); }
+    })
+    .then(data => {
+      if (data.ok) { const f = document.getElementById('fila-costo-' + id); if (f) f.remove(); }
+      else { alert('Error: ' + (data.msg || 'No se pudo borrar')); }
+    })
+    .catch(err => {
+      alert('Error al borrar costo: ' + (err.message || 'sin detalle'));
+    });
+  });
+});
+</script>
+
 <?php include('inc/footer.php'); ?>
