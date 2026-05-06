@@ -43,6 +43,47 @@ function colorizarIconoSidebar($nombre, $icono){
   return $icono;
 }
 
+// Elige un icono descriptivo para subitems según nombre y archivo
+function iconoSmartSubItem($nombre, $archivo) {
+  $s = strtolower($nombre . ' ' . $archivo);
+  if (strpos($s, 'estadis') !== false && strpos($s, 'client') !== false)    return '<i class="fas fa-chart-bar nav-icon text-info"></i>';
+  if (strpos($s, 'estadis') !== false && strpos($s, 'proveedor') !== false) return '<i class="fas fa-chart-line nav-icon text-warning"></i>';
+  if (strpos($s, 'estadis') !== false)                                       return '<i class="fas fa-chart-pie nav-icon text-info"></i>';
+  if (strpos($s, 'precio') !== false)                                        return '<i class="fas fa-tags nav-icon text-success"></i>';
+  if (strpos($s, 'cta_cte') !== false || strpos($s, 'ctacte') !== false ||
+      strpos($s, 'cuenta cte') !== false || strpos($s, 'cuenta corriente') !== false)
+                                                                              return '<i class="fas fa-file-invoice-dollar nav-icon text-cyan"></i>';
+  if (strpos($s, 'historial') !== false || strpos($s, 'historico') !== false ||
+      strpos($s, 'histórico') !== false)                                     return '<i class="fas fa-history nav-icon text-secondary"></i>';
+  if (strpos($s, 'ingreso') !== false && strpos($s, 'stock') !== false)      return '<i class="fas fa-truck-loading nav-icon text-warning"></i>';
+  if (strpos($s, 'entra') !== false && strpos($s, 'salida') !== false)       return '<i class="fas fa-exchange-alt nav-icon text-secondary"></i>';
+  if (strpos($s, 'stock') !== false)                                         return '<i class="fas fa-warehouse nav-icon text-warning"></i>';
+  if (strpos($s, 'venta') !== false)                                         return '<i class="fas fa-shopping-cart nav-icon text-danger"></i>';
+  if (strpos($s, 'carrito') !== false)                                       return '<i class="fas fa-shopping-basket nav-icon text-danger"></i>';
+  if (strpos($s, 'caja') !== false)                                          return '<i class="fas fa-cash-register nav-icon text-success"></i>';
+  if (strpos($s, 'pedido') !== false)                                        return '<i class="fas fa-clipboard-list nav-icon text-info"></i>';
+  if (strpos($s, 'reparto') !== false || strpos($s, 'entrega') !== false)    return '<i class="fas fa-motorcycle nav-icon text-teal"></i>';
+  if (strpos($s, 'chofer') !== false)                                        return '<i class="fas fa-id-card nav-icon text-cyan"></i>';
+  if (strpos($s, 'veh') !== false)                                           return '<i class="fas fa-truck nav-icon text-teal"></i>';
+  if (strpos($s, 'producto') !== false)                                      return '<i class="fas fa-box nav-icon text-success"></i>';
+  if (strpos($s, 'categor') !== false)                                       return '<i class="fas fa-layer-group nav-icon text-orange"></i>';
+  if (strpos($s, 'usuario') !== false)                                       return '<i class="fas fa-user-cog nav-icon text-purple"></i>';
+  if (strpos($s, 'config') !== false)                                        return '<i class="fas fa-sliders-h nav-icon text-muted"></i>';
+  if (strpos($s, 'método') !== false || strpos($s, 'metodo') !== false)      return '<i class="fas fa-credit-card nav-icon text-indigo"></i>';
+  if (strpos($s, 'pago') !== false)                                          return '<i class="fas fa-money-bill-wave nav-icon text-success"></i>';
+  if (strpos($s, 'reporte') !== false || strpos($s, 'report') !== false)     return '<i class="fas fa-chart-pie nav-icon text-secondary"></i>';
+  if (strpos($s, 'impres') !== false || strpos($s, 'ticket') !== false)      return '<i class="fas fa-print nav-icon text-secondary"></i>';
+  if (strpos($s, 'tv') !== false || strpos($s, 'pantalla') !== false)        return '<i class="fas fa-tv nav-icon text-secondary"></i>';
+  if (strpos($s, 'panel') !== false)                                         return '<i class="fas fa-tachometer-alt nav-icon text-primary"></i>';
+  if (strpos($s, 'balan') !== false)                                         return '<i class="fas fa-balance-scale nav-icon text-secondary"></i>';
+  if (strpos($s, 'pieza') !== false)                                         return '<i class="fas fa-cut nav-icon text-warning"></i>';
+  if (strpos($s, 'alta') !== false || strpos($s, 'nuevo') !== false ||
+      strpos($s, 'agregar') !== false)                                        return '<i class="fas fa-plus-circle nav-icon text-success"></i>';
+  if (strpos($s, 'client') !== false)                                        return '<i class="fas fa-user nav-icon text-info"></i>';
+  if (strpos($s, 'proveedor') !== false)                                     return '<i class="fas fa-handshake nav-icon text-warning"></i>';
+  return '<i class="fas fa-dot-circle nav-icon text-secondary"></i>';
+}
+
 // Normaliza nombres de archivo quitando extensión y querystring
 function normalizarArchivo($nombre){
   $nombre = trim($nombre);
@@ -61,9 +102,32 @@ $sidebarTieneProductosPrecios = false;
 
 $rolUsuarioSidebar = (int)($_SESSION['login']['rol'] ?? 0);
 $esRolCajero = ($rolUsuarioSidebar === 5);
+$esRolOperativo = ($rolUsuarioSidebar === 10);
 $paginasPermitidasCajero = ['cajero', 'caja_reportes', 'panel_central', 'carritos_cerrados', 'config', 'lista_precios_tv', 'tvs_admin'];
 
+// Para rol 10 (Operativo) construir páginas permitidas desde módulos
+$paginasPermitidasOperativo = [];
+if ($esRolOperativo) {
+    $_catOp  = getCatalogoModulos();
+    // Combinar módulos guardados en BD + defaults del rol (para que nuevos defaults apliquen automáticamente)
+    $_modOp  = array_unique(array_merge(
+        getModulosUsuario($_SESSION['login']['idUsuario']),
+        getModulosDefault(10)
+    ));
+    foreach ($_modOp as $_m) {
+        if (isset($_catOp[$_m])) {
+            $paginasPermitidasOperativo = array_merge($paginasPermitidasOperativo, $_catOp[$_m]['paginas']);
+        }
+    }
+}
+
 function permitidoParaRol($archivo, $esRolCajero, $paginasPermitidasCajero){
+  global $esRolOperativo, $paginasPermitidasOperativo;
+  if ($esRolOperativo) {
+      if (empty($paginasPermitidasOperativo)) { return true; }
+      $norm = normalizarArchivo((string)$archivo);
+      return in_array($norm, $paginasPermitidasOperativo, true);
+  }
   if (!$esRolCajero) { return true; }
   $norm = normalizarArchivo((string)$archivo);
   return in_array($norm, $paginasPermitidasCajero, true);
@@ -125,31 +189,7 @@ function prioridadSidebar($nombre){
         <ul class="nav nav-pills nav-sidebar flex-column" data-widget="treeview" role="menu" data-accordion="false">
           <!-- Add icons to the links using the .nav-icon class
                with font-awesome or any other icon font library -->
-<?php if (!$esRolCajero): ?>
-          <li class="nav-item" data-menu-label="Control Buzón Admin">
-            <a href="#" class="nav-link <?=(in_array($archivoActualNorm, ['buzon_admin', 'buzon_admin_historico']) ? 'active' : '')?>">
-              <i class="nav-icon fas fa-envelope-open-text text-danger"></i>
-              <p>
-                Control Buzón Admin
-                <i class="right fas fa-angle-left"></i>
-              </p>
-            </a>
-            <ul class="nav nav-treeview">
-              <li class="nav-item">
-                <a href="buzon_admin" class="nav-link <?=($archivoActualNorm==='buzon_admin' ? 'active' : '')?>">
-                  <i class="far fa-circle nav-icon"></i>
-                  <p>Control Actual</p>
-                </a>
-              </li>
-              <li class="nav-item">
-                <a href="buzon_admin_historico" class="nav-link <?=($archivoActualNorm==='buzon_admin_historico' ? 'active' : '')?>">
-                  <i class="far fa-circle nav-icon"></i>
-                  <p>Histórico</p>
-                </a>
-              </li>
-            </ul>
-          </li>
-<?php endif; ?>
+
 <?php $itemsSidebar=getItemsSidebar();
 // Normalizar y deduplicar items por idItemSidebar y ordenar por nombre
 if (is_array($itemsSidebar)){
@@ -242,17 +282,8 @@ if (is_array($itemsSidebar)){
                 $subItems[] = [
                   'nombre_archivo' => 'estadisticas_clientes',
                   'nombre' => 'Estadísticas de Clientes',
-                  'icono' => '<i class="fas fa-chart-bar"></i>',
+                  'icono' => '<i class="fas fa-chart-bar nav-icon text-info"></i>',
                   'orden' => 998,
-                  'activo' => 1,
-                ];
-              }
-              if ($esGrupoClientes && !in_array('estadisticas_proveedores', $archivosSubItems, true) && permitidoParaRol('estadisticas_proveedores', $esRolCajero, $paginasPermitidasCajero)) {
-                $subItems[] = [
-                  'nombre_archivo' => 'estadisticas_proveedores',
-                  'nombre' => 'Estadísticas de Proveedores',
-                  'icono' => '<i class="fas fa-chart-line"></i>',
-                  'orden' => 999,
                   'activo' => 1,
                 ];
               }
@@ -260,7 +291,7 @@ if (is_array($itemsSidebar)){
                 $subItems[] = [
                   'nombre_archivo' => 'estadisticas_proveedores',
                   'nombre' => 'Estadísticas de Proveedores',
-                  'icono' => '<i class="fas fa-chart-line"></i>',
+                  'icono' => '<i class="fas fa-chart-line nav-icon text-warning"></i>',
                   'orden' => 998,
                   'activo' => 1,
                 ];
@@ -315,6 +346,7 @@ if (is_array($itemsSidebar)){
            <?=colorizarIconoSidebar($value['nombre'],$value['icono'])?>
               <p>
                 <?=$value['nombre']?>
+                <i class="right fas fa-angle-left"></i>
               </p>
             </a>
               <ul class="nav nav-treeview">
@@ -337,8 +369,13 @@ if (is_array($itemsSidebar)){
     <li class="nav-item" data-menu-label="<?=htmlspecialchars((string)$nombreSubItem, ENT_QUOTES, 'UTF-8')?>">
                 <a href="<?=normalizarArchivo((string)$subItem['nombre_archivo'])?>" class="nav-link <?=$active2?>">
                   <?php 
-                  $iconoSub = $subItem['icono'] ?? '<i class="far fa-circle nav-icon"></i>';
-                  echo colorizarIconoSidebar($nombreSubItem, $iconoSub);
+                  $iconoSub = trim($subItem['icono'] ?? '');
+                  // Si está vacío o es el círculo genérico, usar icono inteligente por nombre/archivo
+                  if (empty($iconoSub) || $iconoSub === '<i class="far fa-circle nav-icon"></i>') {
+                    echo iconoSmartSubItem($nombreSubItem, $subItem['nombre_archivo'] ?? '');
+                  } else {
+                    echo colorizarIconoSidebar($nombreSubItem, $iconoSub);
+                  }
                   ?>
                   <p><?=$nombreSubItem?></p>
                 </a>
@@ -370,6 +407,9 @@ if (is_array($itemsSidebar)){
     </a>
   </li>
 <?php endif; ?>
+
+
+   
 
    
 
