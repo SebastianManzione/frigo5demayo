@@ -235,7 +235,6 @@ if (0) {
                
                 $foto1="../producto_foto/".$fotos[0]['nombre'];
 
-                                    $precioUnitario=$producto['precio'];
                                     $unidad=getUnidad($producto['idUnidad']);
                                     $simbolo_unidad=$unidad[0]['simbolo'];
                                     if (isset($carrito['idProductoStock'])) {
@@ -245,11 +244,8 @@ if (0) {
                                     }else{
                                         $cantidad=$carrito['cantidad'];
                                     }
-                                $precio=$precioUnitario*$cantidad;
-                                         if ($producto['precioUsdMayorista']>0) {
-         $precioUnitario=($producto['precioUsdMayorista']*$config['cambioUsd']);
-            $precio=($producto['precioUsdMayorista']*$config['cambioUsd'])*$cantidad;
-    }
+                                    $precioUnitario=obtenerPrecioUnitarioMayoristaPorCantidad($producto, $cantidad);
+                                    $precio=$precioUnitario*$cantidad;
                                    
 
                                      $totalCarrito+= $precio;

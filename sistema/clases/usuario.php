@@ -24,8 +24,9 @@ function getUsuarios(){
 
 function getRolesSistema(){
     return [
-        22 => 'Administrador',
-        5 => 'Cajero',
+        22 => 'Administrativo',
+        10 => 'Operativo',
+        5  => 'Cajero',
     ];
 }
 
@@ -48,12 +49,19 @@ function getCatalogoModulos(){
         'stock_general'       => ['label' => 'Stock y Etiquetas',     'icono' => 'fas fa-warehouse',     'paginas' => ['stock_general', 'stock', 'etiquetas_pendientes', 'producto_stock', 'marcar_etiqueta_impresa']],
         'ingreso_stock'       => ['label' => 'Ingreso de Stock',      'icono' => 'fas fa-truck',         'paginas' => ['ingreso_stock_historial', 'producto_stock_alta', 'producto_stock_lector']],
         'config'              => ['label' => 'Configuración / TVs',   'icono' => 'fas fa-cog',           'paginas' => ['config', 'tvs_admin', 'lista_precios_tv']],
+        'proveedores'         => ['label' => 'Proveedores',            'icono' => 'fas fa-building',        'paginas' => ['proveedores', 'proveedor', 'proveedor_alta', 'ctaCte_proveedor']],
+        'pago_proveedores'    => ['label' => 'Pago a Proveedores',    'icono' => 'fas fa-money-bill-wave','paginas' => ['pago_proveedores']],
+        'caja_admin'          => ['label' => 'Caja Administrativo',    'icono' => 'fas fa-briefcase',      'paginas' => ['caja_admin', 'buzon_admin_historico']],
+        'listas_precios'      => ['label' => 'Listas de Precios',      'icono' => 'fas fa-tags',           'paginas' => ['listas_precios', 'lista_precios_detalle', 'ajax_precios_cliente', 'ajax_precios_proveedor', 'productos_precios']],
+        'cobro_mayorista'     => ['label' => 'Cobro Mayorista',        'icono' => 'fas fa-hand-holding-usd','paginas' => ['cajero', 'carritos_cerrados', 'caja_reportes']],
+        'tvs'                 => ['label' => 'TVs / Config',           'icono' => 'fas fa-tv',             'paginas' => ['tvs_admin', 'lista_precios_tv', 'config']],
     ];
 }
 
 function getModulosDefault($rol){
     $defaults = [
         5  => ['cajero', 'caja_reportes', 'panel_central', 'carritos_cerrados'],
+        10 => ['caja_admin', 'listas_precios', 'cobro_mayorista', 'tvs', 'clientes', 'proveedores', 'pago_proveedores'],
         22 => [], // administrador: sin restricción de módulos
     ];
     return $defaults[(int)$rol] ?? [];
@@ -182,12 +190,21 @@ require("conexion.php");
 function login($email, $clave){
 
     require("conexion.php");
+    // Buscar primero por email; si no tiene @ buscar también por nombre
     $data=["email"=>$email, "clave"=>$clave];
-    $consulta = "select * from usuario WHERE `email` LIKE :email AND clave LIKE :clave";
+    $consulta = "SELECT * FROM usuario WHERE `email` LIKE :email AND clave LIKE :clave";
     $comando = $pdo->prepare($consulta);
     $comando->execute($data);
-    $cuenta_col = $comando->columnCount();
     $resultado = $comando->fetchAll(PDO::FETCH_ASSOC);
+
+    // Si no encontró y no tiene @, intentar por nombre
+    if (count($resultado) === 0 && strpos($email, '@') === false) {
+        $data2 = ["nombre" => $email, "clave" => $clave];
+        $consulta2 = "SELECT * FROM usuario WHERE `nombre` LIKE :nombre AND clave LIKE :clave";
+        $comando2 = $pdo->prepare($consulta2);
+        $comando2->execute($data2);
+        $resultado = $comando2->fetchAll(PDO::FETCH_ASSOC);
+    }
 
     if (count($resultado)==1) {
 if (!isset($_SESSION)) {

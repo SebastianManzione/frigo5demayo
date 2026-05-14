@@ -69,8 +69,13 @@ if($idUsuario){
                   <div class="form-group">
                     <label for="exampleInputEmail1">Rol</label>
                     <select name="rol" class="form-control">
-                      <option value="22">Administrador</option>
-                      <option value="5" selected>Cajero</option>
+                      <?php
+                        $rolesSistema = getRolesSistema();
+                        foreach ($rolesSistema as $rolId => $rolNombre) {
+                          $sel = ($rolId === 5) ? 'selected' : '';
+                          echo "<option value=\"{$rolId}\" {$sel}>{$rolNombre}</option>";
+                        }
+                      ?>
                     </select>
                   </div>
          <div class="form-group">

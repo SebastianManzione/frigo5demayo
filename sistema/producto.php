@@ -143,11 +143,62 @@ $precioCosto=0;
 if (isset($_POST['precioCosto'])) {
   $precioCosto=$_POST['precioCosto'];
 }
+$unidadesMayorista1=0;
+if (isset($_POST['unidadesMayorista1'])) {
+  $unidadesMayorista1=$_POST['unidadesMayorista1'];
+}
+$precioMayorista1=0;
+if (isset($_POST['precioMayorista1'])) {
+  $precioMayorista1=$_POST['precioMayorista1'];
+}
+$unidadesMayorista2=0;
+if (isset($_POST['unidadesMayorista2'])) {
+  $unidadesMayorista2=$_POST['unidadesMayorista2'];
+}
+$precioMayorista2=0;
+if (isset($_POST['precioMayorista2'])) {
+  $precioMayorista2=$_POST['precioMayorista2'];
+}
+$unidadesMayorista3=0;
+if (isset($_POST['unidadesMayorista3'])) {
+  $unidadesMayorista3=$_POST['unidadesMayorista3'];
+}
+$precioMayorista3=0;
+if (isset($_POST['precioMayorista3'])) {
+  $precioMayorista3=$_POST['precioMayorista3'];
+}
+
+$precioOferta=0;
+if (isset($_POST['precioOferta'])) {
+  $precioOferta=$_POST['precioOferta'];
+}
     $activo=0;
 
 setProductoDestacado($destacado, $idProducto);
 
 $data=['nombre'=>$nombre, 'descripcionCorta'=>$descripcionCorta, 'descripcion'=>$descripcion, 'activo'=>$activo, 'precio'=>$precio, 'stock'=>$stock, 'stockPieza'=>$stockPieza, 'detalle'=>$_POST['detalle'], 'codProd'=>$_POST['codProd'], 'activo'=>$prodActivo,'idUnidad'=>$_POST['idUnidad'],'tienda'=>$tienda,'stockPieza'=>$stockPieza,'precio'=>$precio, 'precioAnterior'=>$_POST['precioAnterior'], 'precioMayorista'=>$precioMayorista, 'precioCosto'=>$precioCosto, 'diasConsumirPreferentemente'=>$_POST['diasConsumirPreferentemente'], 'diasVencimiento'=>$_POST['diasVencimiento']];
+
+if (isset($producto['unidadesMayorista1'])) {
+  $data['unidadesMayorista1'] = $unidadesMayorista1;
+}
+if (isset($producto['precioMayorista1'])) {
+  $data['precioMayorista1'] = $precioMayorista1;
+}
+if (isset($producto['unidadesMayorista2'])) {
+  $data['unidadesMayorista2'] = $unidadesMayorista2;
+}
+if (isset($producto['precioMayorista2'])) {
+  $data['precioMayorista2'] = $precioMayorista2;
+}
+if (isset($producto['unidadesMayorista3'])) {
+  $data['unidadesMayorista3'] = $unidadesMayorista3;
+}
+if (isset($producto['precioMayorista3'])) {
+  $data['precioMayorista3'] = $precioMayorista3;
+}
+if (isset($producto['precioOferta'])) {
+  $data['precioOferta'] = $precioOferta;
+}
 $resu=insertarOActualizar($data, 'productos', 'idProducto', $idProducto);
 
 
@@ -316,8 +367,32 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['idProducto'])){
                <label for="">Precio Anterior (Tienda)</label>
              <input class="form-control" type="number" name="precioAnterior" value="<?=$producto['precioAnterior']?>" step="0.01">
               
+               <label for=""><strong>Precio Oferta (Pisa todos los demás)</strong></label>
+             <input class="form-control" type="number" name="precioOferta" value="<?=isset($producto['precioOferta']) ? $producto['precioOferta'] : 0?>" step="0.01">
+             <small class="form-text text-muted mb-2">Si tiene valor, este precio se usa en lugar de minorista, mayorista o tramos.</small>
+              
                <label for="">Precio Mayorista (Reparto/Choferes)</label>
              <input class="form-control" type="number" name="precioMayorista" value="<?=$producto['precioMayorista']?>" step="0.01">
+
+               <label for="">Unidades mayorista (tramo 1)</label>
+             <input class="form-control" type="number" name="unidadesMayorista1" value="<?=isset($producto['unidadesMayorista1']) ? $producto['unidadesMayorista1'] : 0?>" step="0.001" min="0">
+
+               <label for="">Precio unitario mayorista tramo 1</label>
+             <input class="form-control" type="number" name="precioMayorista1" value="<?=isset($producto['precioMayorista1']) ? $producto['precioMayorista1'] : 0?>" step="0.01" min="0">
+
+               <label for="">Unidades mayorista (tramo 2)</label>
+             <input class="form-control" type="number" name="unidadesMayorista2" value="<?=isset($producto['unidadesMayorista2']) ? $producto['unidadesMayorista2'] : 0?>" step="0.001" min="0">
+
+               <label for="">Precio unitario mayorista tramo 2</label>
+             <input class="form-control" type="number" name="precioMayorista2" value="<?=isset($producto['precioMayorista2']) ? $producto['precioMayorista2'] : 0?>" step="0.01" min="0">
+
+               <label for="">Unidades mayorista (tramo 3)</label>
+             <input class="form-control" type="number" name="unidadesMayorista3" value="<?=isset($producto['unidadesMayorista3']) ? $producto['unidadesMayorista3'] : 0?>" step="0.001" min="0">
+
+               <label for="">Precio unitario mayorista tramo 3</label>
+             <input class="form-control" type="number" name="precioMayorista3" value="<?=isset($producto['precioMayorista3']) ? $producto['precioMayorista3'] : 0?>" step="0.01" min="0">
+
+               <small class="form-text text-muted mb-2">Importante: los precios de tramo son por unidad (no total de la linea). Ejemplo: tramo 2 desde 6 UN con precio unitario 4583.33.</small>
 
                <label for="">Precio Costo (Base)</label>
              <input class="form-control" type="number" name="precioCosto" value="<?= isset($producto['precioCosto']) ? $producto['precioCosto'] : 0 ?>" step="0.01">

@@ -116,6 +116,10 @@ $config=getconfig();
   $rolLogin = (int)($_SESSION['login']['rol'] ?? 0);
   if ($rolLogin === 5) {
     redireccionarLento('cajero');
+  } elseif ($rolLogin === 10) {
+    redireccionarLento('caja_admin');
+  } elseif ($rolLogin === 22) {
+    redireccionarLento('panel_central');
   } else {
     redireccionarLento('index');
   }

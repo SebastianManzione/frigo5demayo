@@ -2,28 +2,18 @@
 
 
 
-if ($_SERVER['REQUEST_METHOD'] == 'POST'){
-
-$nombre=$_POST['nombre'];
-$descripcion=" ";
-$descripcionCorta=" ";
-
-$precio=0;
-$stock=$_POST['stock'];
-$idMarca=22;
-$activo=0;
-$resu1=altaProducto(1, $nombre, $descripcionCorta, $descripcion, $activo, $precio, $stock); //a altaProducto en el primer campo le pasamos 1 para insert o 0 para update
-echo "detalle".$_POST['detalle'];
-$data=['precioMayorista'=>$_POST['precioMayorista'],'detalle'=>$_POST['detalle'], 'idUnidad'=>$_POST['idUnidad'], 'precioUsdMayorista'=>$_POST['precioUsdMayorista'], 'precioCosto'=>$_POST['precioCosto'], 'idProducto'=>$resu1];
-
-$consulta='UPDATE productos SET precioMayorista=:precioMayorista, detalle=:detalle, precioUsdMayorista=:precioUsdMayorista, precioCosto=:precioCosto, idUnidad=:idUnidad WHERE idProducto=:idProducto';
-consultar($data,$consulta);
-if($resu1){
-  alertar("Producto guardado correctamente con el nro: ".$resu1, "success");
-redireccionarLento('producto?idProducto='.$resu1);
-  exit();
-}
-
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $nombre = trim((string)($_POST['nombre'] ?? ''));
+    if ($nombre === '') {
+        alertar('El nombre es obligatorio', 'warning');
+    } else {
+        $resu1 = altaProducto(1, $nombre, ' ', ' ', 0, 0, 0);
+        if ($resu1) {
+            alertar('Producto creado correctamente con el nro: ' . $resu1, 'success');
+            redireccionarLento('producto?idProducto=' . $resu1);
+            exit();
+        }
+    }
 }
 ?>
   <!-- Content Wrapper. Contains page content -->
@@ -33,14 +23,15 @@ redireccionarLento('producto?idProducto='.$resu1);
       <div class="container-fluid">
         <div class="row mb-2">
           <div class="col-sm-6">
-            <h1 class="m-0"><?=$config['nombre_empresa']?></h1>
-          </div><!-- /.col -->
+            <h1 class="m-0"><i class="fas fa-plus"></i> Nuevo producto</h1>
+          </div>
           <div class="col-sm-6">
             <ol class="breadcrumb float-sm-right">
-              <li class="breadcrumb-item"><a href="#">Inicio</a></li>
-              <li class="breadcrumb-item active">Home</li>
+              <li class="breadcrumb-item"><a href="index">Inicio</a></li>
+              <li class="breadcrumb-item"><a href="productos">Productos</a></li>
+              <li class="breadcrumb-item active">Nuevo</li>
             </ol>
-          </div><!-- /.col -->
+          </div>
         </div><!-- /.row -->
       </div><!-- /.container-fluid -->
     </div>
@@ -58,45 +49,20 @@ redireccionarLento('producto?idProducto='.$resu1);
               </div>
               <!-- /.card-header -->
               <!-- form start -->
-              <form method="post" class="dropzone">
+              <form method="post">
                 <div class="card-body">
                   <div class="form-group">
-                    <label for="exampleInputEmail1">Nombre</label>
-                    <input type="text" class="form-control"  placeholder="Nombre" name="nombre">
+                    <label for="nombre">Nombre <span class="text-danger">*</span></label>
+                    <input type="text" class="form-control" id="nombre" name="nombre" placeholder="Nombre del producto" autofocus required value="<?= htmlspecialchars((string)($_POST['nombre'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
                   </div>
-                     <div class="form-group">
-                    <label >Detalle</label>
-                    <input type="text" class="form-control"  placeholder="" name="detalle">
-                  </div>
-                  <div class="form-group">
-                    <label for="exampleInputEmail1">Precio Mayorista</label>
-                    <input type="number" step="0.01" class="form-control"   name="precioMayorista">
-                  </div> 
-                     <div class="form-group">
-                    <label for="exampleInputEmail1">Precio U$D Mayorista</label>
-                    <input type="number" step="0.01" class="form-control"   name="precioUsdMayorista">
-                  </div>
-                    <div class="form-group">
-                      <label for="exampleInputEmail1">Precio Costo (Base)</label>
-                      <input type="number" step="0.01" class="form-control" name="precioCosto" value="0">
-                    </div>
-               
-           
-                  <div class="form-group">
-                    <label >Stock</label>
-                    <input type="number" step=1 class="form-control"  placeholder="" name="stock">
-                  </div>
-            
-            
-                
                 </div>
                 <!-- /.card-body -->
 
 
 
                 <div class="card-footer">
-              <a class="btn btn-warning" href="productos"><i class="fas fa-arrow-alt-circle-left"></i> Volver</a> 
-                  <button type="submit" class="btn btn-primary">Guardar</button>
+                  <a class="btn btn-secondary" href="productos_precios"><i class="fas fa-arrow-left"></i> Volver</a>
+                  <button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> Crear producto</button>
                 </div>
               </form>
             </div>

@@ -1,4 +1,62 @@
-<?php include('includes.php');
+<?php
+// ── Handler AJAX (ANTES de includes.php para evitar salida HTML) ──────────
+if (isset($_GET['action']) && $_GET['action'] === 'detalle_caja') {
+  session_start();
+  $rolAjax = (int)($_SESSION['login']['rol'] ?? 0);
+  if ($rolAjax === 0) { header('HTTP/1.1 403 Forbidden'); echo json_encode(['error' => 'Sin sesión']); exit(); }
+  if ($rolAjax === 5) { header('HTTP/1.1 403 Forbidden'); echo json_encode(['error' => 'Sin permisos']); exit(); }
+
+  header('Content-Type: application/json; charset=utf-8');
+  $idCaja = (int)($_GET['id'] ?? 0);
+  if ($idCaja <= 0) { echo json_encode(['error' => 'ID inválido']); exit(); }
+
+  try {
+    $pdoD = new PDO('mysql:host=localhost;dbname=frigo5demayo;charset=utf8mb4', 'root', '', [
+      PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+      PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+    ]);
+  } catch (Exception $e) { echo json_encode(['error' => 'Sin conexión']); exit(); }
+
+  $idAdminAjax = (int)($_SESSION['login']['idUsuario'] ?? 0);
+  $soloPropia   = ($rolAjax !== 22); // solo admin (22) ve todo
+
+  $sqlTurnoAjax = "SELECT t.*, COALESCE(u.nombre, CONCAT('Admin #', t.id_cajero)) AS admin_nombre
+    FROM balmanz_caja_turnos t LEFT JOIN usuario u ON u.idUsuario = t.id_cajero
+    WHERE t.id_turno_caja = :id";
+  if ($soloPropia) { $sqlTurnoAjax .= ' AND t.id_cajero = :idAdmin'; }
+  $stT = $pdoD->prepare($sqlTurnoAjax);
+  $paramsT = [':id' => $idCaja];
+  if ($soloPropia) { $paramsT[':idAdmin'] = $idAdminAjax; }
+  $stT->execute($paramsT);
+  $turnoD = $stT->fetch();
+  if (!$turnoD) { echo json_encode(['error' => 'Caja no encontrada o sin permisos']); exit(); }
+
+  $stTir = $pdoD->prepare("SELECT
+      m.id_movimiento, m.id_turno_caja, m.numero_sobre, m.monto, m.estado,
+      m.referencia, m.descripcion, m.observacion_control, m.created_at, m.controlado_at,
+      COALESCE(tc.nombre_cajero, CONCAT('Cajero #', m.id_cajero)) AS nombre_cajero,
+      COALESCE(tc.codigo_vendedor, '') AS codigo_cajero
+    FROM balmanz_movimientos_caja m
+    LEFT JOIN balmanz_caja_turnos tc ON tc.id_turno_caja = m.id_turno_caja
+    WHERE m.tipo = 'tirada_buzon' AND m.id_turno_admin_control = :id
+    ORDER BY COALESCE(m.controlado_at, m.created_at) ASC");
+  $stTir->execute([':id' => $idCaja]);
+  $tiradas = $stTir->fetchAll();
+
+  $stMov = $pdoD->prepare("SELECT m.id_movimiento, m.tipo, m.monto, m.descripcion, m.referencia, m.created_at,
+      COALESCE(mp.nombre, '') AS metodo_pago
+    FROM balmanz_movimientos_caja m
+    LEFT JOIN metodos_pago mp ON mp.idMetodoPago = m.id_metodo_pago
+    WHERE m.id_turno_caja = :id AND m.tipo IN ('ingreso','egreso')
+    ORDER BY m.created_at ASC");
+  $stMov->execute([':id' => $idCaja]);
+  $movsDir = $stMov->fetchAll();
+
+  echo json_encode(['turno' => $turnoD, 'tiradas' => $tiradas, 'movimientos' => $movsDir], JSON_UNESCAPED_UNICODE);
+  exit();
+}
+
+include('includes.php');
 
 $rolActual = (int)($_SESSION['login']['rol'] ?? 0);
 $idAdminActual = (int)($_SESSION['login']['idUsuario'] ?? 0);
@@ -36,7 +94,8 @@ try {
 if ($pdoCaja) {
   try {
     // Obtener cajas cerradas en el rango
-    $stmtCajasCerradas = $pdoCaja->prepare("SELECT
+    $soloPropiaCaja = ($rolActual !== 22);
+    $sqlCajas = "SELECT
                                       t.id_turno_caja,
                                       t.opened_at,
                                       t.closed_at,
@@ -55,15 +114,17 @@ if ($pdoCaja) {
                                    LEFT JOIN balmanz_movimientos_caja m ON m.id_turno_admin_control = t.id_turno_caja
                                    WHERE t.estado='cerrado'
                                      AND COALESCE(t.tipo_turno,'cajero')='admin_buzon'
-                                     AND t.closed_at BETWEEN :desde AND :hasta
-                                   GROUP BY t.id_turno_caja
-                                   ORDER BY t.closed_at DESC
-                                   LIMIT 100");
-    $stmtCajasCerradas->execute([':desde' => $desdeSql, ':hasta' => $hastaSql]);
+                                     AND t.closed_at BETWEEN :desde AND :hasta";
+    if ($soloPropiaCaja) { $sqlCajas .= ' AND t.id_cajero = :idAdmin'; }
+    $sqlCajas .= ' GROUP BY t.id_turno_caja ORDER BY t.closed_at DESC LIMIT 100';
+    $paramsCajas = [':desde' => $desdeSql, ':hasta' => $hastaSql];
+    if ($soloPropiaCaja) { $paramsCajas[':idAdmin'] = $idAdminActual; }
+    $stmtCajasCerradas = $pdoCaja->prepare($sqlCajas);
+    $stmtCajasCerradas->execute($paramsCajas);
     $cajasCerradas = $stmtCajasCerradas->fetchAll() ?: [];
 
     // Obtener todas las tiradas controladas en el rango (de cualquier caja)
-    $stmtMovDetalle = $pdoCaja->prepare("SELECT 
+    $sqlMovDet = "SELECT 
                                       m.id_movimiento,
                                       m.id_turno_caja,
                                       m.id_turno_admin_control,
@@ -76,14 +137,18 @@ if ($pdoCaja) {
                                       COALESCE(t.nombre_cajero, 'Cajero') AS nombre_cajero,
                                       COALESCE(u.nombre, CONCAT('Admin #', m.id_admin_control)) AS admin_nombre
                                    FROM balmanz_movimientos_caja m
-                                   LEFT JOIN balmanz_caja_turnos t ON t.id_turno_caja = m.id_turno_caja
+                                   LEFT JOIN balmanz_caja_turnos ta ON ta.id_turno_caja = m.id_turno_admin_control
+                                   LEFT JOIN balmanz_caja_turnos t  ON t.id_turno_caja  = m.id_turno_caja
                                    LEFT JOIN usuario u ON u.idUsuario = m.id_admin_control
                                    WHERE m.tipo='tirada_buzon'
                                      AND m.estado IN ('confirmado','rechazado')
-                                     AND COALESCE(m.controlado_at, m.created_at) BETWEEN :desde AND :hasta
-                                   ORDER BY COALESCE(m.controlado_at, m.created_at) DESC
-                                   LIMIT 500");
-    $stmtMovDetalle->execute([':desde' => $desdeSql, ':hasta' => $hastaSql]);
+                                     AND COALESCE(m.controlado_at, m.created_at) BETWEEN :desde AND :hasta";
+    if ($soloPropiaCaja) { $sqlMovDet .= ' AND ta.id_cajero = :idAdmin'; }
+    $sqlMovDet .= ' ORDER BY COALESCE(m.controlado_at, m.created_at) DESC LIMIT 500';
+    $paramsMovDet = [':desde' => $desdeSql, ':hasta' => $hastaSql];
+    if ($soloPropiaCaja) { $paramsMovDet[':idAdmin'] = $idAdminActual; }
+    $stmtMovDetalle = $pdoCaja->prepare($sqlMovDet);
+    $stmtMovDetalle->execute($paramsMovDet);
     $movimientosDetalle = $stmtMovDetalle->fetchAll() ?: [];
 
   } catch (Exception $e) {
@@ -142,14 +207,21 @@ if ($pdoCaja) {
             <table class="table table-sm table-hover mb-0">
               <thead>
                 <tr>
-                  <th>Cierre</th><th>Apertura</th><th>Admin</th><th>Confirmadas</th><th>Rechazadas</th><th>Total Confirmado</th><th>Total Rechazado</th><th>Efectivo Sistema</th><th>Efectivo Contado</th><th>Diferencia</th><th>Obs Cierre</th>
+                  <th></th><th>Cierre</th><th>Apertura</th><th>Admin</th><th>Confirmadas</th><th>Rechazadas</th><th>Total Confirmado</th><th>Total Rechazado</th><th>Efectivo Sistema</th><th>Efectivo Contado</th><th>Diferencia</th><th>Obs Cierre</th>
                 </tr>
               </thead>
               <tbody>
                 <?php if (empty($cajasCerradas)): ?>
-                  <tr><td colspan="11" class="text-center text-muted">Sin cajas cerradas en el rango</td></tr>
+                  <tr><td colspan="12" class="text-center text-muted">Sin cajas cerradas en el rango</td></tr>
                 <?php else: foreach ($cajasCerradas as $cc): ?>
                   <tr>
+                    <td>
+                      <button type="button" class="btn btn-xs btn-info btn-ver-caja"
+                        data-id="<?= (int)$cc['id_turno_caja'] ?>"
+                        title="Ver movimientos detallados">
+                        <i class="fas fa-eye"></i> Ver
+                      </button>
+                    </td>
                     <td><small><?= htmlspecialchars((string)($cc['closed_at'] ?? '-')) ?></small></td>
                     <td><small><?= htmlspecialchars((string)($cc['opened_at'] ?? '-')) ?></small></td>
                     <td><?= htmlspecialchars((string)($cc['admin_nombre'] ?? 'Sin admin')) ?></td>
@@ -227,4 +299,160 @@ if ($pdoCaja) {
   </section>
 </div>
 
+<!-- Modal detalle de caja individual -->
+<div class="modal fade" id="modalDetalleCaja" tabindex="-1" role="dialog">
+  <div class="modal-dialog modal-xl" role="document">
+    <div class="modal-content">
+      <div class="modal-header bg-info">
+        <h5 class="modal-title text-white"><i class="fas fa-cash-register mr-2"></i>Detalle de Caja</h5>
+        <button type="button" class="close text-white" data-dismiss="modal"><span>&times;</span></button>
+      </div>
+      <div class="modal-body" id="modalDetalleCajaBody">
+        <div class="text-center py-4"><i class="fas fa-spinner fa-spin fa-2x"></i></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-dismiss="modal">Cerrar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <?php include('inc/footer.php'); ?>
+
+<script>
+(function () {
+  function fmt(v) {
+    return '$' + parseFloat(v || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  function esc(s) {
+    if (!s) return '-';
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+  function badgeEstado(est) {
+    if (est === 'confirmado') return '<span class="badge badge-success">confirmado</span>';
+    if (est === 'rechazado')  return '<span class="badge badge-danger">rechazado</span>';
+    if (est === 'pendiente')  return '<span class="badge badge-warning">pendiente</span>';
+    return '<span class="badge badge-secondary">' + esc(est) + '</span>';
+  }
+
+  $(document).on('click', '.btn-ver-caja', function () {
+    var id = $(this).data('id');
+    $('#modalDetalleCajaBody').html('<div class="text-center py-4"><i class="fas fa-spinner fa-spin fa-2x"></i></div>');
+    $('#modalDetalleCaja').modal('show');
+
+    $.getJSON('buzon_admin_historico?action=detalle_caja&id=' + id, function (d) {
+      if (d.error) {
+        $('#modalDetalleCajaBody').html('<div class="alert alert-danger">' + esc(d.error) + '</div>');
+        return;
+      }
+      var t = d.turno;
+      var dif = parseFloat(t.diferencia_efectivo || 0);
+      var difCls = dif === 0 ? 'success' : (dif > 0 ? 'info' : 'warning');
+
+      // ── Encabezado ──────────────────────────────────────────────────────
+      var html = '<div class="row mb-3">';
+      html += '<div class="col-md-4"><div class="info-box bg-info"><span class="info-box-icon"><i class="fas fa-user"></i></span>';
+      html += '<div class="info-box-content"><span class="info-box-text">Admin</span><span class="info-box-number">' + esc(t.admin_nombre) + '</span>';
+      html += '<span class="progress-description">Turno #' + t.id_turno_caja + ' &mdash; Fondo inicial: ' + fmt(t.fondo_inicial) + '</span></div></div></div>';
+      html += '<div class="col-md-4"><div class="info-box bg-secondary"><span class="info-box-icon"><i class="fas fa-clock"></i></span>';
+      html += '<div class="info-box-content"><span class="info-box-text">Apertura</span><span class="info-box-number" style="font-size:1rem">' + esc(t.opened_at) + '</span>';
+      html += '<span class="progress-description">Cierre: ' + esc(t.closed_at) + '</span></div></div></div>';
+      html += '<div class="col-md-4"><div class="info-box bg-' + difCls + '"><span class="info-box-icon"><i class="fas fa-balance-scale"></i></span>';
+      html += '<div class="info-box-content"><span class="info-box-text">Diferencia</span><span class="info-box-number">' + fmt(dif) + '</span>';
+      html += '<span class="progress-description">Sistema: ' + fmt(t.efectivo_sistema) + ' / Contado: ' + fmt(t.efectivo_contado) + '</span></div></div></div>';
+      html += '</div>';
+
+      // ── Fila resumen pagos / cobros ──────────────────────────────────────
+      var pagProv = parseFloat(t.total_pagos_proveedores || 0);
+      var cobCli  = parseFloat(t.total_cobros_clientes  || 0);
+      html += '<div class="row mb-3">';
+      html += '<div class="col-md-4"><div class="info-box bg-danger"><span class="info-box-icon"><i class="fas fa-truck"></i></span>';
+      html += '<div class="info-box-content"><span class="info-box-text">Pagos Proveedores</span><span class="info-box-number">' + fmt(pagProv) + '</span>';
+      html += '<span class="progress-description">Egresos a proveedores en este turno</span></div></div></div>';
+      html += '<div class="col-md-4"><div class="info-box bg-success"><span class="info-box-icon"><i class="fas fa-hand-holding-usd"></i></span>';
+      html += '<div class="info-box-content"><span class="info-box-text">Cobros Clientes</span><span class="info-box-number">' + fmt(cobCli) + '</span>';
+      html += '<span class="progress-description">Cobros cta.cte. en este turno</span></div></div></div>';
+      html += '<div class="col-md-4"></div>';
+      html += '</div>';
+
+      if (t.observaciones_apertura || t.observaciones_cierre) {
+        html += '<div class="row mb-2">';
+        if (t.observaciones_apertura) html += '<div class="col-md-6"><div class="callout callout-info"><h6>Obs. Apertura</h6><p>' + esc(t.observaciones_apertura) + '</p></div></div>';
+        if (t.observaciones_cierre)   html += '<div class="col-md-6"><div class="callout callout-warning"><h6>Obs. Cierre</h6><p>' + esc(t.observaciones_cierre) + '</p></div></div>';
+        html += '</div>';
+      }
+
+      // ── Tiradas buzón ────────────────────────────────────────────────────
+      var tiradas = d.tiradas || [];
+      var totConf = 0, totRech = 0;
+      tiradas.forEach(function(m) {
+        if (m.estado === 'confirmado') totConf += parseFloat(m.monto || 0);
+        if (m.estado === 'rechazado')  totRech += parseFloat(m.monto || 0);
+      });
+
+      html += '<div class="card card-outline card-success mb-3">';
+      html += '<div class="card-header"><h3 class="card-title"><i class="fas fa-inbox mr-1"></i>Tiradas de Buzón (' + tiradas.length + ')';
+      html += ' &nbsp;<span class="badge badge-success">Confirmado: ' + fmt(totConf) + '</span>';
+      html += ' <span class="badge badge-danger">Rechazado: ' + fmt(totRech) + '</span></h3>';
+      html += '<div class="card-tools"><button type="button" class="btn btn-tool" data-card-widget="collapse"><i class="fas fa-minus"></i></button></div></div>';
+      html += '<div class="card-body p-0"><div class="table-responsive"><table class="table table-sm table-hover table-striped mb-0">';
+      html += '<thead class="thead-dark"><tr><th>#Mov</th><th>Cajero</th><th>Turno Cajero</th><th>Sobre</th><th>Monto</th><th>Estado</th><th>Creado</th><th>Controlado</th><th>Obs Control</th><th>Ref/Desc</th></tr></thead><tbody>';
+      if (tiradas.length === 0) {
+        html += '<tr><td colspan="10" class="text-center text-muted">Sin tiradas en esta caja</td></tr>';
+      } else {
+        tiradas.forEach(function (m) {
+          html += '<tr>';
+          html += '<td><small>#' + m.id_movimiento + '</small></td>';
+          html += '<td>' + esc(m.nombre_cajero) + (m.codigo_cajero ? '<br><small class="text-muted">' + esc(m.codigo_cajero) + '</small>' : '') + '</td>';
+          html += '<td><small>#' + m.id_turno_caja + '</small></td>';
+          html += '<td>' + (m.numero_sobre ? '#' + m.numero_sobre : '-') + '</td>';
+          html += '<td><strong>' + fmt(m.monto) + '</strong></td>';
+          html += '<td>' + badgeEstado(m.estado) + '</td>';
+          html += '<td><small>' + esc(m.created_at) + '</small></td>';
+          html += '<td><small>' + esc(m.controlado_at) + '</small></td>';
+          html += '<td><small>' + esc(m.observacion_control) + '</small></td>';
+          html += '<td><small>' + esc(m.referencia || m.descripcion) + '</small></td>';
+          html += '</tr>';
+        });
+      }
+      html += '</tbody></table></div></div></div>';
+
+      // ── Ingresos / Egresos directos ──────────────────────────────────────
+      var movs = d.movimientos || [];
+      html += '<div class="card card-outline card-secondary mb-2">';
+      html += '<div class="card-header"><h3 class="card-title"><i class="fas fa-exchange-alt mr-1"></i>Ingresos/Egresos directos (' + movs.length + ')</h3>';
+      html += '<div class="card-tools"><button type="button" class="btn btn-tool" data-card-widget="collapse"><i class="fas fa-minus"></i></button></div></div>';
+      html += '<div class="card-body p-0"><div class="table-responsive"><table class="table table-sm table-hover mb-0">';
+      html += '<thead class="thead-dark"><tr><th>Tipo</th><th>Subtipo</th><th>Monto</th><th>Método</th><th>Descripción</th><th>Fecha</th></tr></thead><tbody>';
+      if (movs.length === 0) {
+        html += '<tr><td colspan="6" class="text-center text-muted">Sin movimientos directos</td></tr>';
+      } else {
+        movs.forEach(function (m) {
+          var cls = m.tipo === 'ingreso' ? 'success' : 'danger';
+          var subtipoBadge = '';
+          if (m.referencia === 'cobro_cta_cte') subtipoBadge = '<span class="badge badge-primary">Cobro cliente</span>';
+          else if (m.referencia === 'pago_proveedor') subtipoBadge = '<span class="badge badge-warning">Pago proveedor</span>';
+          else if (m.referencia) subtipoBadge = '<span class="badge badge-secondary">' + esc(m.referencia) + '</span>';
+          html += '<tr class="table-' + cls + '">';
+          html += '<td><span class="badge badge-' + cls + '">' + esc(m.tipo) + '</span></td>';
+          html += '<td>' + subtipoBadge + '</td>';
+          html += '<td><strong>' + fmt(m.monto) + '</strong></td>';
+          html += '<td>' + esc(m.metodo_pago) + '</td>';
+          html += '<td>' + esc(m.descripcion) + '</td>';
+          html += '<td><small>' + esc(m.created_at) + '</small></td>';
+          html += '</tr>';
+        });
+      }
+      html += '</tbody></table></div></div></div>';
+
+      $('#modalDetalleCajaBody').html(html);
+      // Activar card-widget de AdminLTE en el nuevo contenido
+      if ($.fn.CardWidget) {
+        $('#modalDetalleCajaBody [data-card-widget="collapse"]').CardWidget();
+      }
+    }).fail(function () {
+      $('#modalDetalleCajaBody').html('<div class="alert alert-danger">Error al cargar el detalle. Intente de nuevo.</div>');
+    });
+  });
+}());
+</script>

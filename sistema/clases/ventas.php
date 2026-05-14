@@ -269,12 +269,16 @@ $totalPedido=0;
 foreach ($_SESSION['carrito'] as $key => $value) {
   
   $producto=getProducto($value['idProducto']);
-  $cantidad=$value['cantidad'];
-  $precio=$producto['precio'];
+  $cantidad=(float)($value['cantidad'] ?? 0);
 $idProductoStock=0;
     if (isset($value['idProductoStock']) && is_numeric($value['idProductoStock']) && $value['idProductoStock']>0) {
       $idProductoStock=$value['idProductoStock'];
+      $stockItem = getProductoStock($idProductoStock);
+      if (is_array($stockItem) && count($stockItem) > 0) {
+        $cantidad = (float)($stockItem[0]['unidades'] ?? $cantidad);
+      }
     }
+  $precio=obtenerPrecioUnitarioMayoristaPorCantidad($producto, $cantidad);
   
   // Obtener idFraccionamiento si existe
   $idFraccionamiento = 0;
@@ -410,10 +414,7 @@ foreach ($ventaDetalle as $key => $value) {
   
   $producto=getProducto($value['idProducto']);
   $cantidad=$value['cantidad'];
-  $precio=$producto['precioMayorista'];
-   if ($producto['precioUsdMayorista']>0) {
-         $precio=($producto['precioUsdMayorista']*$config['cambioUsd']);
-    }
+  $precio=(float)($value['precio'] ?? obtenerPrecioUnitarioMayoristaPorCantidad($producto, $cantidad));
   $totalLinea=$precio*$cantidad;
   $detalle=['idVenta'=>$idVenta, 'idProducto'=>$value['idProducto'], 'precio'=>$precio, 'nombre'=>$producto['nombre'], 'cantidad'=>$cantidad, 'totalLinea'=> $totalLinea, 'codProd'=>$producto['codProd'], 'codSubProd'=>$producto['codSubProd']];
 

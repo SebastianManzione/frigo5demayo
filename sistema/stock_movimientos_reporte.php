@@ -174,7 +174,15 @@ if ($tablaSalidasExiste && $tipo !== 'entrada') {
         $movimientos = array_merge($movimientos, $rowsSalidas);
     }
 
-    if ($cantidadSalidas === 0 && $tablaVentasExiste && $tablaVentaDetalleExiste) {
+    if ($tablaSalidasExiste && $tablaVentasExiste && $tablaVentaDetalleExiste && $tipo !== 'entrada') {
+      if ($cantidadSalidas === 0) {
+        // Sin salidas nuevas: usar todo el legacy del rango
+        $condExcluir = '';
+      } else {
+        // Hay salidas nuevas: excluir ventas que ya están en stock_salidas_mercaderia
+        $condExcluir = ' AND v.idVenta NOT IN (SELECT DISTINCT idVenta FROM stock_salidas_mercaderia WHERE idVenta IS NOT NULL)';
+      }
+      $paramsLegacy = [':desde' => $desde, ':hasta' => $hasta];
       $exprCostoUnit = $vdTieneCostoUnitario ? 'COALESCE(vd.costoUnitario, 0)' : '0';
       $exprCostoTotal = $vdTieneCostoTotal ? 'COALESCE(vd.costoTotal, 0)' : '0';
 
@@ -194,16 +202,15 @@ if ($tablaSalidasExiste && $tipo !== 'entrada') {
           NULL AS tipo_ubicacion,
           CONCAT('Venta #', COALESCE(v.idVenta, 0)) AS proveedor,
           COALESCE(u.nombre, 'Sistema') AS usuario,
-          CONCAT('Salida legacy de venta #', COALESCE(v.idVenta, 0)) AS detalle,
+          CONCAT('Venta #', COALESCE(v.idVenta, 0)) AS detalle,
           NULL AS fuente_sistema,
           v.idVenta AS idVenta
         FROM venta_detalle vd
         INNER JOIN ventas v ON v.idVenta = vd.idVenta
         LEFT JOIN productos prod ON prod.idProducto = vd.idProducto
         LEFT JOIN usuario u ON u.idUsuario = v.idUsuario
-        WHERE DATE(v.fechaAlta) BETWEEN :desde AND :hasta";
+        WHERE DATE(v.fechaAlta) BETWEEN :desde AND :hasta" . $condExcluir;
 
-      $paramsLegacy = [':desde' => $desde, ':hasta' => $hasta];
       if ($idProductoFiltro > 0) {
         $sqlSalidasLegacy .= " AND vd.idProducto = :idProducto";
         $paramsLegacy[':idProducto'] = $idProductoFiltro;
@@ -214,10 +221,10 @@ if ($tablaSalidasExiste && $tipo !== 'entrada') {
       $rowsSalidasLegacy = $stmtSalidasLegacy->fetchAll(PDO::FETCH_ASSOC);
       if (is_array($rowsSalidasLegacy) && !empty($rowsSalidasLegacy)) {
         $usoFallbackSalidasLegacy = true;
-        $cantidadSalidas = count($rowsSalidasLegacy);
+        $cantidadSalidas += count($rowsSalidasLegacy);
         $movimientos = array_merge($movimientos, $rowsSalidasLegacy);
       }
-    }
+    } // fin bloque legacy
 }
 
 usort($movimientos, function ($a, $b) {
@@ -367,17 +374,11 @@ if ($idUbicacionFiltro > 0) {
         </div>
       <?php endif; ?>
 
-      <?php if (!$tablaSalidasExiste): ?>
-        <div class="alert alert-warning">
-          <i class="fas fa-exclamation-triangle"></i> La tabla de salidas todavía no existe. Se crea automáticamente al inicializar estructura de stock.
-        </div>
-      <?php elseif ($usoFallbackSalidasLegacy): ?>
-        <div class="alert alert-info">
-          <i class="fas fa-info-circle"></i> Las salidas se muestran desde ventas legacy (venta_detalle) porque no hay registros en stock_salidas_mercaderia para este rango.
-        </div>
-      <?php elseif ($tablaSalidasExiste && $cantidadSalidas === 0 && $tipo !== 'entrada'): ?>
-        <div class="alert alert-info">
-          <i class="fas fa-info-circle"></i> La tabla de salidas existe pero está vacía para el rango seleccionado. El reporte muestra solamente entradas hasta registrar ventas nuevas.
+      <?php if ($usoFallbackSalidasLegacy): ?>
+        <div class="alert alert-info py-2">
+          <i class="fas fa-info-circle"></i> 
+          Las salidas incluyen ventas históricas (previas al nuevo sistema de stock). 
+          Las ventas nuevas se registran en tiempo real; las históricas se leen directamente desde el módulo de ventas.
         </div>
       <?php endif; ?>
 

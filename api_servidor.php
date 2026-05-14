@@ -195,10 +195,47 @@ function liberarRegistroTablaMysqli(mysqli $conn, string $tabla, string $idCampo
     return ['ok' => true, 'estado' => obtenerEstadoReservaTablaMysqli($conn, $tabla, $idCampo, $idValor, $esNumerico)];
 }
 
-function obtenerPrecioProductoPorModo(array $producto, string $modoVenta): float {
+function obtenerPrecioMayoristaPorCantidadProducto(array $producto, float $cantidad): float {
+    $cantidad = $cantidad > 0 ? $cantidad : 1;
+
+    $precioOferta = (float)($producto['precioOferta'] ?? 0);
+    if ($precioOferta > 0) {
+        return $precioOferta;
+    }
+
+    $precioMayoristaBase = (float)($producto['precioMayorista'] ?? 0);
+    if ($precioMayoristaBase <= 0) {
+        $precioMayoristaBase = (float)($producto['precio'] ?? 0);
+    }
+
+    $tramos = [
+        ['desde' => (float)($producto['unidadesMayorista1'] ?? 0), 'precio' => (float)($producto['precioMayorista1'] ?? 0)],
+        ['desde' => (float)($producto['unidadesMayorista2'] ?? 0), 'precio' => (float)($producto['precioMayorista2'] ?? 0)],
+        ['desde' => (float)($producto['unidadesMayorista3'] ?? 0), 'precio' => (float)($producto['precioMayorista3'] ?? 0)],
+    ];
+
+    usort($tramos, function(array $a, array $b): int {
+        return ((float)$b['desde']) <=> ((float)$a['desde']);
+    });
+
+    foreach ($tramos as $tramo) {
+        if ((float)$tramo['desde'] > 0 && (float)$tramo['precio'] > 0 && $cantidad >= (float)$tramo['desde']) {
+            return (float)$tramo['precio'];
+        }
+    }
+
+    return $precioMayoristaBase;
+}
+
+function obtenerPrecioProductoPorModo(array $producto, string $modoVenta, float $cantidad = 1): float {
+    $precioOferta = (float)($producto['precioOferta'] ?? 0);
+    if ($precioOferta > 0) {
+        return $precioOferta;
+    }
+
     $modo = normalizarModoVentaServidor($modoVenta);
     $precioMinorista = (float)($producto['precio'] ?? 0);
-    $precioMayorista = (float)($producto['precioMayorista'] ?? 0);
+    $precioMayorista = obtenerPrecioMayoristaPorCantidadProducto($producto, $cantidad);
 
     if ($modo === 'mayorista' && $precioMayorista > 0) {
         return $precioMayorista;
@@ -207,7 +244,7 @@ function obtenerPrecioProductoPorModo(array $producto, string $modoVenta): float
     return $precioMinorista;
 }
 
-function obtenerPrecioProductoPorModoYCliente(mysqli $conn, array $producto, string $modoVenta, int $idCliente = 0): float {
+function obtenerPrecioProductoPorModoYCliente(mysqli $conn, array $producto, string $modoVenta, int $idCliente = 0, float $cantidad = 1): float {
     $modo = normalizarModoVentaServidor($modoVenta);
     if ($idCliente > 0) {
         $idProducto = (int)($producto['idProducto'] ?? 0);
@@ -219,7 +256,7 @@ function obtenerPrecioProductoPorModoYCliente(mysqli $conn, array $producto, str
                 $descuento = (float)($row['descuentoPct'] ?? 0);
 
                 if ($base <= 0) {
-                    $baseModo = obtenerPrecioProductoPorModo($producto, $modo);
+                    $baseModo = obtenerPrecioProductoPorModo($producto, $modo, $cantidad);
                     $base = $baseModo > 0 ? $baseModo : (float)($producto['precio'] ?? 0);
                 }
 
@@ -229,13 +266,13 @@ function obtenerPrecioProductoPorModoYCliente(mysqli $conn, array $producto, str
     }
 
     if ($modo === 'mayorista') {
-        $mayorista = (float)($producto['precioMayorista'] ?? 0);
+        $mayorista = obtenerPrecioMayoristaPorCantidadProducto($producto, $cantidad);
         if ($mayorista > 0) {
             return $mayorista;
         }
     }
 
-    return obtenerPrecioProductoPorModo($producto, $modo);
+    return obtenerPrecioProductoPorModo($producto, $modo, $cantidad);
 }
 
 function escaparColorHex(string $color): string {
@@ -442,6 +479,96 @@ function obtenerCarritoCentral($conn, $codigoVendedor = '') {
     ];
 }
 
+function asegurarTablaCambiosCarritoMysqli(mysqli $conn): void {
+    static $tablaLista = false;
+    if ($tablaLista) {
+        return;
+    }
+
+    $conn->query("CREATE TABLE IF NOT EXISTS balmanz_carrito_cambios (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        carrito_id INT NULL,
+        venta_id VARCHAR(32) NULL,
+        tipo_cambio VARCHAR(20) NOT NULL,
+        codigo_vendedor VARCHAR(30) NOT NULL DEFAULT '',
+        vendedor_nombre VARCHAR(120) NOT NULL DEFAULT '',
+        id_vendedor INT NOT NULL DEFAULT 0,
+        codigo_producto VARCHAR(40) NOT NULL DEFAULT '',
+        nombre_producto VARCHAR(255) NOT NULL DEFAULT '',
+        cantidad_anterior DECIMAL(12,3) NULL,
+        cantidad_nueva DECIMAL(12,3) NULL,
+        precio_anterior DECIMAL(12,2) NULL,
+        precio_nuevo DECIMAL(12,2) NULL,
+        subtotal_anterior DECIMAL(14,2) NULL,
+        subtotal_nuevo DECIMAL(14,2) NULL,
+        detalle_anterior LONGTEXT NULL,
+        detalle_nuevo LONGTEXT NULL,
+        motivo VARCHAR(255) NULL,
+        pc_origen VARCHAR(80) NULL,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        KEY idx_carrito_id (carrito_id),
+        KEY idx_codigo_vendedor (codigo_vendedor),
+        KEY idx_created_at (created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+    $tablaLista = true;
+}
+
+function registrarCambioCarritoMysqli(mysqli $conn, string $tipoCambio, array $anterior = [], array $nuevo = [], array $contexto = []): void {
+    asegurarTablaCambiosCarritoMysqli($conn);
+
+    $carritoId = (int)($contexto['carrito_id'] ?? $anterior['id'] ?? $nuevo['id'] ?? 0);
+    $ventaId = trim((string)($contexto['venta_id'] ?? ''));
+    $codigoVendedor = trim((string)($contexto['codigo_vendedor'] ?? $anterior['codigo_vendedor'] ?? $nuevo['codigo_vendedor'] ?? ''));
+    $vendedorNombre = trim((string)($contexto['vendedor_nombre'] ?? $anterior['vendedor_nombre'] ?? $nuevo['vendedor_nombre'] ?? ''));
+    $idVendedor = (int)($contexto['id_vendedor'] ?? $anterior['id_vendedor'] ?? $nuevo['id_vendedor'] ?? 0);
+    $codigoProducto = trim((string)($anterior['codigo_producto'] ?? $nuevo['codigo_producto'] ?? ''));
+    $nombreProducto = trim((string)($anterior['nombre'] ?? $nuevo['nombre'] ?? ''));
+    $cantidadAnterior = array_key_exists('cantidad', $anterior) ? (float)$anterior['cantidad'] : null;
+    $cantidadNueva = array_key_exists('cantidad', $nuevo) ? (float)$nuevo['cantidad'] : null;
+    $precioAnterior = array_key_exists('precio', $anterior) ? (float)$anterior['precio'] : null;
+    $precioNuevo = array_key_exists('precio', $nuevo) ? (float)$nuevo['precio'] : null;
+    $subtotalAnterior = array_key_exists('subtotal', $anterior) ? (float)$anterior['subtotal'] : null;
+    $subtotalNuevo = array_key_exists('subtotal', $nuevo) ? (float)$nuevo['subtotal'] : null;
+    $pcOrigen = trim((string)($contexto['pc_origen'] ?? $anterior['pc_origen'] ?? $nuevo['pc_origen'] ?? ''));
+    $motivo = trim((string)($contexto['motivo'] ?? ''));
+
+    $detalleAnterior = !empty($anterior)
+        ? $conn->real_escape_string(json_encode($anterior, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}')
+        : '';
+    $detalleNuevo = !empty($nuevo)
+        ? $conn->real_escape_string(json_encode($nuevo, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}')
+        : '';
+
+    $sql = "INSERT INTO balmanz_carrito_cambios
+        (carrito_id, venta_id, tipo_cambio, codigo_vendedor, vendedor_nombre, id_vendedor, codigo_producto, nombre_producto,
+         cantidad_anterior, cantidad_nueva, precio_anterior, precio_nuevo, subtotal_anterior, subtotal_nuevo,
+         detalle_anterior, detalle_nuevo, motivo, pc_origen)
+        VALUES (
+            " . ($carritoId > 0 ? (string)$carritoId : 'NULL') . ",
+            " . ($ventaId !== '' ? "'" . $conn->real_escape_string($ventaId) . "'" : 'NULL') . ",
+            '" . $conn->real_escape_string($tipoCambio) . "',
+            '" . $conn->real_escape_string($codigoVendedor) . "',
+            '" . $conn->real_escape_string($vendedorNombre) . "',
+            $idVendedor,
+            '" . $conn->real_escape_string($codigoProducto) . "',
+            '" . $conn->real_escape_string($nombreProducto) . "',
+            " . ($cantidadAnterior === null ? 'NULL' : number_format($cantidadAnterior, 3, '.', '')) . ",
+            " . ($cantidadNueva === null ? 'NULL' : number_format($cantidadNueva, 3, '.', '')) . ",
+            " . ($precioAnterior === null ? 'NULL' : number_format($precioAnterior, 2, '.', '')) . ",
+            " . ($precioNuevo === null ? 'NULL' : number_format($precioNuevo, 2, '.', '')) . ",
+            " . ($subtotalAnterior === null ? 'NULL' : number_format($subtotalAnterior, 2, '.', '')) . ",
+            " . ($subtotalNuevo === null ? 'NULL' : number_format($subtotalNuevo, 2, '.', '')) . ",
+            " . ($detalleAnterior !== '' ? "'" . $detalleAnterior . "'" : 'NULL') . ",
+            " . ($detalleNuevo !== '' ? "'" . $detalleNuevo . "'" : 'NULL') . ",
+            " . ($motivo !== '' ? "'" . $conn->real_escape_string($motivo) . "'" : 'NULL') . ",
+            " . ($pcOrigen !== '' ? "'" . $conn->real_escape_string($pcOrigen) . "'" : 'NULL') . "
+        )";
+
+    @$conn->query($sql);
+}
+
 function recotizarCarritoCentralPorVendedor(mysqli $conn, string $codigoVendedor, string $modoVenta, int $idCliente = 0): array {
     $codigoVendedor = normalizarCodigoVendedorSimple(trim((string)$codigoVendedor));
     if ($codigoVendedor === '') {
@@ -462,7 +589,13 @@ function recotizarCarritoCentralPorVendedor(mysqli $conn, string $codigoVendedor
     $modo = normalizarModoVentaServidor($modoVenta);
     $idCliente = max(0, (int)$idCliente);
 
-    $sql = "SELECT c.id, c.cantidad, p.idProducto, p.precio, p.precioMayorista
+    $sql = "SELECT c.id, c.cantidad, p.idProducto, p.precio, p.precioMayorista,
+                   COALESCE(p.unidadesMayorista1,0) AS unidadesMayorista1,
+                   COALESCE(p.precioMayorista1,0) AS precioMayorista1,
+                     COALESCE(p.unidadesMayorista2,0) AS unidadesMayorista2,
+                     COALESCE(p.precioMayorista2,0) AS precioMayorista2,
+                     COALESCE(p.unidadesMayorista3,0) AS unidadesMayorista3,
+                     COALESCE(p.precioMayorista3,0) AS precioMayorista3
             FROM balmanz_carrito_actual c
             LEFT JOIN productos p ON p.codProd = CAST(c.codigo_producto AS UNSIGNED)
             WHERE c.estado = 'activo' AND $whereCodigo
@@ -488,9 +621,15 @@ function recotizarCarritoCentralPorVendedor(mysqli $conn, string $codigoVendedor
             'idProducto' => (int)($row['idProducto'] ?? 0),
             'precio' => (float)($row['precio'] ?? 0),
             'precioMayorista' => (float)($row['precioMayorista'] ?? 0),
+            'unidadesMayorista1' => (float)($row['unidadesMayorista1'] ?? 0),
+            'precioMayorista1' => (float)($row['precioMayorista1'] ?? 0),
+            'unidadesMayorista2' => (float)($row['unidadesMayorista2'] ?? 0),
+            'precioMayorista2' => (float)($row['precioMayorista2'] ?? 0),
+            'unidadesMayorista3' => (float)($row['unidadesMayorista3'] ?? 0),
+            'precioMayorista3' => (float)($row['precioMayorista3'] ?? 0),
         ];
 
-        $precio = obtenerPrecioProductoPorModoYCliente($conn, $producto, $modo, $idCliente);
+        $precio = obtenerPrecioProductoPorModoYCliente($conn, $producto, $modo, $idCliente, $cantidad);
         $subtotal = round($precio * $cantidad, 2);
         $precio = round($precio, 2);
 
@@ -766,7 +905,13 @@ function recotizarVentaPendienteBalmanz(mysqli $conn, string $ventaId, int $idCl
         $producto = null;
 
         if ($idProductoItem > 0) {
-            $prodRes = $conn->query("SELECT p.idProducto, p.precio, p.precioMayorista
+            $prodRes = $conn->query("SELECT p.idProducto, p.precio, p.precioMayorista,
+                                     COALESCE(p.unidadesMayorista1,0) AS unidadesMayorista1,
+                                     COALESCE(p.precioMayorista1,0) AS precioMayorista1,
+                                     COALESCE(p.unidadesMayorista2,0) AS unidadesMayorista2,
+                                     COALESCE(p.precioMayorista2,0) AS precioMayorista2,
+                                     COALESCE(p.unidadesMayorista3,0) AS unidadesMayorista3,
+                                     COALESCE(p.precioMayorista3,0) AS precioMayorista3
                                      FROM productos p
                                      WHERE p.activo = 1 AND p.idProducto = $idProductoItem
                                      LIMIT 1");
@@ -779,7 +924,13 @@ function recotizarVentaPendienteBalmanz(mysqli $conn, string $ventaId, int $idCl
             $codigoEsc = $conn->real_escape_string($codigoItem);
             $codigoNum = (int)ltrim($codigoItem, '0');
             $whereCodigoNum = $codigoNum > 0 ? " OR p.codProd = $codigoNum" : '';
-            $prodRes = $conn->query("SELECT p.idProducto, p.precio, p.precioMayorista
+            $prodRes = $conn->query("SELECT p.idProducto, p.precio, p.precioMayorista,
+                                     COALESCE(p.unidadesMayorista1,0) AS unidadesMayorista1,
+                                     COALESCE(p.precioMayorista1,0) AS precioMayorista1,
+                                     COALESCE(p.unidadesMayorista2,0) AS unidadesMayorista2,
+                                     COALESCE(p.precioMayorista2,0) AS precioMayorista2,
+                                     COALESCE(p.unidadesMayorista3,0) AS unidadesMayorista3,
+                                     COALESCE(p.precioMayorista3,0) AS precioMayorista3
                                      FROM productos p
                                      WHERE p.activo = 1 AND (LPAD(p.codProd, 3, '0') = '$codigoEsc'$whereCodigoNum OR p.cb = '$codigoEsc')
                                      LIMIT 1");
@@ -789,7 +940,7 @@ function recotizarVentaPendienteBalmanz(mysqli $conn, string $ventaId, int $idCl
         }
 
         if ($producto) {
-            $precioNuevo = obtenerPrecioProductoPorModoYCliente($conn, $producto, $modoFinal, $idCliente);
+            $precioNuevo = obtenerPrecioProductoPorModoYCliente($conn, $producto, $modoFinal, $idCliente, $cantidad);
             $idProductoItem = (int)($producto['idProducto'] ?? $idProductoItem);
         }
 
@@ -878,6 +1029,229 @@ function recotizarVentaPendienteBalmanz(mysqli $conn, string $ventaId, int $idCl
         'activos' => $activos,
         'anulados' => $anulados,
     ];
+}
+
+function asegurarTablaCambiosVentaPendienteMysqli(mysqli $conn): void {
+    static $verificado = false;
+    if ($verificado) {
+        return;
+    }
+
+    $conn->query("CREATE TABLE IF NOT EXISTS balmanz_venta_cambios (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        venta_id VARCHAR(32) NOT NULL,
+        numero_venta INT NOT NULL DEFAULT 0,
+        id_cajero INT NOT NULL DEFAULT 0,
+        nombre_cajero VARCHAR(120) NOT NULL DEFAULT '',
+        codigo_vendedor VARCHAR(30) NOT NULL DEFAULT '',
+        tipo_cambio VARCHAR(20) NOT NULL,
+        item_indice INT NULL,
+        item_codigo VARCHAR(40) NOT NULL DEFAULT '',
+        item_nombre VARCHAR(255) NOT NULL DEFAULT '',
+        detalle_anterior LONGTEXT NULL,
+        detalle_nuevo LONGTEXT NULL,
+        motivo VARCHAR(255) NULL,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        KEY idx_venta_id (venta_id),
+        KEY idx_cajero (id_cajero),
+        KEY idx_created_at (created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
+
+    $verificado = true;
+}
+
+function registrarCambioVentaPendienteMysqli(mysqli $conn, array $venta, string $tipoCambio, array $anterior = [], array $nuevo = [], string $motivo = '', int $indice = null): void {
+    asegurarTablaCambiosVentaPendienteMysqli($conn);
+
+    $ventaId = trim((string)($venta['venta_id'] ?? ''));
+    if ($ventaId === '') {
+        return;
+    }
+
+    $numeroVenta = (int)($venta['id'] ?? $venta['numero_venta'] ?? 0);
+    $idCajero = (int)($venta['reservado_por_cajero_id'] ?? 0);
+    $nombreCajero = trim((string)($venta['reservado_por_cajero_nombre'] ?? ''));
+    $codigoVendedor = trim((string)($venta['codigo_vendedor_cierre'] ?? ''));
+    $codigoItem = trim((string)($anterior['codigo_producto'] ?? $nuevo['codigo_producto'] ?? ''));
+    $nombreItem = trim((string)($anterior['nombre'] ?? $nuevo['nombre'] ?? ''));
+
+    $detalleAnterior = !empty($anterior) ? $conn->real_escape_string(json_encode($anterior, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}') : '';
+    $detalleNuevo = !empty($nuevo) ? $conn->real_escape_string(json_encode($nuevo, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}') : '';
+    $tipoCambio = $conn->real_escape_string($tipoCambio);
+    $motivo = trim($motivo);
+    $motivoSql = $motivo !== '' ? "'" . $conn->real_escape_string($motivo) . "'" : 'NULL';
+    $indiceSql = $indice === null ? 'NULL' : (string)(int)$indice;
+
+    $conn->query("INSERT INTO balmanz_venta_cambios
+        (venta_id, numero_venta, id_cajero, nombre_cajero, codigo_vendedor, tipo_cambio, item_indice, item_codigo, item_nombre, detalle_anterior, detalle_nuevo, motivo)
+        VALUES (
+            '" . $conn->real_escape_string($ventaId) . "',
+            $numeroVenta,
+            $idCajero,
+            '" . $conn->real_escape_string($nombreCajero) . "',
+            '" . $conn->real_escape_string($codigoVendedor) . "',
+            '$tipoCambio',
+            $indiceSql,
+            '" . $conn->real_escape_string($codigoItem) . "',
+            '" . $conn->real_escape_string($nombreItem) . "',
+            " . ($detalleAnterior !== '' ? "'" . $detalleAnterior . "'" : 'NULL') . ",
+            " . ($detalleNuevo !== '' ? "'" . $detalleNuevo . "'" : 'NULL') . ",
+            $motivoSql
+        )");
+}
+
+function obtenerVentaPendienteActivoYAnulados(mysqli $conn, string $ventaId): ?array {
+    $ventaIdSafe = $conn->real_escape_string(trim($ventaId));
+    if ($ventaIdSafe === '') {
+        return null;
+    }
+
+    $res = $conn->query("SELECT * FROM balmanz_ventas WHERE venta_id = '$ventaIdSafe' LIMIT 1");
+    if (!$res || $res->num_rows === 0) {
+        return null;
+    }
+
+    $venta = $res->fetch_assoc();
+    $detalle = extraerDetalleVentaDesdeItemsJson($venta['items_json'] ?? '');
+    $activos = is_array($detalle['activos'] ?? null) ? $detalle['activos'] : [];
+    $anulados = is_array($detalle['anulados'] ?? null) ? $detalle['anulados'] : [];
+
+    if (empty($activos)) {
+        $detRes = $conn->query("SELECT codigo_producto, nombre, precio, cantidad, subtotal, vendedor, id_vendedor, codigo_vendedor FROM balmanz_ventas_detalles WHERE venta_id = '$ventaIdSafe' ORDER BY codigo_producto ASC");
+        while ($detRes && ($row = $detRes->fetch_assoc())) {
+            $activos[] = [
+                'codigo_producto' => (string)($row['codigo_producto'] ?? ''),
+                'nombre' => (string)($row['nombre'] ?? ''),
+                'precio' => round((float)($row['precio'] ?? 0), 2),
+                'cantidad' => round((float)($row['cantidad'] ?? 0), 3),
+                'subtotal' => round((float)($row['subtotal'] ?? 0), 2),
+                'vendedor' => (string)($row['vendedor'] ?? ''),
+                'id_vendedor' => (int)($row['id_vendedor'] ?? 0),
+                'codigo_vendedor' => (string)($row['codigo_vendedor'] ?? ''),
+            ];
+        }
+    }
+
+    $venta['activos'] = $activos;
+    $venta['anulados'] = $anulados;
+    return $venta;
+}
+
+function guardarVentaPendienteActualizada(mysqli $conn, array $venta, array $activos, array $anulados, string $modoVenta, int $idCliente = 0, string $nombreCliente = ''): array {
+    $ventaIdSafe = $conn->real_escape_string(trim((string)($venta['venta_id'] ?? '')));
+    if ($ventaIdSafe === '') {
+        return ['success' => false, 'error' => 'venta_id inválido'];
+    }
+
+    $total = 0.0;
+    $cantidadTotal = 0.0;
+    $activosNormalizados = [];
+    foreach ($activos as $item) {
+        $cantidad = round((float)($item['cantidad'] ?? 0), 3);
+        $precio = round((float)($item['precio'] ?? 0), 2);
+        $subtotal = round((float)($item['subtotal'] ?? ($cantidad * $precio)), 2);
+        if ($cantidad <= 0 || $precio < 0) {
+            continue;
+        }
+        $item['cantidad'] = $cantidad;
+        $item['precio'] = $precio;
+        $item['subtotal'] = $subtotal;
+        $activosNormalizados[] = $item;
+        $cantidadTotal += $cantidad;
+        $total += $subtotal;
+    }
+
+    $cantidadTotal = round($cantidadTotal, 3);
+    $total = round($total, 2);
+    $totalPagado = round((float)($venta['total_pagado'] ?? 0), 2);
+    $saldoPendiente = max(0, round($total - $totalPagado, 2));
+    $estadoCobroActual = strtolower(trim((string)($venta['estado_cobro'] ?? 'pendiente')));
+    $estadoCobroNuevo = $estadoCobroActual === 'pagado' ? 'pagado' : ($totalPagado <= 0 ? 'pendiente' : ($saldoPendiente <= 0.001 ? 'pagado' : 'parcial'));
+
+    $modoFinal = normalizarModoVentaServidor($modoVenta);
+    $payload = [
+        'modo_venta' => $modoFinal,
+        'activos' => $activosNormalizados,
+        'anulados' => array_values($anulados),
+    ];
+    $itemsJsonNuevo = $conn->real_escape_string(json_encode($payload, JSON_UNESCAPED_UNICODE));
+    $totalSql = number_format($total, 2, '.', '');
+    $cantSql = number_format($cantidadTotal, 3, '.', '');
+    $saldoSql = number_format($saldoPendiente, 2, '.', '');
+    $itemsCount = count($activosNormalizados);
+    $estadoCobroSql = $conn->real_escape_string($estadoCobroNuevo);
+    $idClienteSql = $idCliente > 0 ? (string)$idCliente : 'NULL';
+    $nombreClienteSql = trim($nombreCliente) !== '' ? "'" . $conn->real_escape_string(trim($nombreCliente)) . "'" : 'NULL';
+
+    $okVenta = $conn->query("UPDATE balmanz_ventas
+        SET id_cliente = $idClienteSql,
+            nombre_cliente = COALESCE($nombreClienteSql, nombre_cliente),
+            modo_venta = '" . $conn->real_escape_string($modoFinal) . "',
+            items_count = $itemsCount,
+            cantidad_total = $cantSql,
+            total = $totalSql,
+            saldo_pendiente = $saldoSql,
+            estado_cobro = '$estadoCobroSql',
+            items_json = '$itemsJsonNuevo'
+        WHERE venta_id = '$ventaIdSafe'");
+
+    if (!$okVenta) {
+        return ['success' => false, 'error' => 'No se pudo actualizar la venta: ' . $conn->error];
+    }
+
+    $conn->query("DELETE FROM balmanz_ventas_detalles WHERE venta_id = '$ventaIdSafe'");
+    foreach ($activosNormalizados as $item) {
+        $codigo = $conn->real_escape_string(trim((string)($item['codigo_producto'] ?? $item['codigo'] ?? '')));
+        $nombre = $conn->real_escape_string(trim((string)($item['nombre'] ?? 'Producto')));
+        $precioSql = number_format((float)($item['precio'] ?? 0), 2, '.', '');
+        $cantidadSql = number_format((float)($item['cantidad'] ?? 0), 3, '.', '');
+        $subtotalSql = number_format((float)($item['subtotal'] ?? 0), 2, '.', '');
+        $idVendedor = (int)($item['id_vendedor'] ?? 0);
+        $codigoVendedor = $conn->real_escape_string(trim((string)($item['codigo_vendedor'] ?? '')));
+        $vendedor = $conn->real_escape_string(trim((string)($item['vendedor'] ?? $venta['vendedor_cierre'] ?? '')));
+
+        $conn->query("INSERT INTO balmanz_ventas_detalles (venta_id, id_vendedor, codigo_vendedor, codigo_producto, nombre, precio, cantidad, subtotal, vendedor)
+                     VALUES ('$ventaIdSafe', $idVendedor, '$codigoVendedor', '$codigo', '$nombre', $precioSql, $cantidadSql, $subtotalSql, '$vendedor')");
+    }
+
+    return [
+        'success' => true,
+        'venta_id' => $ventaIdSafe,
+        'total' => $total,
+        'saldo_pendiente' => $saldoPendiente,
+        'items_count' => $itemsCount,
+        'cantidad_total' => $cantidadTotal,
+        'estado_cobro' => $estadoCobroNuevo,
+        'activos' => $activosNormalizados,
+        'anulados' => array_values($anulados),
+        'modo_venta' => $modoFinal,
+    ];
+}
+
+function buscarProductoPorCodigoBalmanz(mysqli $conn, string $codigo): ?array {
+    $codigo = trim($codigo);
+    if ($codigo === '') {
+        return null;
+    }
+
+    $codigoEsc = $conn->real_escape_string($codigo);
+    $codigoNum = (int)ltrim($codigo, '0');
+    $whereCodigoNum = $codigoNum > 0 ? " OR p.codProd = $codigoNum" : '';
+    $res = $conn->query("SELECT p.idProducto, LPAD(p.codProd, 3, '0') AS codigo, p.nombre, p.precio, p.precioMayorista,
+                         COALESCE(p.unidadesMayorista1,0) AS unidadesMayorista1, COALESCE(p.precioMayorista1,0) AS precioMayorista1,
+                         COALESCE(p.unidadesMayorista2,0) AS unidadesMayorista2, COALESCE(p.precioMayorista2,0) AS precioMayorista2,
+                         COALESCE(p.unidadesMayorista3,0) AS unidadesMayorista3, COALESCE(p.precioMayorista3,0) AS precioMayorista3,
+                         p.stock, UPPER(COALESCE(u.simbolo, 'KG')) AS unidad
+                         FROM productos p
+                         LEFT JOIN unidades u ON u.idUnidad = p.idUnidad
+                         WHERE p.activo = 1 AND (LPAD(p.codProd, 3, '0') = '$codigoEsc'$whereCodigoNum OR p.cb = '$codigoEsc')
+                         LIMIT 1");
+    if (!$res || $res->num_rows === 0) {
+        return null;
+    }
+
+    return $res->fetch_assoc();
 }
 
 function asegurarColumnaProductoTvMysqli(mysqli $conn): void {
@@ -1098,6 +1472,172 @@ function guardarIdsProductoPorTvMysqli(mysqli $conn, string $tvId, array $ids): 
     }
 }
 
+function tvTieneFiltroProductosExplicito(string $tvId): bool {
+    $tvId = normalizarTvIdPublico($tvId);
+    if ($tvId === '') {
+        return false;
+    }
+
+    $cfg = loadBalmanzConfig();
+    $tvs = is_array($cfg['tvs'] ?? null) ? $cfg['tvs'] : [];
+    $entry = $tvs[$tvId] ?? null;
+    if (!is_array($entry)) {
+        return false;
+    }
+
+    return !empty($entry['producto_ids_configurados']);
+}
+
+function guardarEstadoFiltroProductosTv(string $tvId, bool $configurado): void {
+    $tvId = normalizarTvIdPublico($tvId);
+    if ($tvId === '') {
+        return;
+    }
+
+    $cfgActual = loadBalmanzConfig();
+    $tvsCfg = is_array($cfgActual['tvs'] ?? null) ? $cfgActual['tvs'] : [];
+    $entryActual = (isset($tvsCfg[$tvId]) && is_array($tvsCfg[$tvId])) ? $tvsCfg[$tvId] : [];
+    $entryActual['producto_ids_configurados'] = $configurado;
+    $tvsCfg[$tvId] = $entryActual;
+    saveBalmanzConfig(['tvs' => $tvsCfg]);
+}
+
+function obtenerModosPrecioProductoPorTv(string $tvId): array {
+    $tvId = normalizarTvIdPublico($tvId);
+    if ($tvId === '') {
+        return [];
+    }
+
+    $cfg = loadBalmanzConfig();
+    $tvs = is_array($cfg['tvs'] ?? null) ? $cfg['tvs'] : [];
+    $entry = $tvs[$tvId] ?? null;
+    if (!is_array($entry)) {
+        return [];
+    }
+
+    $raw = $entry['producto_precio_modos'] ?? [];
+    if (!is_array($raw)) {
+        return [];
+    }
+
+    $permitidos = ['minorista', 'mayorista', 'mayorista1', 'mayorista2', 'mayorista3'];
+    $out = [];
+    foreach ($raw as $idRaw => $modoRaw) {
+        $id = (int)$idRaw;
+        if ($id <= 0) {
+            continue;
+        }
+        $modo = strtolower(trim((string)$modoRaw));
+        if (!in_array($modo, $permitidos, true)) {
+            $modo = 'minorista';
+        }
+        $out[(string)$id] = $modo;
+    }
+    return $out;
+}
+
+function guardarModosPrecioProductoPorTv(string $tvId, array $modos): void {
+    $tvId = normalizarTvIdPublico($tvId);
+    if ($tvId === '') {
+        return;
+    }
+
+    $permitidos = ['minorista', 'mayorista', 'mayorista1', 'mayorista2', 'mayorista3'];
+    $limpios = [];
+    foreach ($modos as $idRaw => $modoRaw) {
+        $id = (int)$idRaw;
+        if ($id <= 0) {
+            continue;
+        }
+        $modo = strtolower(trim((string)$modoRaw));
+        if (!in_array($modo, $permitidos, true)) {
+            $modo = 'minorista';
+        }
+        $limpios[(string)$id] = $modo;
+    }
+
+    ksort($limpios, SORT_NATURAL);
+
+    $cfgActual = loadBalmanzConfig();
+    $tvsCfg = is_array($cfgActual['tvs'] ?? null) ? $cfgActual['tvs'] : [];
+    $entryActual = (isset($tvsCfg[$tvId]) && is_array($tvsCfg[$tvId])) ? $tvsCfg[$tvId] : [];
+    $entryActual['producto_precio_modos'] = $limpios;
+    $tvsCfg[$tvId] = $entryActual;
+    saveBalmanzConfig(['tvs' => $tvsCfg]);
+}
+
+function obtenerIdsDestacadosPorTv(string $tvId): array {
+    $tvId = normalizarTvIdPublico($tvId);
+    if ($tvId === '') {
+        return [];
+    }
+
+    $cfg = loadBalmanzConfig();
+    $tvs = is_array($cfg['tvs'] ?? null) ? $cfg['tvs'] : [];
+    $entry = $tvs[$tvId] ?? null;
+    if (!is_array($entry)) {
+        return [];
+    }
+
+    $idsRaw = $entry['destacado_ids'] ?? [];
+    if (!is_array($idsRaw)) {
+        return [];
+    }
+
+    $ids = [];
+    foreach ($idsRaw as $idRaw) {
+        $id = (int)$idRaw;
+        if ($id > 0) {
+            $ids[$id] = $id;
+        }
+    }
+
+    $out = array_values($ids);
+    sort($out, SORT_NUMERIC);
+    return $out;
+}
+
+function tvTieneDestacadosExplicitos(string $tvId): bool {
+    $tvId = normalizarTvIdPublico($tvId);
+    if ($tvId === '') {
+        return false;
+    }
+
+    $cfg = loadBalmanzConfig();
+    $tvs = is_array($cfg['tvs'] ?? null) ? $cfg['tvs'] : [];
+    $entry = $tvs[$tvId] ?? null;
+    if (!is_array($entry)) {
+        return false;
+    }
+
+    return !empty($entry['destacado_ids_configurados']);
+}
+
+function guardarIdsDestacadosPorTv(string $tvId, array $ids): void {
+    $tvId = normalizarTvIdPublico($tvId);
+    if ($tvId === '') {
+        return;
+    }
+
+    $idsLimpios = [];
+    foreach ($ids as $idRaw) {
+        $id = (int)$idRaw;
+        if ($id > 0) {
+            $idsLimpios[$id] = $id;
+        }
+    }
+    $idsFinal = array_values($idsLimpios);
+    sort($idsFinal, SORT_NUMERIC);
+
+    $cfgActual = loadBalmanzConfig();
+    $tvsCfg = is_array($cfgActual['tvs'] ?? null) ? $cfgActual['tvs'] : [];
+    $entryActual = (isset($tvsCfg[$tvId]) && is_array($tvsCfg[$tvId])) ? $tvsCfg[$tvId] : [];
+    $entryActual['destacado_ids'] = $idsFinal;
+    $entryActual['destacado_ids_configurados'] = true;
+    $tvsCfg[$tvId] = $entryActual;
+    saveBalmanzConfig(['tvs' => $tvsCfg]);
+}
+
 function listarTvsMysqli(mysqli $conn): array {
     asegurarTablasMultiTvMysqli($conn);
     $res = $conn->query("SELECT id_tv, nombre, activo, es_default, updated_at FROM balmanz_tvs ORDER BY es_default DESC, id_tv ASC");
@@ -1125,6 +1665,23 @@ function asegurarColumnaVendedorIconoMysqli(mysqli $conn): void {
     $res = $conn->query("SHOW COLUMNS FROM balmanz_vendedores LIKE 'icono'");
     if ($res && $res->num_rows === 0) {
         $conn->query("ALTER TABLE balmanz_vendedores ADD COLUMN icono VARCHAR(40) NOT NULL DEFAULT 'fa-user-circle' AFTER color_hex");
+    }
+    if ($res) {
+        $res->free();
+    }
+
+    $verificada = true;
+}
+
+function asegurarColumnaTipoVendedorMysqli(mysqli $conn): void {
+    static $verificada = false;
+    if ($verificada) {
+        return;
+    }
+
+    $res = $conn->query("SHOW COLUMNS FROM balmanz_vendedores LIKE 'tipo'");
+    if ($res && $res->num_rows === 0) {
+        $conn->query("ALTER TABLE balmanz_vendedores ADD COLUMN tipo VARCHAR(10) NOT NULL DEFAULT 'ambos' AFTER icono");
     }
     if ($res) {
         $res->free();
@@ -1815,16 +2372,18 @@ function obtenerResumenDiaPanel($conn): array {
 
 try {
     asegurarColumnaVendedorIconoMysqli($conn);
+    asegurarColumnaTipoVendedorMysqli($conn);
 
     switch ($action) {
         case 'vendedores':
             $soloActivos = empty($_GET['include_inactive']);
             $where = $soloActivos ? 'WHERE activo = 1' : '';
-            $result = $conn->query("SELECT id_vendedor, codigo, nombre, COALESCE(color_hex, '#667EEA') AS color_hex, COALESCE(icono, 'fa-user-circle') AS icono, activo FROM balmanz_vendedores $where ORDER BY CAST(codigo AS UNSIGNED), codigo ASC");
+            $result = $conn->query("SELECT id_vendedor, codigo, nombre, COALESCE(color_hex, '#667EEA') AS color_hex, COALESCE(icono, 'fa-user-circle') AS icono, COALESCE(tipo, 'ambos') AS tipo, activo FROM balmanz_vendedores $where ORDER BY CAST(codigo AS UNSIGNED), codigo ASC");
             $vendedores = [];
             while ($row = $result->fetch_assoc()) {
                 $row['codigo'] = normalizarCodigoVendedorSimple((string)$row['codigo']);
                 $row['icono'] = escaparIconoVendedor((string)($row['icono'] ?? 'fa-user-circle'));
+                $row['tipo'] = in_array($row['tipo'] ?? '', ['mayorista', 'minorista', 'ambos'], true) ? $row['tipo'] : 'ambos';
                 $vendedores[] = $row;
             }
             $response['success'] = true;
@@ -1841,12 +2400,13 @@ try {
             }
 
             $whereCodigo = whereCodigoVendedorSql($conn, 'codigo', $codigoInput);
-            $result = $conn->query("SELECT id_vendedor, codigo, nombre, COALESCE(color_hex, '#667EEA') AS color_hex, COALESCE(icono, 'fa-user-circle') AS icono, activo FROM balmanz_vendedores WHERE activo = 1 AND $whereCodigo LIMIT 1");
+            $result = $conn->query("SELECT id_vendedor, codigo, nombre, COALESCE(color_hex, '#667EEA') AS color_hex, COALESCE(icono, 'fa-user-circle') AS icono, COALESCE(tipo, 'ambos') AS tipo, activo FROM balmanz_vendedores WHERE activo = 1 AND $whereCodigo LIMIT 1");
             if ($result->num_rows > 0) {
                 $response['success'] = true;
                 $vendor = $result->fetch_assoc();
                 $vendor['codigo'] = normalizarCodigoVendedorSimple((string)$vendor['codigo']);
                 $vendor['icono'] = escaparIconoVendedor((string)($vendor['icono'] ?? 'fa-user-circle'));
+                $vendor['tipo'] = in_array($vendor['tipo'] ?? '', ['mayorista', 'minorista', 'ambos'], true) ? $vendor['tipo'] : 'ambos';
                 $response['data'] = $vendor;
             } else {
                 $response['error'] = 'Vendedor no encontrado';
@@ -1862,6 +2422,8 @@ try {
             $nombre = $conn->real_escape_string(trim($payload['nombre'] ?? ''));
             $colorHex = $conn->real_escape_string(escaparColorHex((string)($payload['color_hex'] ?? '#667EEA')));
             $icono = $conn->real_escape_string(escaparIconoVendedor((string)($payload['icono'] ?? 'fa-user-circle')));
+            $tipoRaw = trim((string)($payload['tipo'] ?? 'ambos'));
+            $tipo = in_array($tipoRaw, ['mayorista', 'minorista', 'ambos'], true) ? $tipoRaw : 'ambos';
             $activo = !empty($payload['activo']) ? 1 : 0;
 
             if ($codigo === '' || $nombre === '') {
@@ -1871,9 +2433,9 @@ try {
             }
 
             if ($idVendedor > 0) {
-                $sql = "UPDATE balmanz_vendedores SET codigo = '$codigo', nombre = '$nombre', color_hex = '$colorHex', icono = '$icono', activo = $activo WHERE id_vendedor = $idVendedor";
+                $sql = "UPDATE balmanz_vendedores SET codigo = '$codigo', nombre = '$nombre', color_hex = '$colorHex', icono = '$icono', tipo = '$tipo', activo = $activo WHERE id_vendedor = $idVendedor";
             } else {
-                $sql = "INSERT INTO balmanz_vendedores (codigo, nombre, color_hex, icono, activo) VALUES ('$codigo', '$nombre', '$colorHex', '$icono', $activo)";
+                $sql = "INSERT INTO balmanz_vendedores (codigo, nombre, color_hex, icono, tipo, activo) VALUES ('$codigo', '$nombre', '$colorHex', '$icono', '$tipo', $activo)";
             }
 
             if (!$conn->query($sql)) {
@@ -1882,11 +2444,12 @@ try {
                 break;
             }
 
-            $result = $conn->query("SELECT id_vendedor, codigo, nombre, COALESCE(color_hex, '#667EEA') AS color_hex, COALESCE(icono, 'fa-user-circle') AS icono, activo FROM balmanz_vendedores ORDER BY CAST(codigo AS UNSIGNED), codigo ASC");
+            $result = $conn->query("SELECT id_vendedor, codigo, nombre, COALESCE(color_hex, '#667EEA') AS color_hex, COALESCE(icono, 'fa-user-circle') AS icono, COALESCE(tipo, 'ambos') AS tipo, activo FROM balmanz_vendedores ORDER BY CAST(codigo AS UNSIGNED), codigo ASC");
             $vendedores = [];
             while ($row = $result->fetch_assoc()) {
                 $row['codigo'] = normalizarCodigoVendedorSimple((string)$row['codigo']);
                 $row['icono'] = escaparIconoVendedor((string)($row['icono'] ?? 'fa-user-circle'));
+                $row['tipo'] = in_array($row['tipo'] ?? '', ['mayorista', 'minorista', 'ambos'], true) ? $row['tipo'] : 'ambos';
                 $vendedores[] = $row;
             }
             $response['success'] = true;
@@ -1996,11 +2559,13 @@ try {
         case 'tv_productos':
             $tv = resolverTvSolicitadaMysqli($conn, $_GET['tv_id'] ?? '');
             $productoIdsExplicitos = obtenerIdsProductoPorTvMysqli($conn, $tv['id_tv']);
+            $tieneFiltroExplicito = tvTieneFiltroProductosExplicito($tv['id_tv']);
             $response['success'] = true;
             $response['data'] = [
                 'tv' => $tv,
-                'producto_ids' => !empty($productoIdsExplicitos) ? $productoIdsExplicitos : obtenerIdsProductoEfectivosPorTvMysqli($conn, $tv['id_tv']),
-                'filtro' => !empty($productoIdsExplicitos) ? 'tv_productos' : 'en_tv_global',
+                'producto_ids' => ($tieneFiltroExplicito || !empty($productoIdsExplicitos)) ? $productoIdsExplicitos : obtenerIdsProductoEfectivosPorTvMysqli($conn, $tv['id_tv']),
+                'precio_modos' => obtenerModosPrecioProductoPorTv((string)$tv['id_tv']),
+                'filtro' => ($tieneFiltroExplicito || !empty($productoIdsExplicitos)) ? 'tv_productos' : 'en_tv_global',
             ];
             break;
 
@@ -2020,11 +2585,59 @@ try {
                 break;
             }
 
+            $precioModos = $payload['precio_modos'] ?? [];
+            if (!is_array($precioModos)) {
+                $response['error'] = 'precio_modos inválido';
+                http_response_code(400);
+                break;
+            }
+
             guardarIdsProductoPorTvMysqli($conn, $tvId, $productoIds);
+            guardarModosPrecioProductoPorTv($tvId, $precioModos);
+            guardarEstadoFiltroProductosTv($tvId, true);
             $response['success'] = true;
             $response['data'] = [
                 'tv' => resolverTvSolicitadaMysqli($conn, $tvId),
                 'producto_ids' => obtenerIdsProductoPorTvMysqli($conn, $tvId),
+                'precio_modos' => obtenerModosPrecioProductoPorTv($tvId),
+            ];
+            break;
+
+        case 'tv_destacados':
+            $tv = resolverTvSolicitadaMysqli($conn, $_GET['tv_id'] ?? '');
+            $destacadoIds = obtenerIdsDestacadosPorTv((string)$tv['id_tv']);
+            $tieneDestacadosExplicitos = tvTieneDestacadosExplicitos((string)$tv['id_tv']);
+            $response['success'] = true;
+            $response['data'] = [
+                'tv' => $tv,
+                'destacado_ids' => $destacadoIds,
+                'filtro' => $tieneDestacadosExplicitos ? 'tv_destacados' : 'sin_destacados',
+            ];
+            break;
+
+        case 'tv_guardar_destacados':
+            $payload = json_decode(file_get_contents('php://input'), true);
+            $tvId = normalizarTvIdPublico($payload['tv_id'] ?? '');
+            if ($tvId === '') {
+                $response['error'] = 'tv_id inválido';
+                http_response_code(400);
+                break;
+            }
+
+            $destacadoIds = $payload['destacado_ids'] ?? [];
+            if (!is_array($destacadoIds)) {
+                $response['error'] = 'destacado_ids inválido';
+                http_response_code(400);
+                break;
+            }
+
+            guardarIdsDestacadosPorTv($tvId, $destacadoIds);
+            $ids = obtenerIdsDestacadosPorTv($tvId);
+
+            $response['success'] = true;
+            $response['data'] = [
+                'tv' => resolverTvSolicitadaMysqli($conn, $tvId),
+                'destacado_ids' => $ids,
             ];
             break;
 
@@ -2236,7 +2849,7 @@ try {
 
         // ============== PRODUCTOS ==============
         case 'productos':
-            $result = $conn->query("SELECT p.idProducto, LPAD(p.codProd, 3, '0') AS codigo, p.nombre, p.precio, p.stock, UPPER(COALESCE(u.simbolo, 'KG')) AS unidad, p.activo FROM productos p LEFT JOIN unidades u ON u.idUnidad = p.idUnidad WHERE p.activo = 1 ORDER BY p.codProd, p.codSubProd, p.nombre");
+            $result = $conn->query("SELECT p.idProducto, LPAD(p.codProd, 3, '0') AS codigo, p.nombre, p.precio, p.stock, UPPER(COALESCE(u.simbolo, 'KG')) AS unidad, p.activo, COALESCE(p.destacado, 0) AS destacado FROM productos p LEFT JOIN unidades u ON u.idUnidad = p.idUnidad WHERE p.activo = 1 ORDER BY p.codProd, p.codSubProd, p.nombre");
             $productos = [];
             while ($row = $result->fetch_assoc()) {
                 $productos[] = $row;
@@ -2258,7 +2871,13 @@ try {
             }
             
             $codigoNumerico = (int)ltrim($codigo, '0');
-            $result = $conn->query("SELECT p.idProducto, LPAD(p.codProd, 3, '0') AS codigo, p.nombre, p.precio, p.precioMayorista, p.precioCosto, p.stock, UPPER(COALESCE(u.simbolo, 'KG')) AS unidad, p.activo FROM productos p LEFT JOIN unidades u ON u.idUnidad = p.idUnidad WHERE p.activo = 1 AND (LPAD(p.codProd, 3, '0') = '$codigo' OR p.codProd = $codigoNumerico OR p.cb = '$codigo') LIMIT 1");
+            $result = $conn->query("SELECT p.idProducto, LPAD(p.codProd, 3, '0') AS codigo, p.nombre, p.precio, p.precioMayorista, p.precioCosto, p.stock,
+                COALESCE(p.unidadesMayorista1,0) AS unidadesMayorista1, COALESCE(p.precioMayorista1,0) AS precioMayorista1,
+                COALESCE(p.unidadesMayorista2,0) AS unidadesMayorista2, COALESCE(p.precioMayorista2,0) AS precioMayorista2,
+                COALESCE(p.unidadesMayorista3,0) AS unidadesMayorista3, COALESCE(p.precioMayorista3,0) AS precioMayorista3,
+                UPPER(COALESCE(u.simbolo, 'KG')) AS unidad, p.activo
+                FROM productos p LEFT JOIN unidades u ON u.idUnidad = p.idUnidad
+                WHERE p.activo = 1 AND (LPAD(p.codProd, 3, '0') = '$codigo' OR p.codProd = $codigoNumerico OR p.cb = '$codigo') LIMIT 1");
             if ($result->num_rows > 0) {
                 $producto = $result->fetch_assoc();
                 $producto['precio_minorista'] = (float)($producto['precio'] ?? 0);
@@ -2344,7 +2963,13 @@ try {
             // Buscar producto
             $codigoEscapado = $conn->real_escape_string($codigo);
             $codigoNumerico = (int)ltrim($codigoEscapado, '0');
-            $result = $conn->query("SELECT p.idProducto, LPAD(p.codProd, 3, '0') AS codigo, p.nombre, p.precio, p.precioMayorista, p.stock, UPPER(COALESCE(u.simbolo, 'KG')) AS unidad FROM productos p LEFT JOIN unidades u ON u.idUnidad = p.idUnidad WHERE p.activo = 1 AND (LPAD(p.codProd, 3, '0') = '$codigoEscapado' OR p.codProd = $codigoNumerico OR p.cb = '$codigoEscapado') LIMIT 1");
+            $result = $conn->query("SELECT p.idProducto, LPAD(p.codProd, 3, '0') AS codigo, p.nombre, p.precio, p.precioMayorista, p.stock,
+                COALESCE(p.unidadesMayorista1,0) AS unidadesMayorista1, COALESCE(p.precioMayorista1,0) AS precioMayorista1,
+                COALESCE(p.unidadesMayorista2,0) AS unidadesMayorista2, COALESCE(p.precioMayorista2,0) AS precioMayorista2,
+                COALESCE(p.unidadesMayorista3,0) AS unidadesMayorista3, COALESCE(p.precioMayorista3,0) AS precioMayorista3,
+                UPPER(COALESCE(u.simbolo, 'KG')) AS unidad
+                FROM productos p LEFT JOIN unidades u ON u.idUnidad = p.idUnidad
+                WHERE p.activo = 1 AND (LPAD(p.codProd, 3, '0') = '$codigoEscapado' OR p.codProd = $codigoNumerico OR p.cb = '$codigoEscapado') LIMIT 1");
             if ($result->num_rows === 0) {
                 $response['error'] = 'Producto no encontrado';
                 http_response_code(404);
@@ -2352,7 +2977,7 @@ try {
             }
             
             $producto = $result->fetch_assoc();
-            $precioSeleccionado = obtenerPrecioProductoPorModoYCliente($conn, $producto, $modoVenta, $idCliente);
+            $precioSeleccionado = obtenerPrecioProductoPorModoYCliente($conn, $producto, $modoVenta, $idCliente, $peso);
             $subtotal = $precioSeleccionado * $peso;
 
             if ($loteGarron !== '') {
@@ -2377,6 +3002,31 @@ try {
                     VALUES ({$vendedorData['id_vendedor']}, '{$vendedorData['codigo']}', '$vendedor', '{$producto['codigo']}', '$nombre', $precio, $peso, $subtotal, '$vendedor', '$pc', 'activo')";
             
             if ($conn->query($sql)) {
+                    $carritoId = (int)$conn->insert_id;
+                    registrarCambioCarritoMysqli($conn, 'agregado', [], [
+                        'id' => $carritoId,
+                        'id_vendedor' => (int)$vendedorData['id_vendedor'],
+                        'codigo_vendedor' => (string)$vendedorData['codigo'],
+                        'vendedor_nombre' => (string)$vendedorData['nombre'],
+                        'codigo_producto' => (string)$producto['codigo'],
+                        'nombre' => $nombreItem,
+                        'precio' => (float)$precio,
+                        'cantidad' => (float)$peso,
+                        'subtotal' => round($subtotal, 2),
+                        'pc_origen' => (string)($payload['pc'] ?? 'unknown'),
+                        'estado' => 'activo',
+                    ], [
+                        'carrito_id' => $carritoId,
+                        'codigo_vendedor' => (string)$vendedorData['codigo'],
+                        'vendedor_nombre' => (string)$vendedorData['nombre'],
+                        'id_vendedor' => (int)$vendedorData['id_vendedor'],
+                        'pc_origen' => (string)($payload['pc'] ?? 'unknown'),
+                        'motivo' => 'Alta de producto en carrito',
+                    ]);
+
+                $recotizado = recotizarCarritoCentralPorVendedor($conn, (string)$vendedorData['codigo'], $modoVenta, $idCliente);
+                $carritoActualizado = $recotizado['carrito'] ?? obtenerCarritoCentral($conn, $vendedorData['codigo']);
+
                 $response['success'] = true;
                 $response['data'] = [
                     'message' => 'Producto agregado al carrito compartido',
@@ -2398,7 +3048,7 @@ try {
                         'vendedor' => $vendedorData['nombre'],
                         'pc_origen' => $payload['pc'] ?? 'unknown',
                     ],
-                    'carrito' => obtenerCarritoCentral($conn, $vendedorData['codigo']),
+                    'carrito' => $carritoActualizado,
                 ];
             } else {
                 $response['error'] = 'Error al agregar: ' . $conn->error;
@@ -2446,12 +3096,24 @@ try {
             }
 
             if ($query === '') {
-                $sqlProductos = "SELECT p.idProducto, LPAD(p.codProd, 3, '0') AS codigo, p.nombre, p.precio, p.precioMayorista, COALESCE(p.precioCosto,0) AS precioCosto, p.stock, UPPER(COALESCE(u.simbolo, 'KG')) AS unidad FROM productos p LEFT JOIN unidades u ON u.idUnidad = p.idUnidad WHERE p.activo = 1 ORDER BY p.nombre ASC LIMIT $limit";
+                $sqlProductos = "SELECT p.idProducto, LPAD(p.codProd, 3, '0') AS codigo, p.nombre, p.precio, p.precioMayorista, COALESCE(p.precioCosto,0) AS precioCosto, p.stock,
+                    COALESCE(p.unidadesMayorista1,0) AS unidadesMayorista1, COALESCE(p.precioMayorista1,0) AS precioMayorista1,
+                    COALESCE(p.unidadesMayorista2,0) AS unidadesMayorista2, COALESCE(p.precioMayorista2,0) AS precioMayorista2,
+                    COALESCE(p.unidadesMayorista3,0) AS unidadesMayorista3, COALESCE(p.precioMayorista3,0) AS precioMayorista3,
+                    UPPER(COALESCE(u.simbolo, 'KG')) AS unidad
+                    FROM productos p LEFT JOIN unidades u ON u.idUnidad = p.idUnidad WHERE p.activo = 1 ORDER BY p.nombre ASC LIMIT $limit";
             } else {
                 $querySafe = $conn->real_escape_string($query);
                 $queryNum = (int)ltrim($query, '0');
                 $whereCodigo = $queryNum > 0 ? " OR p.codProd = $queryNum" : '';
-                $sqlProductos = "SELECT p.idProducto, LPAD(p.codProd, 3, '0') AS codigo, p.nombre, p.precio, p.precioMayorista, COALESCE(p.precioCosto,0) AS precioCosto, p.stock, UPPER(COALESCE(u.simbolo, 'KG')) AS unidad FROM productos p LEFT JOIN unidades u ON u.idUnidad = p.idUnidad WHERE p.activo = 1 AND (p.nombre LIKE '%$querySafe%' OR LPAD(p.codProd, 3, '0') LIKE '%$querySafe%' OR CAST(p.codProd AS CHAR) LIKE '%$querySafe%' OR p.cb LIKE '%$querySafe%'$whereCodigo) ORDER BY (CASE WHEN p.nombre LIKE '$querySafe%' THEN 0 WHEN LPAD(p.codProd, 3, '0') LIKE '$querySafe%' THEN 1 ELSE 2 END), p.nombre ASC LIMIT $limit";
+                $sqlProductos = "SELECT p.idProducto, LPAD(p.codProd, 3, '0') AS codigo, p.nombre, p.precio, p.precioMayorista, COALESCE(p.precioCosto,0) AS precioCosto, p.stock,
+                    COALESCE(p.unidadesMayorista1,0) AS unidadesMayorista1, COALESCE(p.precioMayorista1,0) AS precioMayorista1,
+                    COALESCE(p.unidadesMayorista2,0) AS unidadesMayorista2, COALESCE(p.precioMayorista2,0) AS precioMayorista2,
+                    COALESCE(p.unidadesMayorista3,0) AS unidadesMayorista3, COALESCE(p.precioMayorista3,0) AS precioMayorista3,
+                    UPPER(COALESCE(u.simbolo, 'KG')) AS unidad
+                    FROM productos p LEFT JOIN unidades u ON u.idUnidad = p.idUnidad
+                    WHERE p.activo = 1 AND (p.nombre LIKE '%$querySafe%' OR LPAD(p.codProd, 3, '0') LIKE '%$querySafe%' OR CAST(p.codProd AS CHAR) LIKE '%$querySafe%' OR p.cb LIKE '%$querySafe%'$whereCodigo)
+                    ORDER BY (CASE WHEN p.nombre LIKE '$querySafe%' THEN 0 WHEN LPAD(p.codProd, 3, '0') LIKE '$querySafe%' THEN 1 ELSE 2 END), p.nombre ASC LIMIT $limit";
             }
 
             $resProductos = $conn->query($sqlProductos);
@@ -3014,6 +3676,29 @@ try {
             $id = $row['id'];
             
             if ($conn->query("UPDATE balmanz_carrito_actual SET estado = 'anulado', anulado_at = NOW(), anulado_por_codigo = '$codigoAnulador', anulado_por_nombre = '$anuladorNombre' WHERE id = $id")) {
+                registrarCambioCarritoMysqli($conn, 'anulado', $row, [
+                    'id' => (int)$row['id'],
+                    'id_vendedor' => (int)($row['id_vendedor'] ?? 0),
+                    'codigo_vendedor' => (string)($row['codigo_vendedor'] ?? ''),
+                    'vendedor_nombre' => (string)($row['vendedor_nombre'] ?? ''),
+                    'codigo_producto' => (string)($row['codigo_producto'] ?? ''),
+                    'nombre' => (string)($row['nombre'] ?? ''),
+                    'precio' => (float)($row['precio'] ?? 0),
+                    'cantidad' => (float)($row['cantidad'] ?? 0),
+                    'subtotal' => (float)($row['subtotal'] ?? 0),
+                    'pc_origen' => (string)($row['pc_origen'] ?? ''),
+                    'estado' => 'anulado',
+                    'anulado_at' => date('Y-m-d H:i:s'),
+                    'anulado_por_codigo' => $codigoAnuladorInput,
+                    'anulado_por_nombre' => $anuladorNombre,
+                ], [
+                    'carrito_id' => (int)$row['id'],
+                    'codigo_vendedor' => $codigoAnuladorInput,
+                    'vendedor_nombre' => $anuladorNombre,
+                    'id_vendedor' => (int)($row['id_vendedor'] ?? 0),
+                    'pc_origen' => (string)($row['pc_origen'] ?? ''),
+                    'motivo' => 'Item anulado desde caja',
+                ]);
                 $response['success'] = true;
                 $response['data'] = [
                     'message' => 'Item anulado',
@@ -3021,6 +3706,97 @@ try {
                 ];
             } else {
                 $response['error'] = 'Error al remover';
+                http_response_code(500);
+            }
+            break;
+
+        // ============== EDITAR ITEM DEL CARRITO ==============
+        case 'editar_carrito':
+            $payload = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($payload)) {
+                $payload = [];
+            }
+
+            $idItem = (int)($payload['id_item'] ?? $payload['id'] ?? 0);
+            $codigoVendedorInput = normalizarCodigoVendedorSimple(trim((string)($payload['codigo_vendedor'] ?? '')));
+            $cantidadNueva = round((float)($payload['cantidad_nueva'] ?? 0), 3);
+            $precioNuevoInput = array_key_exists('precio_nuevo', $payload) ? round((float)$payload['precio_nuevo'], 2) : null;
+            $modoVentaEditar = normalizarModoVentaServidor((string)($payload['modo_venta'] ?? 'minorista'));
+            $idClienteEditar = (int)($payload['id_cliente'] ?? 0);
+            $motivo = trim((string)($payload['motivo'] ?? 'Edición manual del cajero'));
+
+            if ($idItem <= 0 || $codigoVendedorInput === '') {
+                $response['error'] = 'Datos incompletos';
+                http_response_code(400);
+                break;
+            }
+            if ($cantidadNueva <= 0) {
+                $response['error'] = 'La cantidad debe ser mayor a cero';
+                http_response_code(400);
+                break;
+            }
+
+            $whereCodigoCarrito = whereCodigoVendedorSql($conn, 'codigo_vendedor', $codigoVendedorInput);
+            if ($whereCodigoCarrito === '') {
+                $response['error'] = 'Codigo de vendedor invalido';
+                http_response_code(400);
+                break;
+            }
+
+            $result = $conn->query("SELECT * FROM balmanz_carrito_actual WHERE id = $idItem AND estado = 'activo' AND $whereCodigoCarrito LIMIT 1");
+            if (!$result || $result->num_rows === 0) {
+                $response['error'] = 'Item no encontrado';
+                http_response_code(404);
+                break;
+            }
+
+            $anterior = $result->fetch_assoc();
+            $precioBase = $precioNuevoInput !== null && $precioNuevoInput > 0 ? $precioNuevoInput : (float)($anterior['precio'] ?? 0);
+
+            $codigoProductoEditar = trim((string)($anterior['codigo_producto'] ?? ''));
+            if ($codigoProductoEditar !== '') {
+                $productoEditar = buscarProductoPorCodigoBalmanz($conn, $codigoProductoEditar);
+                if ($productoEditar) {
+                    $precioBase = obtenerPrecioProductoPorModoYCliente($conn, $productoEditar, $modoVentaEditar, $idClienteEditar, $cantidadNueva);
+                }
+            }
+
+            if ($precioBase <= 0) {
+                $precioBase = (float)($anterior['precio'] ?? 0);
+            }
+            $subtotalNuevo = round($precioBase * $cantidadNueva, 2);
+
+            $cantidadSql = number_format($cantidadNueva, 3, '.', '');
+            $precioSql = number_format($precioBase, 2, '.', '');
+            $subtotalSql = number_format($subtotalNuevo, 2, '.', '');
+
+            if ($conn->query("UPDATE balmanz_carrito_actual SET cantidad = $cantidadSql, precio = $precioSql, subtotal = $subtotalSql WHERE id = $idItem LIMIT 1")) {
+                $nuevo = $anterior;
+                $nuevo['cantidad'] = $cantidadNueva;
+                $nuevo['precio'] = $precioBase;
+                $nuevo['subtotal'] = $subtotalNuevo;
+                registrarCambioCarritoMysqli($conn, 'editado', $anterior, $nuevo, [
+                    'carrito_id' => $idItem,
+                    'codigo_vendedor' => $codigoVendedorInput,
+                    'vendedor_nombre' => (string)($anterior['vendedor_nombre'] ?? ''),
+                    'id_vendedor' => (int)($anterior['id_vendedor'] ?? 0),
+                    'pc_origen' => (string)($anterior['pc_origen'] ?? ''),
+                    'motivo' => $motivo !== '' ? $motivo : 'Edición manual del cajero',
+                ]);
+
+                $response['success'] = true;
+                $response['data'] = [
+                    'message' => 'Item actualizado',
+                    'item' => [
+                        'id' => $idItem,
+                        'cantidad' => $cantidadNueva,
+                        'precio' => $precioBase,
+                        'subtotal' => $subtotalNuevo,
+                    ],
+                    'carrito' => obtenerCarritoCentral($conn, $codigoVendedorInput),
+                ];
+            } else {
+                $response['error'] = 'Error al actualizar item';
                 http_response_code(500);
             }
             break;
@@ -3215,6 +3991,7 @@ try {
             $tkModo     = strtoupper(trim((string)($payload['modo_venta'] ?? 'MINORISTA')));
             $tkVendedor = substr(trim((string)($payload['vendedor_cierre'] ?? '')), 0, 40);
             $tkFecha    = trim((string)($payload['fecha'] ?? date('d/m/Y H:i')));
+            $itemsTicket = is_array($payload['items'] ?? null) ? $payload['items'] : [];
             if (!$tkCodigo) {
                 $response['error'] = 'ticket_codigo requerido';
                 http_response_code(400);
@@ -3247,6 +4024,49 @@ try {
                 }
                 $printer->text("Fecha : " . $tkFecha . "\n");
                 $printer->feed();
+
+                if (!empty($itemsTicket)) {
+                    $anchoLinea = 32;
+                    $alinearDerecha = function (string $left, string $right) use ($anchoLinea): string {
+                        $left = substr($left, 0, $anchoLinea);
+                        if ($right === '') return $left;
+                        $maxLeft = $anchoLinea - 1 - strlen($right);
+                        if ($maxLeft < 1) $maxLeft = 1;
+                        $left = substr($left, 0, $maxLeft);
+                        $espacios = $anchoLinea - strlen($left) - strlen($right);
+                        if ($espacios < 1) $espacios = 1;
+                        return $left . str_repeat(' ', $espacios) . $right;
+                    };
+
+                    $printer->text(str_repeat('-', $anchoLinea) . "\n");
+                    $printer->text("DETALLE\n");
+                    foreach ($itemsTicket as $item) {
+                        $nombre = trim((string)($item['nombre'] ?? ''));
+                        $cantidad = (float)($item['cantidad'] ?? 0);
+                        $unidad = strtoupper(substr(trim((string)($item['unidad'] ?? 'KG')), 0, 2));
+                        $subtotal = (float)($item['subtotal'] ?? 0);
+                        $precioUnitario = (float)($item['precio_unitario'] ?? $item['precio'] ?? 0);
+                        if ($precioUnitario <= 0 && $cantidad > 0 && $subtotal > 0) {
+                            $precioUnitario = $subtotal / $cantidad;
+                        }
+
+                        $cantidadTxt = $unidad === 'KG'
+                            ? number_format($cantidad, 3, ',', '.') . ' KG'
+                            : ((string)((int)round($cantidad)) . ' UN');
+                        $subtotalTxt = $subtotal > 0 ? ('$' . number_format($subtotal, 2, ',', '.')) : '';
+                        $nombreCorto = $nombre !== '' ? substr($nombre, 0, 20) : 'ITEM';
+                        $lineaItem = $alinearDerecha(trim($nombreCorto . ' ' . $cantidadTxt), $subtotalTxt);
+                        $printer->text($lineaItem . "\n");
+
+                        if ($precioUnitario > 0) {
+                            $sufijo = $unidad === 'KG' ? '/KG' : '/UN';
+                            $lineaPrecio = '$' . number_format($precioUnitario, 2, ',', '.') . $sufijo;
+                            $printer->text(substr($lineaPrecio, 0, $anchoLinea) . "\n");
+                        }
+                    }
+                    $printer->text(str_repeat('-', $anchoLinea) . "\n");
+                    $printer->feed();
+                }
 
                 // ── Total ─────────────────────────────────────────────────
                 $printer->setJustification(\Mike42\Escpos\Printer::JUSTIFY_CENTER);
@@ -3595,6 +4415,155 @@ try {
                 'cliente_estado_cuenta' => null,
                 'recotizacion' => $recotizacion,
             ];
+            break;
+
+        case 'editar_venta_pendiente':
+            $payload = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($payload)) {
+                $payload = [];
+            }
+
+            $ventaId = trim((string)($payload['venta_id'] ?? ''));
+            $idCajero = (int)($payload['id_cajero'] ?? 0);
+            $nombreCajero = trim((string)($payload['nombre_cajero'] ?? ''));
+            $operacion = strtolower(trim((string)($payload['operacion'] ?? 'editar')));
+            $indice = isset($payload['indice']) ? (int)$payload['indice'] : null;
+            $cantidadNueva = isset($payload['cantidad']) ? round((float)$payload['cantidad'], 3) : null;
+            $codigoProducto = trim((string)($payload['codigo_producto'] ?? ''));
+            $motivo = trim((string)($payload['motivo'] ?? 'Edición previa al cobro'));
+
+            if ($ventaId === '' || $idCajero <= 0 || !in_array($operacion, ['editar', 'agregar', 'quitar'], true)) {
+                $response['error'] = 'Datos incompletos';
+                http_response_code(400);
+                break;
+            }
+
+            asegurarColumnasReservaTablaMysqli($conn, 'balmanz_ventas');
+            limpiarReservasExpiradasTablaMysqli($conn, 'balmanz_ventas', "estado_cobro IN ('pendiente','parcial')");
+
+            $ventaState = obtenerVentaPendienteActivoYAnulados($conn, $ventaId);
+            if (!$ventaState) {
+                $response['error'] = 'Venta no encontrada';
+                http_response_code(404);
+                break;
+            }
+
+            $estadoCobroVenta = strtolower(trim((string)($ventaState['estado_cobro'] ?? '')));
+            if (!in_array($estadoCobroVenta, ['pendiente', 'parcial'], true)) {
+                $response['error'] = 'Solo se pueden editar ventas pendientes o parciales';
+                http_response_code(409);
+                break;
+            }
+
+            $cajeroReservado = (int)($ventaState['reservado_por_cajero_id'] ?? 0);
+            if ($cajeroReservado > 0 && $cajeroReservado !== $idCajero) {
+                $response['error'] = 'La venta está reservada por otro cajero';
+                http_response_code(409);
+                break;
+            }
+
+            $activos = is_array($ventaState['activos'] ?? null) ? $ventaState['activos'] : [];
+            $anulados = is_array($ventaState['anulados'] ?? null) ? $ventaState['anulados'] : [];
+            $ventaActual = $ventaState;
+            $detalleAntes = [
+                'activos' => $activos,
+                'anulados' => $anulados,
+            ];
+
+            $conn->begin_transaction();
+            try {
+                if ($operacion === 'agregar') {
+                    $producto = buscarProductoPorCodigoBalmanz($conn, $codigoProducto);
+                    if (!$producto) {
+                        throw new Exception('Producto no encontrado');
+                    }
+
+                    $idClienteVenta = (int)($ventaState['id_cliente'] ?? 0);
+                    $modoVentaVenta = normalizarModoVentaServidor((string)($ventaState['modo_venta'] ?? 'minorista'));
+                    $precio = obtenerPrecioProductoPorModoYCliente($conn, $producto, $modoVentaVenta, $idClienteVenta, $cantidad);
+                    $cantidad = $cantidadNueva !== null && $cantidadNueva > 0 ? $cantidadNueva : 1;
+                    $subtotal = round($precio * $cantidad, 2);
+
+                    $activos[] = [
+                        'idProducto' => (int)($producto['idProducto'] ?? 0),
+                        'codigo_producto' => (string)($producto['codigo'] ?? $codigoProducto),
+                        'nombre' => (string)($producto['nombre'] ?? 'Producto'),
+                        'precio' => round($precio, 2),
+                        'cantidad' => $cantidad,
+                        'subtotal' => $subtotal,
+                        'unidad' => strtoupper((string)($producto['unidad'] ?? 'KG')),
+                        'vendedor' => (string)($ventaState['vendedor_cierre'] ?? ''),
+                        'id_vendedor' => (int)($ventaState['id_vendedor_cierre'] ?? 0),
+                        'codigo_vendedor' => (string)($ventaState['codigo_vendedor_cierre'] ?? ''),
+                    ];
+
+                    registrarCambioVentaPendienteMysqli($conn, $ventaState, 'agregado', [], $activos[count($activos) - 1], $motivo, count($activos) - 1);
+                } elseif ($operacion === 'editar') {
+                    if ($indice === null || !isset($activos[$indice])) {
+                        throw new Exception('Ítem no encontrado');
+                    }
+
+                    if ($cantidadNueva === null || $cantidadNueva <= 0) {
+                        throw new Exception('La cantidad debe ser mayor a cero');
+                    }
+
+                    $anterior = $activos[$indice];
+                    $activos[$indice]['cantidad'] = $cantidadNueva;
+                    $activos[$indice]['subtotal'] = round((float)($anterior['precio'] ?? 0) * $cantidadNueva, 2);
+
+                    registrarCambioVentaPendienteMysqli($conn, $ventaState, 'editado', $anterior, $activos[$indice], $motivo, $indice);
+                } else {
+                    if ($indice === null || !isset($activos[$indice])) {
+                        throw new Exception('Ítem no encontrado');
+                    }
+
+                    $anterior = $activos[$indice];
+                    unset($activos[$indice]);
+                    $activos = array_values($activos);
+                    $anterior['anulado_at'] = date('Y-m-d H:i:s');
+                    $anterior['anulado_por_cajero_id'] = $idCajero;
+                    $anterior['anulado_por_cajero_nombre'] = $nombreCajero !== '' ? $nombreCajero : 'Cajero';
+                    $anulado = $anterior;
+                    $anulados[] = $anulado;
+
+                    registrarCambioVentaPendienteMysqli($conn, $ventaState, 'anulado', $anterior, $anulado, $motivo, $indice);
+                }
+
+                $resultado = guardarVentaPendienteActualizada(
+                    $conn,
+                    $ventaActual,
+                    $activos,
+                    $anulados,
+                    (string)($ventaState['modo_venta'] ?? 'minorista'),
+                    (int)($ventaState['id_cliente'] ?? 0),
+                    (string)($ventaState['nombre_cliente'] ?? '')
+                );
+
+                if (empty($resultado['success'])) {
+                    throw new Exception($resultado['error'] ?? 'No se pudo actualizar la venta');
+                }
+
+                $conn->commit();
+                $ventaActualizada = obtenerVentaPendienteActivoYAnulados($conn, $ventaId);
+                $response['success'] = true;
+                $response['data'] = [
+                    'venta_id' => $ventaId,
+                    'numero_venta' => (int)($ventaState['id'] ?? 0),
+                    'activos' => $ventaActualizada['activos'] ?? ($resultado['activos'] ?? []),
+                    'anulados' => $ventaActualizada['anulados'] ?? ($resultado['anulados'] ?? []),
+                    'total' => (float)($resultado['total'] ?? 0),
+                    'saldo_pendiente' => (float)($resultado['saldo_pendiente'] ?? 0),
+                    'items_count' => (int)($resultado['items_count'] ?? 0),
+                    'cantidad_total' => (float)($resultado['cantidad_total'] ?? 0),
+                    'estado_cobro' => (string)($resultado['estado_cobro'] ?? 'pendiente'),
+                    'modo_venta' => (string)($resultado['modo_venta'] ?? ($ventaState['modo_venta'] ?? 'minorista')),
+                    'cliente_estado_cuenta' => ((int)($ventaState['id_cliente'] ?? 0) > 0) ? obtenerEstadoCuentaClienteMysqli($conn, (int)$ventaState['id_cliente']) : null,
+                ];
+            } catch (Throwable $e) {
+                $conn->rollback();
+                $response['error'] = $e->getMessage();
+                http_response_code(500);
+            }
             break;
 
         // ============== COBRAR VENTA ==============
@@ -4366,16 +5335,34 @@ try {
             asegurarColumnaProductoTvMysqli($conn);
             $tvActual = resolverTvSolicitadaMysqli($conn, $_GET['tv_id'] ?? '');
             $tvIdActual = (string)$tvActual['id_tv'];
+            $cfgLp = loadBalmanzConfig();
+            $cfgTvEfectiva = obtenerConfigTvEfectiva($cfgLp, $tvIdActual);
             $idsTv = obtenerIdsProductoPorTvMysqli($conn, $tvIdActual);
+            $idsDestTv = obtenerIdsDestacadosPorTv($tvIdActual);
+            $precioModosTv = obtenerModosPrecioProductoPorTv($tvIdActual);
+            $tieneFiltroExplicitoTv = tvTieneFiltroProductosExplicito($tvIdActual);
+            $destSet = [];
+            foreach ($idsDestTv as $idDestTv) {
+                $idDestTv = (int)$idDestTv;
+                if ($idDestTv > 0) {
+                    $destSet[$idDestTv] = true;
+                }
+            }
             $whereTv = '';
             if (count($idsTv) > 0) {
                 $idsSql = implode(',', array_map('intval', $idsTv));
                 $whereTv = " AND p.idProducto IN ($idsSql)";
+            } elseif ($tieneFiltroExplicitoTv) {
+                $whereTv = " AND 1 = 0";
             } else {
                 $whereTv = " AND COALESCE(p.en_tv, 0) = 1";
             }
 
-            $sqlLP = "SELECT p.idProducto, p.codProd, p.nombre, p.precio, p.precioAnterior, p.destacado, p.en_tv, p.descripcionCorta, p.detalle, p.idUnidad, c.nombre AS categoria, u.nombre AS unidad_nombre, u.simbolo AS unidad_simbolo,
+                $sqlLP = "SELECT p.idProducto, p.codProd, p.nombre, p.precio, p.precioAnterior, p.precioMayorista,
+                        COALESCE(p.precioMayorista1, 0) AS precioMayorista1,
+                        COALESCE(p.precioMayorista2, 0) AS precioMayorista2,
+                        COALESCE(p.precioMayorista3, 0) AS precioMayorista3,
+                        p.destacado, p.en_tv, p.descripcionCorta, p.detalle, p.idUnidad, c.nombre AS categoria, u.nombre AS unidad_nombre, u.simbolo AS unidad_simbolo,
                              (SELECT pf.nombre FROM producto_foto pf WHERE pf.idProducto = p.idProducto ORDER BY pf.orden ASC, pf.idProductoFoto ASC LIMIT 1) AS foto_nombre
                       FROM productos p
                       LEFT JOIN (
@@ -4399,8 +5386,38 @@ try {
                 $catDesc = trim((string)($rowLP['descripcionCorta'] ?? ''));
                 $catDetalle = trim((string)($rowLP['detalle'] ?? ''));
                 $cat = $catDb !== '' ? $catDb : ($catDesc !== '' ? $catDesc : ($catDetalle !== '' ? $catDetalle : 'Sin categoría'));
-                $esOferta = (float)($rowLP['precioAnterior'] ?? 0) > 0 &&
-                            (float)($rowLP['precioAnterior']) > (float)($rowLP['precio']);
+                $idProductoLp = (int)($rowLP['idProducto'] ?? 0);
+                $tvPrecioTramo = strtolower(trim((string)($precioModosTv[(string)$idProductoLp] ?? 'minorista')));
+                if (!in_array($tvPrecioTramo, ['minorista', 'mayorista', 'mayorista1', 'mayorista2', 'mayorista3'], true)) {
+                    $tvPrecioTramo = 'minorista';
+                }
+                $precioMinorista = (float)($rowLP['precio'] ?? 0);
+                $precioMostrar = $precioMinorista;
+                if ($tvPrecioTramo === 'mayorista') {
+                    $precioCand = (float)($rowLP['precioMayorista'] ?? 0);
+                    if ($precioCand > 0) {
+                        $precioMostrar = $precioCand;
+                    }
+                } elseif ($tvPrecioTramo === 'mayorista1') {
+                    $precioCand = (float)($rowLP['precioMayorista1'] ?? 0);
+                    if ($precioCand > 0) {
+                        $precioMostrar = $precioCand;
+                    }
+                } elseif ($tvPrecioTramo === 'mayorista2') {
+                    $precioCand = (float)($rowLP['precioMayorista2'] ?? 0);
+                    if ($precioCand > 0) {
+                        $precioMostrar = $precioCand;
+                    }
+                } elseif ($tvPrecioTramo === 'mayorista3') {
+                    $precioCand = (float)($rowLP['precioMayorista3'] ?? 0);
+                    if ($precioCand > 0) {
+                        $precioMostrar = $precioCand;
+                    }
+                }
+
+                $esOferta = ($tvPrecioTramo === 'minorista') &&
+                            (float)($rowLP['precioAnterior'] ?? 0) > 0 &&
+                            (float)($rowLP['precioAnterior']) > $precioMostrar;
                 $idUnidad = (int)($rowLP['idUnidad'] ?? 0);
                 $simboloUnidad = strtoupper(trim((string)($rowLP['unidad_simbolo'] ?? '')));
                 if ($simboloUnidad === '') {
@@ -4412,7 +5429,7 @@ try {
                 $grupos[$cat][] = [
                     'codigo'         => (int)$rowLP['codProd'],
                     'nombre'         => (string)$rowLP['nombre'],
-                    'precio'         => (float)$rowLP['precio'],
+                    'precio'         => $precioMostrar,
                     'precio_anterior'=> $esOferta ? (float)$rowLP['precioAnterior'] : null,
                     'descripcion'    => (string)($rowLP['descripcionCorta'] ?? ''),
                     'id_unidad'      => $idUnidad,
@@ -4421,17 +5438,16 @@ try {
                     'unidad_tipo'    => $unidadTipo,
                     'foto_url'       => $fotoUrl,
                     'en_tv'          => (bool)(int)($rowLP['en_tv'] ?? 0),
-                    'destacado'      => (bool)(int)($rowLP['destacado'] ?? 0),
+                    'destacado'      => !empty($destSet[(int)($rowLP['idProducto'] ?? 0)]),
                     'oferta'         => $esOferta,
                 ];
             }
-            $cfgLp = loadBalmanzConfig();
             $response['success'] = true;
             $response['data'] = [
                 'grupos' => $grupos,
-                'config' => obtenerConfigTvEfectiva($cfgLp, $tvIdActual),
+                'config' => $cfgTvEfectiva,
                 'tv' => $tvActual,
-                'filtro' => count($idsTv) > 0 ? 'tv_productos' : 'en_tv_global',
+                'filtro' => (count($idsTv) > 0 || $tieneFiltroExplicitoTv) ? 'tv_productos' : 'en_tv_global',
                 'updated_at' => date('Y-m-d H:i:s'),
             ];
             break;
@@ -4643,7 +5659,9 @@ try {
                     'tv_configuracion',
                     'tv_guardar_configuracion',
                     'tv_productos',
+                    'tv_destacados',
                     'tv_guardar_productos',
+                    'tv_guardar_destacados',
                 ]
             ];
             $response['success'] = true;

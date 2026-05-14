@@ -80,6 +80,44 @@
                     "Frigorifrico 5 de Mayo",
                     "Powered by SisteMANZ    www.sistemanz.com.ar"
                 ]
+            },
+            "producto_ids_configurados": true
+        },
+        "balanza2": {
+            "producto_ids_configurados": true,
+            "tv_id": "balanza2",
+            "config": {
+                "tv_tema": "oscuro",
+                "tv_refresh_ms": 60000,
+                "tv_scroll_speed": "lento",
+                "tv_spotlight_interval_ms": 15000,
+                "tv_spotlight_duration_ms": 5000,
+                "tv_spotlight_media_every": 2,
+                "tv_clima_activo": 1,
+                "tv_noticias_activo": 0,
+                "tv_noticias_fuente": "auto",
+                "tv_noticias_cantidad": 4,
+                "tv_noticias_refresh_ms": 900000,
+                "tv_marquesina_mensajes": [
+                    "Bienvenidos a Frigorifrico 5 de Mayo",
+                    "Consultá nuestras ofertas del día",
+                    "Los Mejores Precios",
+                    "Frigorifrico 5 de Mayo",
+                    "Powered by SisteMANZ    www.sistemanz.com.ar"
+                ],
+                "tv_media_fuente": "propia"
+            }
+        },
+        "default": {
+            "producto_ids_configurados": true,
+            "destacado_ids": [
+                3,
+                4,
+                5
+            ],
+            "destacado_ids_configurados": true,
+            "producto_precio_modos": {
+                "4": "minorista"
             }
         }
     },

@@ -85,11 +85,13 @@ $clientesCtaCte = consultar([], 'SELECT COUNT(*) as total FROM clientes WHERE ct
               <table id="example3" class="table table-sm table-bordered table-hover table-striped">
                 <thead class="thead-dark">
                 <tr>
+                  <th><i class="fas fa-hashtag"></i> ID</th>
                   <th><i class="fas fa-user"></i> Nombre</th>
                   <th><i class="fas fa-phone"></i> Teléfono</th>
                   <th><i class="fas fa-map-marker-alt"></i> Dirección</th>
                   <th><i class="fas fa-calendar"></i> Fecha Alta</th>
                   <th><i class="fas fa-tag"></i> Estado</th>
+                  <th><i class="fas fa-balance-scale"></i> Saldo Cta Cte</th>
                   <th><i class="fas fa-cogs"></i> Acciones</th>
                 </tr>
                 </thead>
@@ -115,11 +117,29 @@ $clientesCtaCte = consultar([], 'SELECT COUNT(*) as total FROM clientes WHERE ct
                     }
                   ?>
                 <tr>
+                  <td data-order="<?= $idCliente ?>"><small class="text-muted">#<?= $idCliente ?></small></td>
                   <td><strong><?=htmlspecialchars($value['nombre'])?></strong></td>
                   <td><?=htmlspecialchars($value['telefono'] ?? '-')?></td>
                   <td><?=htmlspecialchars($value['direccion'] ?? '-')?></td>
                   <td><?=date('d/m/Y', strtotime($value['fechaAlta']))?></td>
                   <td><?=$badgeEstado?></td>
+                  <?php
+                    $saldoVal = (float)($value['saldoCtaCte'] ?? 0);
+                    if ($value['ctaCte'] != 1) {
+                      $saldoHtml = '<span class="text-muted">—</span>';
+                      $saldoOrder = 0;
+                    } elseif ($saldoVal > 0) {
+                      $saldoHtml = '<span class="text-danger font-weight-bold">$' . number_format($saldoVal, 2, ',', '.') . '</span>';
+                      $saldoOrder = $saldoVal;
+                    } elseif ($saldoVal < 0) {
+                      $saldoHtml = '<span class="text-success font-weight-bold">$' . number_format(abs($saldoVal), 2, ',', '.') . '</span>';
+                      $saldoOrder = $saldoVal;
+                    } else {
+                      $saldoHtml = '<span class="text-muted">$0</span>';
+                      $saldoOrder = 0;
+                    }
+                  ?>
+                  <td data-order="<?= $saldoOrder ?>"><?= $saldoHtml ?></td>
                   <td>
                     <div class="btn-group btn-group-sm" role="group">
                       <a class="btn btn-info" href="cliente?idCliente=<?=$idCliente?>" title="Ver detalles">
@@ -166,7 +186,7 @@ $(document).ready(function() {
             url: '//cdn.datatables.net/plug-ins/1.10.24/i18n/Spanish.json'
         },
         columnDefs: [
-            { orderable: false, targets: 5 } // Deshabilitar ordenamiento en columna de acciones
+            { orderable: false, targets: 7 } // Deshabilitar ordenamiento en columna de acciones
         ],
         dom: 'Bfrtip',
         buttons: [
@@ -175,7 +195,7 @@ $(document).ready(function() {
                 text: '<i class="fas fa-file-excel"></i> Excel',
                 className: 'btn btn-success btn-sm',
                 exportOptions: {
-                    columns: [0, 1, 2, 3, 4] // Exportar todas excepto acciones
+                    columns: [0, 1, 2, 3, 4, 5, 6] // Exportar todas excepto acciones
                 }
             },
             {
@@ -183,7 +203,7 @@ $(document).ready(function() {
                 text: '<i class="fas fa-file-pdf"></i> PDF',
                 className: 'btn btn-danger btn-sm',
                 exportOptions: {
-                    columns: [0, 1, 2, 3, 4]
+                    columns: [0, 1, 2, 3, 4, 5, 6]
                 }
             },
             {
@@ -191,7 +211,7 @@ $(document).ready(function() {
                 text: '<i class="fas fa-print"></i> Imprimir',
                 className: 'btn btn-info btn-sm',
                 exportOptions: {
-                    columns: [0, 1, 2, 3, 4]
+                    columns: [0, 1, 2, 3, 4, 5, 6]
                 }
             }
         ]

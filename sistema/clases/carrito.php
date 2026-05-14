@@ -52,6 +52,50 @@ function insertarEnCarritoUsuario($idCarrito, $idProducto, $cantidad){
 
 }
 
+function obtenerPrecioBaseMayoristaProducto($producto){
+  global $config;
+
+  $precioBase = (float)($producto['precioMayorista'] ?? 0);
+  if ($precioBase <= 0) {
+    $precioBase = (float)($producto['precio'] ?? 0);
+  }
+
+  $precioUsdMayorista = (float)($producto['precioUsdMayorista'] ?? 0);
+  $cambioUsd = (float)($config['cambioUsd'] ?? 0);
+  if ($precioUsdMayorista > 0 && $cambioUsd > 0) {
+    $precioBase = $precioUsdMayorista * $cambioUsd;
+  }
+
+  return (float)$precioBase;
+}
+
+function obtenerPrecioUnitarioMayoristaPorCantidad($producto, $cantidad){
+  $cantidad = (float)$cantidad;
+  if ($cantidad <= 0) {
+    $cantidad = 1;
+  }
+
+  $precioBase = obtenerPrecioBaseMayoristaProducto($producto);
+
+  $tramos = [
+    ['desde' => (float)($producto['unidadesMayorista1'] ?? 0), 'precio' => (float)($producto['precioMayorista1'] ?? 0)],
+    ['desde' => (float)($producto['unidadesMayorista2'] ?? 0), 'precio' => (float)($producto['precioMayorista2'] ?? 0)],
+    ['desde' => (float)($producto['unidadesMayorista3'] ?? 0), 'precio' => (float)($producto['precioMayorista3'] ?? 0)],
+  ];
+
+  usort($tramos, function($a, $b) {
+    return ($b['desde'] <=> $a['desde']);
+  });
+
+  foreach ($tramos as $tramo) {
+    if ((float)$tramo['desde'] > 0 && (float)$tramo['precio'] > 0 && $cantidad >= (float)$tramo['desde']) {
+      return (float)$tramo['precio'];
+    }
+  }
+
+  return $precioBase;
+}
+
 function getTotalCarrito(){
  $totalVenta=0;
 if (isset($_SESSION["carrito"])) {
@@ -68,7 +112,7 @@ if (isset($_SESSION["carrito"])) {
                 }else{
                     $cantidad=$carrito['cantidad'];
                 }
-                $precio=$producto['precio'];
+                $precio=obtenerPrecioUnitarioMayoristaPorCantidad($producto, $cantidad);
                  $totalLinea=$precio*$cantidad;
                 $totalVenta+=$totalLinea;
 

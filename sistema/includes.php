@@ -131,10 +131,15 @@ include($_GLOBALS['path']."/includes/header.php");
 	//	include($_GLOBALS['path']."/includes/navbar_movile.php");
 }
 else{
-
-require($_GLOBALS['path']."/sistema/inc/header.php");
 	$archivoNorm = strtolower(pathinfo($archivo_actual, PATHINFO_FILENAME));
 	$esPantallaTvPublica = ($archivoNorm === 'lista_precios_tv');
+
+	if (!$esPantallaTvPublica && !isset($_SESSION['login'])) {
+		header('Location: login');
+		exit();
+	}
+
+require($_GLOBALS['path']."/sistema/inc/header.php");
 
 	if (!$esPantallaTvPublica) {
 		if (!isset($_SESSION['login'])) {
@@ -146,23 +151,24 @@ require($_GLOBALS['path']."/sistema/inc/header.php");
 		$rolUsuario = (int)($_SESSION['login']['rol'] ?? 0);
 
 		if ($rolUsuario !== 22) {
-			if ($rolUsuario === 5) {
+			if ($rolUsuario === 5 || $rolUsuario === 10) {
 				// Construir lista de páginas permitidas según módulos asignados al usuario
 				$_modulosUsuario  = getModulosUsuario($_SESSION['login']['idUsuario']);
 				$_catalogoModulos = getCatalogoModulos();
-				$_paginasPermitidas = ['logout', 'debug_session'];
-				foreach ($_modulosUsuario as $_mod) {
+				$_paginasPermitidas = ['logout', 'debug_session', 'index'];
+				// Combinar módulos del usuario con defaults del rol (los defaults siempre se aplican)
+				$_modsCombinados = array_unique(array_merge($_modulosUsuario, getModulosDefault($rolUsuario)));
+				foreach ($_modsCombinados as $_mod) {
 					if (isset($_catalogoModulos[$_mod])) {
 						$_paginasPermitidas = array_merge($_paginasPermitidas, $_catalogoModulos[$_mod]['paginas']);
 					}
 				}
-				// Fallback si el cajero aún no tiene módulos asignados
-				if (count($_paginasPermitidas) <= 2) {
-					$_paginasPermitidas = ['cajero', 'caja_reportes', 'logout', 'panel_central', 'carritos_cerrados', 'config', 'lista_precios_tv', 'tvs_admin'];
+				if (count($_paginasPermitidas) <= 2 && $rolUsuario === 5) {
+					$_paginasPermitidas = ['cajero', 'caja_reportes', 'logout', 'panel_central', 'carritos_cerrados', 'lista_precios_tv', 'tvs_admin'];
 				}
 				if (!in_array($archivoNorm, $_paginasPermitidas, true)) {
 					alertar('Acceso restringido', "warning");
-					redireccionarLento('cajero');
+					redireccionarLento($rolUsuario === 10 ? 'caja_admin' : 'cajero');
 					exit();
 				}
 			} else {

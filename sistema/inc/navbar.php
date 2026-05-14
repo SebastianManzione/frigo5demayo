@@ -14,12 +14,6 @@
       <li class="nav-item d-none d-sm-inline-block">
         <a href="index" class="nav-link">Inicio</a>
       </li>
-      <li class="nav-item d-none d-sm-inline-block">
-        <a href="estadisticas_clientes" class="nav-link">Estadísticas Clientes</a>
-      </li>
-      <li class="nav-item d-none d-sm-inline-block">
-        <a href="estadisticas_proveedores" class="nav-link">Estadísticas Proveedores</a>
-      </li>
      
     </ul>
 

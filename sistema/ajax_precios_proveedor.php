@@ -16,7 +16,34 @@ if (!isset($_SESSION['login'])) {
     exit();
 }
 
-$accion = $_POST['accion'] ?? '';
+$accion = $_POST['accion'] ?? $_GET['accion'] ?? '';
+
+if ($accion === 'cargar_producto') {
+    $idProducto = (int)($_GET['idProducto'] ?? $_POST['idProducto'] ?? 0);
+    if ($idProducto <= 0) {
+        echo json_encode(['ok' => false, 'msg' => 'ID inválido']);
+        exit();
+    }
+    try {
+        $preciosAsignados = getPreciosProveedor($idProducto);
+        $proveedores = consultarNodata(
+            "SELECT idProveedor, nombre FROM proveedores WHERE activo = 1 ORDER BY nombre ASC"
+        );
+        $prod = consultar(
+            [':id' => $idProducto],
+            "SELECT nombre, precio, precioMayorista, precioCosto FROM productos WHERE idProducto = :id LIMIT 1"
+        );
+        echo json_encode([
+            'ok'          => true,
+            'precios'     => $preciosAsignados ?: [],
+            'proveedores' => $proveedores ?: [],
+            'producto'    => $prod[0] ?? null,
+        ]);
+    } catch (Throwable $e) {
+        echo json_encode(['ok' => false, 'msg' => 'Error al cargar: ' . $e->getMessage()]);
+    }
+    exit();
+}
 
 if ($accion === 'guardar_costo') {
     try {

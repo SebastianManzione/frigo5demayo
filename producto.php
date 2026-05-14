@@ -185,6 +185,11 @@ if ($producto['stockPieza'] && count($stock) > 0) { //si el producto usa stock p
   
     // Usar el precio ya calculado arriba
     $precioBase = $precioProducto;
+    $tramosMayoristas = [
+        ['desde' => (float)($producto['unidadesMayorista1'] ?? 0), 'precio' => (float)($producto['precioMayorista1'] ?? 0)],
+        ['desde' => (float)($producto['unidadesMayorista2'] ?? 0), 'precio' => (float)($producto['precioMayorista2'] ?? 0)],
+        ['desde' => (float)($producto['unidadesMayorista3'] ?? 0), 'precio' => (float)($producto['precioMayorista3'] ?? 0)]
+    ];
 ?>
 <div class="form-group">
     <label class="lbl">Elegí tu pieza</label>
@@ -219,6 +224,28 @@ if ($producto['stockPieza'] && count($stock) > 0) { //si el producto usa stock p
 <script type="text/javascript">
     var precio = <?=json_encode($precioBase)?>;
     precio = parseFloat(precio);
+    var tramosMayoristas = <?=json_encode($tramosMayoristas)?>;
+
+    function precioUnitarioPorCantidad(cantidad) {
+        var cantidadNum = parseFloat(cantidad);
+        if (isNaN(cantidadNum) || cantidadNum <= 0) {
+            cantidadNum = 1;
+        }
+
+        var precioUnitario = parseFloat(precio) || 0;
+        var tramosOrdenados = (tramosMayoristas || []).slice().sort(function(a, b) {
+            return parseFloat(b.desde || 0) - parseFloat(a.desde || 0);
+        });
+
+        for (var i = 0; i < tramosOrdenados.length; i++) {
+            var tramo = tramosOrdenados[i] || {desde: 0, precio: 0};
+            if (parseFloat(tramo.desde || 0) > 0 && parseFloat(tramo.precio || 0) > 0 && cantidadNum >= parseFloat(tramo.desde)) {
+                return parseFloat(tramo.precio);
+            }
+        }
+
+        return precioUnitario;
+    }
 
     function calculaPrecio(idProductoPrecio){
         if (!idProductoPrecio || idProductoPrecio === "") {
@@ -230,7 +257,8 @@ if ($producto['stockPieza'] && count($stock) > 0) { //si el producto usa stock p
         $('#idProductoStock').val(idProductoPrecio);
         var tempp = idProductoPrecio.split(',');
         var unidades = parseFloat(tempp[1]);
-        var total = unidades * precio;
+        var precioUnitario = precioUnitarioPorCantidad(unidades);
+        var total = unidades * precioUnitario;
         $('#precio').text(total.toFixed(2));
         $('#btnAgregarCarrito').prop('disabled', false);
     }
@@ -242,6 +270,12 @@ if ($producto['stockPieza'] && count($stock) > 0) { //si el producto usa stock p
 </script>
 <?php
 } else if (!$producto['stockPieza'] && $producto['stock'] > 0) { //si el producto no usa stock por pieza y TIENE stock
+    $precioUnit = obtenerPrecioBaseMayoristaProducto($producto);
+    $tramosMayoristas = [
+            ['desde' => (float)($producto['unidadesMayorista1'] ?? 0), 'precio' => (float)($producto['precioMayorista1'] ?? 0)],
+            ['desde' => (float)($producto['unidadesMayorista2'] ?? 0), 'precio' => (float)($producto['precioMayorista2'] ?? 0)],
+            ['desde' => (float)($producto['unidadesMayorista3'] ?? 0), 'precio' => (float)($producto['precioMayorista3'] ?? 0)]
+    ];
  ?>
  <div class="form-group">
     <label for="cantidad">Cantidad</label>
@@ -249,12 +283,30 @@ if ($producto['stockPieza'] && count($stock) > 0) { //si el producto usa stock p
     <small class="form-text text-muted">Disponible</small>
  </div>
  <script type="text/javascript">
-   var precio=<?php
-     $precioUnit = (float)$producto['precioMayorista'];
-     if ((float)$producto['precioUsdMayorista']>0) { $precioUnit = (float)$producto['precioUsdMayorista'] * (float)$config['cambioUsd']; }
-     echo json_encode($precioUnit);
-   ?>;
+   var precio=<?=json_encode($precioUnit);?>;
+   var tramosMayoristas=<?=json_encode($tramosMayoristas);?>;
    var stockDisponible = <?=$producto['stock']?>;
+
+function precioUnitarioPorCantidad(cantidad) {
+    var cantidadNum = parseFloat(cantidad);
+    if (isNaN(cantidadNum) || cantidadNum <= 0) {
+        cantidadNum = 1;
+    }
+
+    var precioUnitario = parseFloat(precio) || 0;
+    var tramosOrdenados = (tramosMayoristas || []).slice().sort(function(a, b) {
+        return parseFloat(b.desde || 0) - parseFloat(a.desde || 0);
+    });
+
+    for (var i = 0; i < tramosOrdenados.length; i++) {
+        var tramo = tramosOrdenados[i] || {desde: 0, precio: 0};
+        if (parseFloat(tramo.desde || 0) > 0 && parseFloat(tramo.precio || 0) > 0 && cantidadNum >= parseFloat(tramo.desde)) {
+            return parseFloat(tramo.precio);
+        }
+    }
+
+    return precioUnitario;
+}
    
 window.onload = function() {
     calculaPrecioUn(1);
@@ -274,7 +326,8 @@ function calculaPrecioUn(cantidad){
         cantidad = 1;
     }
     
-    var total = cantidad * precio;
+    var precioUnitario = precioUnitarioPorCantidad(cantidad);
+    var total = cantidad * precioUnitario;
     $('#precio').text(total.toFixed(2));
 }
 

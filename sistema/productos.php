@@ -23,10 +23,6 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['destacado']) ){
 
 }
 
-if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['enviar_tv']) ){
-  setProductoEnTv($_POST['enviar_tv'], $_POST['idProducto']);
-}
-
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['eliminar']) ){
 
 
@@ -43,6 +39,13 @@ if ($resu) {
   #example1 td.col-precio {
     min-width: 170px;
     width: 170px;
+    white-space: nowrap;
+  }
+
+  #example1 th.col-precio-costo,
+  #example1 td.col-precio-costo {
+    min-width: 120px;
+    width: 120px;
     white-space: nowrap;
   }
 
@@ -111,15 +114,15 @@ if ($resu) {
               <table id="example1" class="table table-sm table-bordered table-hover table-striped">
                 <thead class="bg-dark">
                 <tr>
-                  <th style="width: 50px;">Foto</th>
-                  <th>Nombre</th>
+                  <th style="width: 50px;">Foto</th>                    <th style="width: 110px;">Codigo</th>                  <th>Nombre</th>
                   <th>Detalle</th>
                   <th class="col-precio">Precio $</th>
+                  <th class="col-precio-costo">Precio costo</th>
                   <th style="width: 80px;">Stock</th>
                   <th style="width: 70px;">Activo</th>
                   <th style="width: 90px;">Destacado</th>
                   <th style="width: 70px;">Tienda</th>
-                  <th style="width: 150px;">Acciones</th>
+                  <th style="width: 260px;">Acciones</th>
                 </tr>
                 </thead>
                 <tbody></tbody>
@@ -144,10 +147,449 @@ if ($resu) {
     </section>
     <!-- /.content -->
   </div>
- <?php  include('inc/footer.php');
+<?php  include('inc/footer.php');
 ?>
+
+<div class="modal fade" id="modal-precio-proveedor" tabindex="-1" role="dialog">
+  <div class="modal-dialog modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header bg-secondary text-white">
+        <h5 class="modal-title"><i class="fas fa-truck"></i> Precios por proveedor: <span id="mpp-nombre-producto"></span></h5>
+        <button type="button" class="close text-white" data-dismiss="modal"><span>&times;</span></button>
+      </div>
+      <div class="modal-body">
+        <div class="alert alert-light border mb-3" id="mpp-referencia" style="font-size:13px;"></div>
+
+        <h6 class="font-weight-bold mb-2">Precios de costo asignados</h6>
+        <div id="mpp-tabla-wrap">
+          <table class="table table-sm table-bordered" id="mpp-tabla">
+            <thead class="thead-light">
+              <tr>
+                <th>Proveedor</th>
+                <th style="width:130px;">Precio $</th>
+                <th style="width:120px;">Precio USD</th>
+                <th>Notas</th>
+                <th style="width:100px;">Modificado</th>
+                <th style="width:60px;"></th>
+              </tr>
+            </thead>
+            <tbody id="mpp-tbody">
+              <tr><td colspan="6" class="text-center text-muted">Cargando...</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <hr>
+
+        <h6 class="font-weight-bold mb-2">Agregar / editar precio para un proveedor</h6>
+        <div class="form-row align-items-end">
+          <div class="col-md-4 form-group mb-2">
+            <label class="small mb-1">Proveedor</label>
+            <input type="text" class="form-control form-control-sm mb-1" id="mpp-buscar-proveedor" placeholder="Buscar proveedor..." autocomplete="off">
+            <select class="form-control form-control-sm" id="mpp-select-proveedor" size="4" style="height:auto;">
+              <option value="">Seleccionar...</option>
+            </select>
+          </div>
+          <div class="col-md-2 form-group mb-2">
+            <label class="small mb-1">Precio $ <small class="text-danger">*</small></label>
+            <input type="number" class="form-control form-control-sm" id="mpp-precio" min="0" step="0.01" placeholder="0.00">
+          </div>
+          <div class="col-md-2 form-group mb-2">
+            <label class="small mb-1">Precio USD <small class="text-muted">(opcional)</small></label>
+            <input type="number" class="form-control form-control-sm" id="mpp-precio-usd" min="0" step="0.01" placeholder="0.00">
+          </div>
+          <div class="col-md-3 form-group mb-2">
+            <label class="small mb-1">Notas</label>
+            <input type="text" class="form-control form-control-sm" id="mpp-notas" maxlength="200" placeholder="Opcional">
+          </div>
+          <div class="col-md-1 form-group mb-2">
+            <button class="btn btn-success btn-sm btn-block" id="mpp-btn-guardar" title="Guardar"><i class="fas fa-save"></i></button>
+          </div>
+        </div>
+        <div class="alert alert-info py-1 px-2 mb-0" style="font-size:12px;">
+          <i class="fas fa-info-circle"></i> Al guardar, el <strong>Precio Costo</strong> del producto se actualiza con el precio ingresado.
+        </div>
+        <div id="mpp-msg" class="mt-1" style="min-height:22px;font-size:13px;"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="modal-precio-cliente" tabindex="-1" role="dialog">
+  <div class="modal-dialog modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header bg-warning">
+        <h5 class="modal-title"><i class="fas fa-user-tag"></i> Precios por cliente: <span id="mpc-nombre-producto"></span></h5>
+        <button type="button" class="close" data-dismiss="modal"><span>&times;</span></button>
+      </div>
+      <div class="modal-body">
+        <div class="alert alert-light border mb-3" id="mpc-referencia" style="font-size:13px;"></div>
+
+        <h6 class="font-weight-bold mb-2">Precios especiales asignados</h6>
+        <div id="mpc-tabla-wrap">
+          <table class="table table-sm table-bordered" id="mpc-tabla">
+            <thead class="thead-light">
+              <tr>
+                <th>Cliente</th>
+                <th style="width:130px;">Precio fijo</th>
+                <th style="width:110px;">Descuento %</th>
+                <th>Notas</th>
+                <th style="width:60px;"></th>
+              </tr>
+            </thead>
+            <tbody id="mpc-tbody">
+              <tr><td colspan="5" class="text-center text-muted">Cargando...</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <hr>
+
+        <h6 class="font-weight-bold mb-2">Agregar / editar precio para un cliente</h6>
+        <div class="form-row align-items-end">
+          <div class="col-md-4 form-group mb-2">
+            <label class="small mb-1">Cliente</label>
+            <input type="text" class="form-control form-control-sm mb-1" id="mpc-buscar-cliente" placeholder="Buscar cliente..." autocomplete="off">
+            <select class="form-control form-control-sm" id="mpc-select-cliente" size="4" style="height:auto;">
+              <option value="">Seleccionar cliente...</option>
+            </select>
+          </div>
+          <div class="col-md-2 form-group mb-2">
+            <label class="small mb-1">Precio fijo <small class="text-muted">(vacío = no aplica)</small></label>
+            <input type="number" class="form-control form-control-sm" id="mpc-precio" min="0" step="0.01" placeholder="0.00">
+          </div>
+          <div class="col-md-2 form-group mb-2">
+            <label class="small mb-1">Descuento %</label>
+            <input type="number" class="form-control form-control-sm" id="mpc-descuento" min="0" max="100" step="0.01" value="0">
+          </div>
+          <div class="col-md-3 form-group mb-2">
+            <label class="small mb-1">Notas</label>
+            <input type="text" class="form-control form-control-sm" id="mpc-notas" maxlength="200" placeholder="Opcional">
+          </div>
+          <div class="col-md-1 form-group mb-2">
+            <button class="btn btn-success btn-sm btn-block" id="mpc-btn-guardar" title="Guardar"><i class="fas fa-save"></i></button>
+          </div>
+        </div>
+        <div id="mpc-msg" class="mt-1" style="min-height:22px;font-size:13px;"></div>
+      </div>
+    </div>
+  </div>
+</div>
 <script type="text/javascript" src="js/js.js">
 
+</script>
+<script>
+(function () {
+  var mpcIdProducto = 0;
+  var mpcClientesCache = [];
+
+  function mpcMsg(txt, tipo) {
+    var $m = jQuery('#mpc-msg');
+    $m.html('<span class="text-' + (tipo || 'success') + '">' + txt + '</span>');
+    if (tipo !== 'danger') setTimeout(function () { $m.html(''); }, 3000);
+  }
+
+  function mpcEsc(str) {
+    return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function mpcRenderTabla(precios) {
+    if (!precios.length) {
+      jQuery('#mpc-tbody').html('<tr><td colspan="5" class="text-center text-muted">Sin precios especiales asignados</td></tr>');
+      return;
+    }
+    var html = '';
+    jQuery.each(precios, function (_, p) {
+      html += '<tr data-id="' + p.idPrecioCliente + '">'
+        + '<td>' + mpcEsc(p.nombreCliente) + '</td>'
+        + '<td>' + (p.precio !== null && p.precio !== '' ? '$' + parseFloat(p.precio).toFixed(2) : '<span class="text-muted">—</span>') + '</td>'
+        + '<td>' + (parseFloat(p.descuentoPct || 0) > 0 ? parseFloat(p.descuentoPct).toFixed(2) + '%' : '—') + '</td>'
+        + '<td><small>' + mpcEsc(p.notas || '') + '</small></td>'
+        + '<td class="text-center">'
+        + '<button class="btn btn-xs btn-outline-primary mr-1 mpc-btn-editar" data-cliente="' + p.idCliente + '" data-precio="' + (p.precio || '') + '" data-descuento="' + (p.descuentoPct || 0) + '" data-notas="' + mpcEsc(p.notas || '') + '" title="Editar"><i class="fas fa-pen"></i></button>'
+        + '<button class="btn btn-xs btn-outline-danger mpc-btn-borrar" data-precio-id="' + p.idPrecioCliente + '" title="Borrar"><i class="fas fa-trash"></i></button>'
+        + '</td></tr>';
+    });
+    jQuery('#mpc-tbody').html(html);
+  }
+
+  function mpcCargar(idProducto, nombreProducto) {
+    mpcIdProducto = idProducto;
+    jQuery('#mpc-nombre-producto').text(nombreProducto);
+    jQuery('#mpc-tbody').html('<tr><td colspan="5" class="text-center text-muted"><i class="fas fa-spinner fa-spin"></i> Cargando...</td></tr>');
+    jQuery('#mpc-referencia').html('');
+    jQuery('#mpc-select-cliente').html('<option value="">Seleccionar cliente...</option>');
+    jQuery('#mpc-msg').html('');
+
+    jQuery.get('ajax_precios_cliente.php', { accion: 'cargar_producto', idProducto: idProducto }, function (data) {
+      if (!data.ok) {
+        mpcMsg('Error: ' + (data.msg || 'Error desconocido'), 'danger');
+        return;
+      }
+
+      if (data.producto) {
+        jQuery('#mpc-referencia').html(
+          '<strong>Precio minorista:</strong> $' + parseFloat(data.producto.precio || 0).toFixed(2)
+          + ' &nbsp;|&nbsp; <strong>Mayorista:</strong> $' + parseFloat(data.producto.precioMayorista || 0).toFixed(2)
+        );
+      }
+
+      mpcClientesCache = data.clientes || [];
+      var opts = '';
+      jQuery.each(mpcClientesCache, function (_, c) {
+        opts += '<option value="' + c.idCliente + '">' + mpcEsc(c.nombre) + '</option>';
+      });
+      jQuery('#mpc-select-cliente').html(opts || '<option value="">Sin clientes</option>');
+      jQuery('#mpc-buscar-cliente').val('');
+      mpcRenderTabla(data.precios || []);
+    }, 'json').fail(function () {
+      mpcMsg('Error de red', 'danger');
+    });
+  }
+
+  jQuery('#mpc-buscar-cliente').on('input', function () {
+    var q = jQuery(this).val().toLowerCase().trim();
+    var $sel = jQuery('#mpc-select-cliente');
+    $sel.empty();
+    var lista = q === '' ? mpcClientesCache : mpcClientesCache.filter(function (c) {
+      return c.nombre.toLowerCase().indexOf(q) !== -1;
+    });
+    if (!lista.length) {
+      $sel.append('<option value="">Sin resultados</option>');
+      return;
+    }
+    jQuery.each(lista, function (_, c) {
+      $sel.append('<option value="' + c.idCliente + '">' + mpcEsc(c.nombre) + '</option>');
+    });
+  });
+
+  jQuery(document).on('click', '.btn-precio-cliente', function () {
+    var id = jQuery(this).data('id');
+    var nombre = jQuery(this).data('nombre');
+    jQuery('#mpc-select-cliente').val('');
+    jQuery('#mpc-precio').val('');
+    jQuery('#mpc-descuento').val('0');
+    jQuery('#mpc-notas').val('');
+    jQuery('#modal-precio-cliente').modal('show');
+    mpcCargar(id, nombre);
+  });
+
+  jQuery('#mpc-btn-guardar').on('click', function (e) {
+    e.preventDefault();
+    var idCliente = jQuery('#mpc-select-cliente').val();
+    if (!idCliente) {
+      mpcMsg('Seleccioná un cliente', 'warning');
+      return;
+    }
+    var precio = jQuery('#mpc-precio').val();
+    var descuento = jQuery('#mpc-descuento').val() || 0;
+    var notas = jQuery('#mpc-notas').val();
+
+    jQuery('#mpc-btn-guardar').prop('disabled', true);
+    jQuery.post('ajax_precios_cliente.php', {
+      accion: 'guardar',
+      idProducto: mpcIdProducto,
+      idCliente: idCliente,
+      precio: precio,
+      descuentoPct: descuento,
+      notas: notas
+    }, function (data) {
+      jQuery('#mpc-btn-guardar').prop('disabled', false);
+      if (!data.ok) {
+        mpcMsg('Error: ' + (data.msg || '?'), 'danger');
+        return;
+      }
+      mpcMsg('Guardado correctamente');
+      jQuery('#mpc-select-cliente').val('');
+      jQuery('#mpc-precio').val('');
+      jQuery('#mpc-descuento').val('0');
+      jQuery('#mpc-notas').val('');
+      mpcCargar(mpcIdProducto, jQuery('#mpc-nombre-producto').text());
+    }, 'json').fail(function () {
+      jQuery('#mpc-btn-guardar').prop('disabled', false);
+      mpcMsg('Error de red', 'danger');
+    });
+  });
+
+  jQuery(document).on('click', '.mpc-btn-editar', function () {
+    jQuery('#mpc-select-cliente').val(jQuery(this).data('cliente'));
+    jQuery('#mpc-precio').val(jQuery(this).data('precio'));
+    jQuery('#mpc-descuento').val(jQuery(this).data('descuento'));
+    jQuery('#mpc-notas').val(jQuery(this).data('notas'));
+  });
+
+  jQuery(document).on('click', '.mpc-btn-borrar', function () {
+    var idPrecioCliente = jQuery(this).data('precio-id');
+    if (!confirm('¿Eliminar este precio especial?')) return;
+    jQuery.post('ajax_precios_cliente.php', { accion: 'borrar', idPrecioCliente: idPrecioCliente }, function (data) {
+      if (!data.ok) {
+        mpcMsg('Error al borrar', 'danger');
+        return;
+      }
+      mpcMsg('Eliminado');
+      mpcCargar(mpcIdProducto, jQuery('#mpc-nombre-producto').text());
+    }, 'json');
+  });
+})();
+</script>
+<script>
+(function () {
+  var mppIdProducto = 0;
+  var mppProveedoresCache = [];
+
+  function mppMsg(txt, tipo) {
+    var $m = jQuery('#mpp-msg');
+    $m.html('<span class="text-' + (tipo || 'success') + '">' + txt + '</span>');
+    if (tipo !== 'danger') setTimeout(function () { $m.html(''); }, 3000);
+  }
+
+  function mppEsc(str) {
+    return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function mppRenderSelect(q) {
+    var $sel = jQuery('#mpp-select-proveedor');
+    $sel.empty();
+    var lista = q === '' ? mppProveedoresCache : mppProveedoresCache.filter(function (p) {
+      return p.nombre.toLowerCase().indexOf(q) !== -1;
+    });
+    if (!lista.length) {
+      $sel.append('<option value="">Sin resultados</option>');
+      return;
+    }
+    jQuery.each(lista, function (_, p) {
+      $sel.append('<option value="' + p.idProveedor + '">' + mppEsc(p.nombre) + '</option>');
+    });
+  }
+
+  function mppRenderTabla(precios) {
+    if (!precios.length) {
+      jQuery('#mpp-tbody').html('<tr><td colspan="6" class="text-center text-muted">Sin precios de costo asignados</td></tr>');
+      return;
+    }
+    var html = '';
+    jQuery.each(precios, function (_, p) {
+      html += '<tr data-id="' + p.idPrecioProveedor + '">'
+        + '<td>' + mppEsc(p.nombreProveedor) + '</td>'
+        + '<td><strong>$' + parseFloat(p.precio || 0).toFixed(2) + '</strong></td>'
+        + '<td>' + (p.precioUsd !== null && p.precioUsd !== '' ? 'USD ' + parseFloat(p.precioUsd).toFixed(2) : '<span class="text-muted">—</span>') + '</td>'
+        + '<td><small>' + mppEsc(p.notas || '') + '</small></td>'
+        + '<td><small>' + mppEsc(p.fechaModificacion || '') + '</small></td>'
+        + '<td class="text-center">'
+        + '<button class="btn btn-xs btn-outline-primary mr-1 mpp-btn-editar" data-proveedor="' + p.idProveedor + '" data-precio="' + (p.precio || '') + '" data-precio-usd="' + (p.precioUsd || '') + '" data-notas="' + mppEsc(p.notas || '') + '" title="Editar"><i class="fas fa-pen"></i></button>'
+        + '<button class="btn btn-xs btn-outline-danger mpp-btn-borrar" data-precio-id="' + p.idPrecioProveedor + '" title="Borrar"><i class="fas fa-trash"></i></button>'
+        + '</td></tr>';
+    });
+    jQuery('#mpp-tbody').html(html);
+  }
+
+  function mppCargar(idProducto, nombreProducto) {
+    mppIdProducto = idProducto;
+    jQuery('#mpp-nombre-producto').text(nombreProducto);
+    jQuery('#mpp-tbody').html('<tr><td colspan="6" class="text-center text-muted"><i class="fas fa-spinner fa-spin"></i> Cargando...</td></tr>');
+    jQuery('#mpp-referencia').html('');
+    jQuery('#mpp-select-proveedor').html('<option value="">Seleccionar...</option>');
+    jQuery('#mpp-msg').html('');
+
+    jQuery.get('ajax_precios_proveedor.php', { accion: 'cargar_producto', idProducto: idProducto }, function (data) {
+      if (!data.ok) {
+        mppMsg('Error: ' + (data.msg || 'Error desconocido'), 'danger');
+        return;
+      }
+
+      if (data.producto) {
+        jQuery('#mpp-referencia').html(
+          '<strong>Precio minorista:</strong> $' + parseFloat(data.producto.precio || 0).toFixed(2)
+          + ' &nbsp;|&nbsp; <strong>Mayorista:</strong> $' + parseFloat(data.producto.precioMayorista || 0).toFixed(2)
+          + ' &nbsp;|&nbsp; <strong>Costo actual:</strong> $' + parseFloat(data.producto.precioCosto || 0).toFixed(2)
+        );
+      }
+
+      mppProveedoresCache = data.proveedores || [];
+      mppRenderSelect('');
+      jQuery('#mpp-buscar-proveedor').val('');
+      mppRenderTabla(data.precios || []);
+    }, 'json').fail(function () {
+      mppMsg('Error de red', 'danger');
+    });
+  }
+
+  jQuery('#mpp-buscar-proveedor').on('input', function () {
+    mppRenderSelect(jQuery(this).val().toLowerCase().trim());
+  });
+
+  jQuery(document).on('click', '.btn-precio-proveedor', function () {
+    var id = jQuery(this).data('id');
+    var nombre = jQuery(this).data('nombre');
+    jQuery('#mpp-select-proveedor').val('');
+    jQuery('#mpp-precio').val('');
+    jQuery('#mpp-precio-usd').val('');
+    jQuery('#mpp-notas').val('');
+    jQuery('#modal-precio-proveedor').modal('show');
+    mppCargar(id, nombre);
+  });
+
+  jQuery('#mpp-btn-guardar').on('click', function (e) {
+    e.preventDefault();
+    var idProveedor = jQuery('#mpp-select-proveedor').val();
+    if (!idProveedor) {
+      mppMsg('Seleccioná un proveedor', 'warning');
+      return;
+    }
+    var precio = jQuery('#mpp-precio').val();
+    if (!precio || parseFloat(precio) <= 0) {
+      mppMsg('El precio $ es obligatorio', 'warning');
+      return;
+    }
+    var precioUsd = jQuery('#mpp-precio-usd').val();
+    var notas = jQuery('#mpp-notas').val();
+
+    jQuery('#mpp-btn-guardar').prop('disabled', true);
+    jQuery.post('ajax_precios_proveedor.php', {
+      accion: 'guardar_costo',
+      idProducto: mppIdProducto,
+      idProveedor: idProveedor,
+      precio: precio,
+      precioUsd: precioUsd,
+      notas: notas
+    }, function (data) {
+      jQuery('#mpp-btn-guardar').prop('disabled', false);
+      if (!data.ok) {
+        mppMsg('Error: ' + (data.msg || '?'), 'danger');
+        return;
+      }
+      mppMsg('Guardado. Precio costo del producto actualizado.');
+      jQuery('#mpp-select-proveedor').val('');
+      jQuery('#mpp-precio').val('');
+      jQuery('#mpp-precio-usd').val('');
+      jQuery('#mpp-notas').val('');
+      mppCargar(mppIdProducto, jQuery('#mpp-nombre-producto').text());
+    }, 'json').fail(function () {
+      jQuery('#mpp-btn-guardar').prop('disabled', false);
+      mppMsg('Error de red', 'danger');
+    });
+  });
+
+  jQuery(document).on('click', '.mpp-btn-editar', function () {
+    jQuery('#mpp-select-proveedor').val(jQuery(this).data('proveedor'));
+    jQuery('#mpp-precio').val(jQuery(this).data('precio'));
+    jQuery('#mpp-precio-usd').val(jQuery(this).data('precio-usd'));
+    jQuery('#mpp-notas').val(jQuery(this).data('notas'));
+  });
+
+  jQuery(document).on('click', '.mpp-btn-borrar', function () {
+    var idPrecioProveedor = jQuery(this).data('precio-id');
+    if (!confirm('¿Eliminar este precio de costo?')) return;
+    jQuery.post('ajax_precios_proveedor.php', { accion: 'borrar_costo', idPrecioProveedor: idPrecioProveedor }, function (data) {
+      if (!data.ok) {
+        mppMsg('Error al borrar', 'danger');
+        return;
+      }
+      mppMsg('Eliminado');
+      mppCargar(mppIdProducto, jQuery('#mpp-nombre-producto').text());
+    }, 'json');
+  });
+})();
 </script>
 <script>
 jQuery.fn.DataTable.ext.type.search.string = function ( data ) {
@@ -187,7 +629,7 @@ jQuery.fn.DataTable.ext.type.search.string = function ( data ) {
         serverSide: true,
         stateSave: true,
         pageLength: 25,
-        order: [[1, 'asc']],
+        order: [[2, 'asc']],
         ajax: {
           url: './ctrl/ctrl_productos.php',
           type: 'POST',
@@ -196,8 +638,8 @@ jQuery.fn.DataTable.ext.type.search.string = function ( data ) {
           }
         },
         columnDefs: [
-          { targets: [0,4,5,6,7,8], orderable: false, searchable: false },
-          { targets: [0,4,5,6,7], className: 'text-center' }
+          { targets: [0,6,7,8,9,10], orderable: false, searchable: false },
+          { targets: [0,5,6,7,8,9], className: 'text-center' }
         ],
       });
 
@@ -226,7 +668,6 @@ jQuery.fn.DataTable.ext.type.search.string = function ( data ) {
         const activo = parseInt(estado.activo || 0, 10) === 1;
         const tienda = parseInt(estado.tienda || 0, 10) === 1;
         const destacado = parseInt(estado.destacado || 0, 10) === 1;
-        const enTv = parseInt(estado.en_tv || 0, 10) === 1;
 
         const btnActivo = activo
           ? `<button type="button" class="btn btn-sm btn-success js-prod-action" data-action="activo" data-value="0" data-id="${id}" title="Activo - Click para desactivar"><i class="fas fa-check-circle"></i></button>`
@@ -242,25 +683,15 @@ jQuery.fn.DataTable.ext.type.search.string = function ( data ) {
             ? `<button type="button" class="btn btn-sm btn-warning js-prod-action" data-action="destacado" data-value="0" data-id="${id}" title="Destacado - Click para quitar"><i class="fas fa-star"></i></button>`
             : `<button type="button" class="btn btn-sm btn-outline-warning js-prod-action" data-action="destacado" data-value="1" data-id="${id}" title="No destacado - Click para destacar"><i class="far fa-star"></i></button>`);
 
-        const btnTv = enTv
-          ? `<button type="button" class="btn btn-sm btn-danger js-prod-action js-tv-btn" data-action="enviar_tv" data-value="0" data-id="${id}" title="Quitar de TV"><i class="fas fa-tv"></i></button>`
-          : `<button type="button" class="btn btn-sm btn-outline-danger js-prod-action js-tv-btn" data-action="enviar_tv" data-value="1" data-id="${id}" title="Enviar a TV"><i class="fas fa-tv"></i></button>`;
-
         const $cells = $row.children('td');
-        if ($cells.length >= 9) {
-          jQuery($cells[5]).html('<div class="col-ajax-activo">' + btnActivo + '</div>');
-          jQuery($cells[6]).html('<div class="col-ajax-destacado">' + btnDestacado + '</div>');
-          jQuery($cells[7]).html('<div class="col-ajax-tienda">' + btnTienda + '</div>');
-          const $acciones = jQuery($cells[8]);
-          const $tvWrap = $acciones.find('.js-tv-wrap');
-          if ($tvWrap.length) {
-            $tvWrap.html(btnTv);
-          }
+        if ($cells.length >= 11) {
+          jQuery($cells[7]).html('<div class="col-ajax-activo">' + btnActivo + '</div>');
+          jQuery($cells[8]).html('<div class="col-ajax-destacado">' + btnDestacado + '</div>');
+          jQuery($cells[9]).html('<div class="col-ajax-tienda">' + btnTienda + '</div>');
         } else {
           $row.find('.col-ajax-activo').html(btnActivo);
           $row.find('.col-ajax-destacado').html(btnDestacado);
           $row.find('.col-ajax-tienda').html(btnTienda);
-          $row.find('.js-tv-wrap').html(btnTv);
         }
       }
 

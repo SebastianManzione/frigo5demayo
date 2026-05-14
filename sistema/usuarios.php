@@ -239,6 +239,16 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['idUsuarioRol']) && iss
                     </div>
                   </div>
                 </div>
+                <div class="col-md-2">
+                  <div class="form-group">
+                    <label for="balVendorTipo">Tipo de venta</label>
+                    <select id="balVendorTipo" class="form-control">
+                      <option value="ambos">Ambos</option>
+                      <option value="minorista">Solo minorista</option>
+                      <option value="mayorista">Solo mayorista</option>
+                    </select>
+                  </div>
+                </div>
               </div>
 
               <div class="mb-3">
@@ -255,6 +265,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['idUsuarioRol']) && iss
                       <th>Nombre</th>
                       <th>Color</th>
                       <th>Ícono</th>
+                      <th>Tipo</th>
                       <th>Activo</th>
                       <th>Acción</th>
                     </tr>
@@ -297,6 +308,7 @@ $(document).ready(function() {
       $('#balVendorNombre').val('');
       $('#balVendorColor').val('#667EEA');
       $('#balVendorIcon').val('fas fa-user-circle');
+      $('#balVendorTipo').val('ambos');
       $('#balVendorActivo').prop('checked', true);
     }
 
@@ -308,6 +320,7 @@ $(document).ready(function() {
           <td>${v.nombre || ''}</td>
           <td><span style="display:inline-block;width:14px;height:14px;border-radius:999px;border:1px solid #ddd;vertical-align:middle;margin-right:6px;background:${v.color_hex || '#667EEA'}"></span>${v.color_hex || '#667EEA'}</td>
           <td><i class="${v.icono || 'fas fa-user-circle'}"></i> ${v.icono || 'fas fa-user-circle'}</td>
+          <td>${v.tipo === 'mayorista' ? '<b>Mayorista</b>' : v.tipo === 'minorista' ? '<b>Minorista</b>' : 'Ambos'}</td>
           <td>${parseInt(v.activo, 10) ? 'Sí' : 'No'}</td>
           <td><button type="button" class="btn btn-info btn-xs bal-edit-vendedor" data-json="${encodeURIComponent(JSON.stringify(v))}"><i class="fas fa-edit"></i> Editar</button></td>
         </tr>
@@ -323,6 +336,7 @@ $(document).ready(function() {
         $('#balVendorNombre').val(v.nombre || '');
         $('#balVendorColor').val(v.color_hex || '#667EEA');
         $('#balVendorIcon').val(v.icono || 'fas fa-user-circle');
+        $('#balVendorTipo').val(v.tipo || 'ambos');
         $('#balVendorActivo').prop('checked', !!parseInt(v.activo, 10));
       });
     }
@@ -346,6 +360,7 @@ $(document).ready(function() {
         nombre: $('#balVendorNombre').val(),
         color_hex: $('#balVendorColor').val(),
         icono: $('#balVendorIcon').val(),
+        tipo: $('#balVendorTipo').val(),
         activo: $('#balVendorActivo').is(':checked')
       };
 

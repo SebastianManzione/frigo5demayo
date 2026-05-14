@@ -214,6 +214,37 @@ try {
             break;
 
         // ------------------------------------------------------------------
+        case 'liberar_pedido':
+            $idPedidoPrep = (int)($_POST['idPedidoPrep'] ?? 0);
+            $idCajero     = (int)($_POST['idCajero'] ?? 0);
+            if ($idPedidoPrep <= 0) salir(false, null, 'ID inválido');
+
+            // Libera la reserva del pedido
+            $stmt = $pdo->prepare("UPDATE pedidos_preparacion
+                SET reservado_por_cajero_id = NULL,
+                    reservado_por_cajero_nombre = NULL,
+                    reservado_at = NULL
+                WHERE idPedidoPrep = ?");
+            $stmt->execute([$idPedidoPrep]);
+
+            // También libera la balmanz_venta vinculada a este pedido (si existe)
+            try {
+                $colsV = $pdo->query("SHOW COLUMNS FROM balmanz_ventas LIKE 'id_pedido_prep'")->fetchAll();
+                if (!empty($colsV)) {
+                    $stmtV = $pdo->prepare("UPDATE balmanz_ventas
+                        SET reservado_por_cajero_id = NULL,
+                            reservado_por_cajero_nombre = NULL,
+                            reservado_at = NULL
+                        WHERE id_pedido_prep = ?
+                          AND estado_cobro IN ('pendiente','parcial')");
+                    $stmtV->execute([$idPedidoPrep]);
+                }
+            } catch (Throwable $e) { /* columna no existe aún, ignorar */ }
+
+            salir(true, ['idPedidoPrep' => $idPedidoPrep]);
+            break;
+
+        // ------------------------------------------------------------------
         case 'actualizar_item_cantidad':
             $idPedidoPrep = (int)($_POST['idPedidoPrep'] ?? 0);
             $idDetalle = (int)($_POST['idDetalle'] ?? 0);
@@ -415,10 +446,15 @@ try {
                 $dup->execute([$idPedidoPrep]);
                 $dupRow = $dup->fetch(PDO::FETCH_ASSOC);
                 if ($dupRow) {
-                    $reservaVentaExistente = reservarRegistroPdo($pdo, 'balmanz_ventas', 'venta_id', (string)$dupRow['venta_id'], false, $idCajero, $nombreCajero, "estado_cobro IN ('pendiente','parcial')", 'La venta');
-                    if (empty($reservaVentaExistente['ok'])) {
-                        salir(false, null, $reservaVentaExistente['mensaje'] ?? 'La venta ya está tomada por otro cajero');
-                    }
+                    // Ya ganamos la reserva del pedido: forzar la toma de la venta vinculada
+                    // sin importar quién la tenía reservada antes.
+                    $pdo->prepare("UPDATE balmanz_ventas
+                        SET reservado_por_cajero_id = ?,
+                            reservado_por_cajero_nombre = ?,
+                            reservado_at = NOW()
+                        WHERE venta_id = ?
+                          AND estado_cobro IN ('pendiente','parcial')")
+                        ->execute([$idCajero, $nombreCajero, (string)$dupRow['venta_id']]);
                     salir(true, ['venta_id' => $dupRow['venta_id'], 'ya_existia' => true]);
                 }
             }

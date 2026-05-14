@@ -432,6 +432,7 @@ function getFotosProducto($idProducto){
     $data=["en_tv" => ((int)$enTv > 0 ? 1 : 0)];
     insertarOActualizar($data,'productos', "idProducto", $idProducto);
   }
+
 function setProductoTienda($tienda, $idProducto){
     $data=["tienda"=>$tienda];
     insertarOActualizar($data,'productos', "idProducto", $idProducto);

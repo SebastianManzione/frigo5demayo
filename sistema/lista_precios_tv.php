@@ -6,17 +6,47 @@ $tvHideHeader = isset($_GET['hide_header']) && (string)$_GET['hide_header'] === 
 $tvTemaForzadoRaw = strtolower(trim((string)($_GET['tema'] ?? '')));
 $tvTemaForzado = in_array($tvTemaForzadoRaw, ['oscuro', 'claro'], true) ? $tvTemaForzadoRaw : '';
 
+// Leer fuente de multimedia desde la config efectiva de la TV
+$tvMediaFuente = 'propia'; // default: solo multimedia propia de esta TV
+if ($tvId !== '') {
+  $balmanzCfgRaw = @file_get_contents(__DIR__ . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . 'balmanz_config.json');
+  if ($balmanzCfgRaw !== false) {
+    $balmanzCfgParsed = json_decode($balmanzCfgRaw, true);
+    if (is_array($balmanzCfgParsed)) {
+      // Fuente global (fallback)
+      $tvMediaFuente = strtolower(trim((string)($balmanzCfgParsed['tv_media_fuente'] ?? 'propia')));
+      // Override por TV específica
+      $tvsCfgParsed = is_array($balmanzCfgParsed['tvs'] ?? null) ? $balmanzCfgParsed['tvs'] : [];
+      if (isset($tvsCfgParsed[$tvId]) && is_array($tvsCfgParsed[$tvId])) {
+        $entryParsed = $tvsCfgParsed[$tvId];
+        $overrideParsed = (isset($entryParsed['config']) && is_array($entryParsed['config'])) ? $entryParsed['config'] : $entryParsed;
+        if (isset($overrideParsed['tv_media_fuente'])) {
+          $tvMediaFuente = strtolower(trim((string)$overrideParsed['tv_media_fuente']));
+        }
+      }
+    }
+  }
+  if (!in_array($tvMediaFuente, ['propia', 'global', 'ambas'], true)) {
+    $tvMediaFuente = 'propia';
+  }
+}
+
+$tvSpotBaseDir = __DIR__ . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'tv_spotlight';
 $tvSpotDirs = [];
 if ($tvId !== '') {
-  $tvSpotDirs[] = [
-    'dir' => __DIR__ . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'tv_spotlight' . DIRECTORY_SEPARATOR . $tvId,
-    'url' => 'uploads/tv_spotlight/' . rawurlencode($tvId) . '/',
-  ];
+  if ($tvMediaFuente === 'propia' || $tvMediaFuente === 'ambas') {
+    $tvSpotDirs[] = [
+      'dir' => $tvSpotBaseDir . DIRECTORY_SEPARATOR . $tvId,
+      'url' => 'uploads/tv_spotlight/' . rawurlencode($tvId) . '/',
+    ];
+  }
+  if ($tvMediaFuente === 'global' || $tvMediaFuente === 'ambas') {
+    $tvSpotDirs[] = [
+      'dir' => $tvSpotBaseDir . DIRECTORY_SEPARATOR . 'global',
+      'url' => 'uploads/tv_spotlight/global/',
+    ];
+  }
 }
-$tvSpotDirs[] = [
-  'dir' => __DIR__ . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'tv_spotlight',
-  'url' => 'uploads/tv_spotlight/',
-];
 
 $tvSpotAllowed = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'mp4', 'webm', 'ogv', 'mov'];
 $tvSpotVideo = ['mp4', 'webm', 'ogv', 'mov'];
@@ -906,6 +936,28 @@ body.tv-theme-claro .tv-prod-thumb {
 .tv-spotlight.is-destacado .tv-spotlight-price {
   color: #f0dfad;
 }
+/* Sin foto: layout de una sola columna centrada */
+.tv-spotlight.is-no-media .tv-spotlight-card {
+  grid-template-columns: 1fr;
+  max-width: min(860px, 92vw);
+  text-align: center;
+  padding: 48px 52px;
+}
+.tv-spotlight.is-no-media .tv-spotlight-media {
+  display: none;
+}
+.tv-spotlight.is-no-media .tv-spotlight-content {
+  text-align: center;
+}
+.tv-spotlight.is-no-media .tv-spotlight-tag {
+  display: inline-block;
+}
+.tv-spotlight.is-no-media .tv-spotlight-name {
+  font-size: clamp(38px, 5.5vw, 88px);
+}
+.tv-spotlight.is-no-media .tv-spotlight-price {
+  font-size: clamp(48px, 7vw, 110px);
+}
 .tv-spotlight-name {
   font-size: clamp(46px, 6.2vw, 100px);
   font-weight: 900;
@@ -1164,7 +1216,7 @@ let scrollAnimationId = null;
 let scrollLastTs = 0;
 let scrollIntervalId = null;
 let refreshIntervalId = null;
-let currentRefreshMs = 60000;
+let currentRefreshMs = 15000;
 let spotlightIntervalId = null;
 let spotlightNextTimeout = null;
 let spotlightHideTimeout = null;
@@ -1393,9 +1445,11 @@ function renderMarquesina(config) {
 function renderPrecios(data) {
   const grupos = data.grupos || {};
   const cfg = data.config || {};
+  const filtroFuente = String(data.filtro || '');
+  const usarFiltroPorTv = filtroFuente === 'tv_productos';
   const tvActual = data.tv || null;
   window.__tvConfigActual = cfg;
-  const nextRefreshMs = Math.max(5000, parseInt(cfg.tv_refresh_ms || 60000, 10) || 60000);
+  const nextRefreshMs = Math.max(5000, parseInt(cfg.tv_refresh_ms || 15000, 10) || 15000);
   if (nextRefreshMs !== currentRefreshMs || !refreshIntervalId) {
     currentRefreshMs = nextRefreshMs;
     programarAutoRefresh();
@@ -1436,7 +1490,7 @@ function renderPrecios(data) {
       </thead>
       <tbody>
         ${categorias.map(cat => {
-          const rows = (Array.isArray(grupos[cat]) ? grupos[cat] : []).filter(p => !!p.en_tv);
+          const rows = (Array.isArray(grupos[cat]) ? grupos[cat] : []).filter(p => usarFiltroPorTv ? true : !!p.en_tv);
           if (!rows.length) return '';
           const filasCat = rows.map(p => {
             const cls = p.oferta ? 'oferta-row' : (p.destacado ? 'destacado-row' : '');
@@ -1581,7 +1635,7 @@ function mostrarSpotlightProducto(prod) {
     spotlightHideTimeout = null;
   }
 
-  wrap.classList.remove('is-hiding', 'is-offer', 'is-destacado', 'is-long-name', 'is-very-long-name', 'is-long-price', 'is-very-long-price', 'is-text-heavy', 'is-media-only');
+  wrap.classList.remove('is-hiding', 'is-offer', 'is-destacado', 'is-long-name', 'is-very-long-name', 'is-long-price', 'is-very-long-price', 'is-text-heavy', 'is-media-only', 'is-no-media');
   wrap.classList.add(prod.oferta ? 'is-offer' : 'is-destacado');
 
   const tagEl = wrap.querySelector('.tv-spotlight-tag');
@@ -1661,7 +1715,7 @@ function mostrarSpotlightProducto(prod) {
         media.innerHTML = `<div class="tv-spotlight-media-bg" style="background-image:url('${safeUrl}')"></div><img src="${esc(foto)}" alt="${esc(nombreSpot || 'Producto')}" onerror="this.closest('.tv-spotlight-media').innerHTML='<div class=\'tv-spotlight-media-fallback\'><i class=\'fas fa-image\'></i></div>'">`;
       }
     } else {
-      media.innerHTML = '<div class="tv-spotlight-media-fallback"><i class="fas fa-image"></i></div>';
+      wrap.classList.add('is-no-media');
     }
   }
 
@@ -1697,7 +1751,7 @@ function ocultarSpotlight() {
 
   wrap.classList.add('is-hiding');
   setTimeout(() => {
-    wrap.classList.remove('show', 'is-hiding', 'is-offer', 'is-destacado', 'is-long-name', 'is-very-long-name', 'is-long-price', 'is-very-long-price', 'is-text-heavy', 'is-media-only');
+    wrap.classList.remove('show', 'is-hiding', 'is-offer', 'is-destacado', 'is-long-name', 'is-very-long-name', 'is-long-price', 'is-very-long-price', 'is-text-heavy', 'is-media-only', 'is-no-media');
   }, 320);
 }
 
@@ -1824,7 +1878,25 @@ function detenerScrollGrid() {
 }
 
 // ───── FETCH Y CICLO ─────
+let _ultimaFirmaPrecios = '';
+let _fetchPreciosEnCurso = false;
+
+function _firmarPrecios(data) {
+  try {
+    const grupos = data.grupos || {};
+    const items = [];
+    for (const cat of Object.keys(grupos).sort()) {
+      for (const p of (grupos[cat] || [])) {
+        items.push(p.nombre + '|' + p.precio + '|' + (p.precio_anterior || '') + '|' + (p.en_tv ? '1' : '0'));
+      }
+    }
+    return items.join(';;');
+  } catch { return ''; }
+}
+
 async function cargarPrecios() {
+  if (_fetchPreciosEnCurso) return;
+  _fetchPreciosEnCurso = true;
   try {
     const r = await fetch(buildApiUrl('lista_precios'), { cache: 'no-store' });
     const d = await r.json();
@@ -1833,16 +1905,38 @@ async function cargarPrecios() {
       const body = document.getElementById('tvListContainer');
       if (body) body.innerHTML =
         '<div class="tv-loading" style="color:#f97316;">Sin datos de precios</div>';
+      _ultimaFirmaPrecios = '';
       return;
     }
-    renderPrecios(d.data);
+    const firma = _firmarPrecios(d.data);
+    if (firma !== _ultimaFirmaPrecios) {
+      _ultimaFirmaPrecios = firma;
+      renderPrecios(d.data);
+    } else {
+      // Sin cambios: actualizar solo el intervalo por si cambió la config
+      const cfg = d.data.config || {};
+      const nextRefreshMs = Math.max(5000, parseInt(cfg.tv_refresh_ms || 15000, 10) || 15000);
+      if (nextRefreshMs !== currentRefreshMs || !refreshIntervalId) {
+        currentRefreshMs = nextRefreshMs;
+        programarAutoRefresh();
+      }
+    }
   } catch (e) {
     detenerScrollGrid();
     const body = document.getElementById('tvListContainer');
     if (body) body.innerHTML =
       '<div class="tv-loading" style="color:#ef4444;">Error de conexión</div>';
+  } finally {
+    _fetchPreciosEnCurso = false;
   }
 }
+
+// Refrescar inmediatamente cuando la pestaña/iframe vuelve a ser visible
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    cargarPrecios();
+  }
+});
 
 cargarPrecios();
 </script>

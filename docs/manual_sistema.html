@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Manual del Sistema — Frigo 5 de Mayo</title>
+  <style>
+    :root {
+      --rojo:    #c0392b;
+      --rojo2:   #e74c3c;
+      --gris1:   #2c3e50;
+      --gris2:   #34495e;
+      --gris3:   #ecf0f1;
+      --gris4:   #bdc3c7;
+      --verde:   #27ae60;
+      --azul:    #2980b9;
+      --amarillo:#f39c12;
+      --blanco:  #ffffff;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', Arial, sans-serif;
+      background: #f5f6fa;
+      color: #222;
+      line-height: 1.65;
+    }
+
+    /* ── PORTADA ── */
+    .portada {
+      background: linear-gradient(135deg, var(--rojo) 0%, var(--gris1) 100%);
+      color: var(--blanco);
+      text-align: center;
+      padding: 80px 40px 60px;
+    }
+    .portada h1 { font-size: 2.8rem; letter-spacing: 1px; }
+    .portada h2 { font-size: 1.3rem; font-weight: 400; margin-top: 10px; opacity: .85; }
+    .portada .badge {
+      display: inline-block;
+      margin-top: 30px;
+      padding: 8px 22px;
+      border: 2px solid rgba(255,255,255,.5);
+      border-radius: 30px;
+      font-size: .95rem;
+      letter-spacing: .5px;
+    }
+    .portada .meta {
+      margin-top: 20px;
+      font-size: .85rem;
+      opacity: .7;
+    }
+
+    /* ── ÍNDICE ── */
+    .toc {
+      background: var(--blanco);
+      border-left: 5px solid var(--rojo);
+      margin: 40px auto;
+      max-width: 900px;
+      padding: 30px 36px;
+      border-radius: 6px;
+      box-shadow: 0 2px 12px rgba(0,0,0,.07);
+    }
+    .toc h3 { color: var(--rojo); margin-bottom: 14px; font-size: 1.1rem; }
+    .toc ol { padding-left: 22px; }
+    .toc li { margin: 5px 0; }
+    .toc a { color: var(--gris1); text-decoration: none; }
+    .toc a:hover { color: var(--rojo); }
+
+    /* ── SECCIONES ── */
+    .seccion {
+      max-width: 900px;
+      margin: 0 auto 48px;
+      background: var(--blanco);
+      border-radius: 8px;
+      box-shadow: 0 2px 12px rgba(0,0,0,.07);
+      overflow: hidden;
+    }
+    .seccion-header {
+      background: var(--gris1);
+      color: var(--blanco);
+      padding: 18px 30px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .seccion-header .num {
+      background: var(--rojo);
+      color: #fff;
+      width: 34px; height: 34px;
+      border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 700; font-size: .95rem; flex-shrink: 0;
+    }
+    .seccion-header h2 { font-size: 1.2rem; font-weight: 600; }
+    .seccion-body { padding: 28px 30px; }
+
+    /* ── MÓDULOS GRID ── */
+    .modulos-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+      gap: 18px;
+      margin-top: 8px;
+    }
+    .modulo-card {
+      border: 1px solid var(--gris4);
+      border-radius: 7px;
+      padding: 18px 20px;
+      transition: box-shadow .2s;
+    }
+    .modulo-card:hover { box-shadow: 0 4px 16px rgba(0,0,0,.1); }
+    .modulo-card .icono {
+      font-size: 1.8rem;
+      margin-bottom: 8px;
+    }
+    .modulo-card h4 { color: var(--gris1); font-size: 1rem; margin-bottom: 6px; }
+    .modulo-card p { font-size: .87rem; color: #555; }
+
+    /* ── TABLAS ── */
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: .9rem; }
+    th {
+      background: var(--gris1);
+      color: #fff;
+      padding: 10px 14px;
+      text-align: left;
+      font-weight: 600;
+    }
+    td { padding: 9px 14px; border-bottom: 1px solid #eee; }
+    tr:hover td { background: #fafafa; }
+    .tag {
+      display: inline-block;
+      padding: 2px 10px;
+      border-radius: 12px;
+      font-size: .78rem;
+      font-weight: 600;
+    }
+    .tag-erp     { background: #d5f5e3; color: #1a7040; }
+    .tag-pos     { background: #d6eaf8; color: #1a5276; }
+    .tag-hw      { background: #fde8d8; color: #784212; }
+    .tag-gestión { background: #f9ebea; color: #7b241c; }
+    .tag-afip    { background: #f0e6ff; color: #5b2d8e; }
+
+    /* ── BADGE NIVEL ── */
+    .nivel {
+      display: inline-block;
+      padding: 3px 12px;
+      border-radius: 12px;
+      font-size: .8rem;
+      font-weight: 700;
+    }
+    .nivel-erp  { background: #27ae60; color: #fff; }
+    .nivel-pos  { background: #2980b9; color: #fff; }
+    .nivel-esp  { background: #e67e22; color: #fff; }
+
+    /* ── PRECIOS ── */
+    .precios-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 18px;
+      margin-top: 16px;
+    }
+    .precio-card {
+      border-radius: 8px;
+      padding: 24px 20px;
+      text-align: center;
+    }
+    .precio-card.base   { background: var(--gris3); border: 2px solid var(--gris4); }
+    .precio-card.dest   { background: var(--rojo);  color: #fff; border: 2px solid var(--rojo); }
+    .precio-card.soport { background: var(--gris1); color: #fff; }
+    .precio-card h3 { font-size: 1rem; margin-bottom: 10px; }
+    .precio-card .monto { font-size: 2rem; font-weight: 700; margin: 8px 0; }
+    .precio-card .sub   { font-size: .82rem; opacity: .8; }
+
+    /* ── FLUJO ── */
+    .flujo {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 14px;
+      align-items: center;
+    }
+    .flujo-paso {
+      background: var(--gris3);
+      border-radius: 6px;
+      padding: 10px 16px;
+      font-size: .88rem;
+      font-weight: 600;
+      color: var(--gris1);
+      min-width: 130px;
+      text-align: center;
+    }
+    .flujo-arrow { font-size: 1.3rem; color: var(--gris4); }
+
+    /* ── LISTA CON ÍCONOS ── */
+    .lista-features { list-style: none; padding: 0; margin-top: 10px; }
+    .lista-features li {
+      padding: 7px 0;
+      border-bottom: 1px solid #f0f0f0;
+      font-size: .92rem;
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+    }
+    .lista-features li:last-child { border-bottom: none; }
+    .lista-features .check { color: var(--verde); font-size: 1rem; flex-shrink: 0; margin-top: 2px; }
+
+    /* ── REQUISITOS ── */
+    .req-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-top: 12px;
+    }
+    .req-box {
+      background: var(--gris3);
+      border-radius: 7px;
+      padding: 18px 20px;
+    }
+    .req-box h4 { color: var(--gris1); margin-bottom: 10px; font-size: .95rem; }
+    .req-box ul { padding-left: 18px; font-size: .88rem; color: #444; }
+    .req-box li { margin: 5px 0; }
+
+    /* ── FOOTER ── */
+    footer {
+      text-align: center;
+      padding: 30px;
+      color: #999;
+      font-size: .85rem;
+      border-top: 1px solid #eee;
+      max-width: 900px;
+      margin: 0 auto;
+    }
+
+    /* ── ALERTA ── */
+    .alerta {
+      background: #fff8e1;
+      border-left: 4px solid var(--amarillo);
+      padding: 12px 16px;
+      margin-top: 14px;
+      border-radius: 4px;
+      font-size: .9rem;
+    }
+
+    @media (max-width: 600px) {
+      .portada h1 { font-size: 1.9rem; }
+      .req-grid { grid-template-columns: 1fr; }
+      .seccion-body { padding: 20px 16px; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ═══════════════════════════ PORTADA ═══════════════════════════ -->
+<div class="portada">
+  <h1>🥩 Sistema de Gestión Comercial</h1>
+  <h2>Frigo 5 de Mayo &mdash; Manual de Uso y Especificaciones Técnicas</h2>
+  <div class="badge">Versión 2026 &nbsp;|&nbsp; Rubro: Frigoríficos y Carnicerías</div>
+  <div class="meta">Desarrollado a medida &nbsp;·&nbsp; PHP + MySQL + XAMPP &nbsp;·&nbsp; Mayo 2026</div>
+</div>
+
+<!-- ═══════════════════════════ ÍNDICE ═══════════════════════════ -->
+<div class="toc">
+  <h3>📋 Índice de contenidos</h3>
+  <ol>
+    <li><a href="#descripcion">Descripción general del sistema</a></li>
+    <li><a href="#modulos">Módulos del sistema</a></li>
+    <li><a href="#flujo">Flujo de operación diaria</a></li>
+    <li><a href="#balanza">Módulo Balmanz — Integración de balanzas</a></li>
+    <li><a href="#precios">Gestión de precios avanzada</a></li>
+    <li><a href="#clientes">Gestión de clientes y cuenta corriente</a></li>
+    <li><a href="#reparto">Módulo de reparto</a></li>
+    <li><a href="#afip">Comprobantes y AFIP</a></li>
+    <li><a href="#requisitos">Requisitos técnicos</a></li>
+    <li><a href="#licencia">Licenciamiento y soporte</a></li>
+  </ol>
+</div>
+
+<!-- ═══════════════════ 1. DESCRIPCIÓN GENERAL ═══════════════════ -->
+<div class="seccion" id="descripcion">
+  <div class="seccion-header">
+    <div class="num">1</div>
+    <h2>Descripción general del sistema</h2>
+  </div>
+  <div class="seccion-body">
+    <p>
+      Sistema de gestión comercial integral desarrollado a medida para el rubro
+      <strong>frigoríficos, carnicerías y distribuidoras de productos cárnicos</strong>.
+      Combina funcionalidades de <span class="nivel nivel-pos">Punto de Venta</span>,
+      <span class="nivel nivel-erp">ERP</span> y
+      <span class="nivel nivel-esp">Hardware especializado</span>
+      en una única plataforma web operada desde la red local del negocio.
+    </p>
+    <br>
+    <p>
+      El sistema fue desarrollado y probado en producción real, con más de
+      <strong>560 clientes</strong> registrados y operación continua desde 2021.
+      Soporta trabajo en modo local sin internet y sincronización con servidor remoto.
+    </p>
+
+    <div class="alerta">
+      ⚠️ Este es un sistema en producción activa, no una demo. Toda la funcionalidad documentada
+      está implementada y operativa.
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════ 2. MÓDULOS ═══════════════════════════ -->
+<div class="seccion" id="modulos">
+  <div class="seccion-header">
+    <div class="num">2</div>
+    <h2>Módulos del sistema</h2>
+  </div>
+  <div class="seccion-body">
+
+    <table>
+      <thead>
+        <tr>
+          <th>Módulo</th>
+          <th>Descripción</th>
+          <th>Tipo</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>Cajero / Punto de venta</strong></td><td>Venta rápida con búsqueda por código, nombre o categoría. Integrado con balanza.</td><td><span class="tag tag-pos">POS</span></td></tr>
+        <tr><td><strong>Carrito de compras</strong></td><td>Gestión de carrito multi-ítem con selección de cliente y método de pago.</td><td><span class="tag tag-pos">POS</span></td></tr>
+        <tr><td><strong>Clientes</strong></td><td>ABM completo: razón social, CUIT/DNI, condición fiscal (CF/RI/EX), domicilio, zona.</td><td><span class="tag tag-gestión">Gestión</span></td></tr>
+        <tr><td><strong>Cuenta Corriente clientes</strong></td><td>Saldo, movimientos, historial de pagos y deuda por cliente.</td><td><span class="tag tag-erp">ERP</span></td></tr>
+        <tr><td><strong>Proveedores</strong></td><td>ABM de proveedores con cuenta corriente y precios de costo específicos por proveedor.</td><td><span class="tag tag-erp">ERP</span></td></tr>
+        <tr><td><strong>Productos</strong></td><td>ABM con categorías, subcategorías, marcas, fotos, fracciones, piezas y stock.</td><td><span class="tag tag-gestión">Gestión</span></td></tr>
+        <tr><td><strong>Precios por cliente</strong></td><td>Precio de venta específico por producto y cliente individual.</td><td><span class="tag tag-erp">ERP</span></td></tr>
+        <tr><td><strong>Precios por proveedor</strong></td><td>Precio de costo específico por producto y proveedor individual.</td><td><span class="tag tag-erp">ERP</span></td></tr>
+        <tr><td><strong>Listas de precios</strong></td><td>Listas de precios múltiples con asignación por cliente o grupo.</td><td><span class="tag tag-erp">ERP</span></td></tr>
+        <tr><td><strong>Balmanz (Balanzas)</strong></td><td>Integración con 2 cabezales de balanza simultáneos (B1 + B2) vía puerto serie.</td><td><span class="tag tag-hw">Hardware</span></td></tr>
+        <tr><td><strong>Stock</strong></td><td>Control de stock por producto, ubicación, piezas y movimientos.</td><td><span class="tag tag-erp">ERP</span></td></tr>
+        <tr><td><strong>Reparto</strong></td><td>Asignación de clientes a vehículos/conductores, stock en vehículo, pedidos en ruta.</td><td><span class="tag tag-gestión">Gestión</span></td></tr>
+        <tr><td><strong>Caja</strong></td><td>Apertura/cierre de caja, movimientos, reportes diarios.</td><td><span class="tag tag-pos">POS</span></td></tr>
+        <tr><td><strong>Ventas</strong></td><td>Historial completo de ventas, filtros, exportación a Excel, reimpresión de tickets.</td><td><span class="tag tag-gestión">Gestión</span></td></tr>
+        <tr><td><strong>Comprobantes / AFIP</strong></td><td>Gestión de comprobantes con integración a ARCA (ex-AFIP) para facturación electrónica.</td><td><span class="tag tag-afip">AFIP</span></td></tr>
+        <tr><td><strong>Estadísticas</strong></td><td>Estadísticas de ventas por cliente, proveedor y producto.</td><td><span class="tag tag-gestión">Gestión</span></td></tr>
+        <tr><td><strong>Usuarios y permisos</strong></td><td>Roles diferenciados: administrador, cajero, conductor.</td><td><span class="tag tag-gestión">Gestión</span></td></tr>
+        <tr><td><strong>Tienda online</strong></td><td>Módulo de e-commerce para pedidos mayoristas online.</td><td><span class="tag tag-gestión">Gestión</span></td></tr>
+        <tr><td><strong>Etiquetas</strong></td><td>Generación e impresión de etiquetas de precios para productos.</td><td><span class="tag tag-pos">POS</span></td></tr>
+        <tr><td><strong>Backup</strong></td><td>Backup automático y manual de la base de datos.</td><td><span class="tag tag-gestión">Gestión</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ═══════════════════════ 3. FLUJO DIARIO ══════════════════════ -->
+<div class="seccion" id="flujo">
+  <div class="seccion-header">
+    <div class="num">3</div>
+    <h2>Flujo de operación diaria</h2>
+  </div>
+  <div class="seccion-body">
+    <p>El sistema está diseñado para la operación real de un frigorífico/carnicería:</p>
+    <br>
+    <div class="flujo">
+      <div class="flujo-paso">🔓 Apertura de caja</div>
+      <div class="flujo-arrow">→</div>
+      <div class="flujo-paso">⚖️ Inicio balanzas</div>
+      <div class="flujo-arrow">→</div>
+      <div class="flujo-paso">🛒 Atención al cliente</div>
+      <div class="flujo-arrow">→</div>
+      <div class="flujo-paso">🧾 Emisión ticket / factura</div>
+      <div class="flujo-arrow">→</div>
+      <div class="flujo-paso">💳 Cobro / Cta Cte</div>
+      <div class="flujo-arrow">→</div>
+      <div class="flujo-paso">🚚 Despacho reparto</div>
+      <div class="flujo-arrow">→</div>
+      <div class="flujo-paso">🔒 Cierre de caja</div>
+    </div>
+
+    <br>
+    <h3 style="color: var(--gris1); margin-bottom: 10px;">Accesos por rol</h3>
+    <table>
+      <thead><tr><th>Rol</th><th>Acceso</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Administrador</strong></td><td>Acceso completo a todos los módulos, configuración y reportes.</td></tr>
+        <tr><td><strong>Cajero</strong></td><td>Punto de venta, caja, consulta de productos y clientes.</td></tr>
+        <tr><td><strong>Conductor</strong></td><td>Vista de reparto asignado, stock en vehículo, registro de entregas.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ═══════════════════════ 4. BALANZA ═══════════════════════════ -->
+<div class="seccion" id="balanza">
+  <div class="seccion-header">
+    <div class="num">4</div>
+    <h2>Módulo Balmanz — Integración de balanzas</h2>
+  </div>
+  <div class="seccion-body">
+    <p>
+      El módulo <strong>Balmanz</strong> es una solución desarrollada íntegramente a medida
+      para la integración de balanzas industriales vía puerto serie (RS-232 / USB-COM).
+      Es el componente más diferenciador del sistema respecto a soluciones genéricas.
+    </p>
+
+    <br>
+    <div class="modulos-grid">
+      <div class="modulo-card">
+        <div class="icono">⚖️</div>
+        <h4>Doble cabezal (B1 + B2)</h4>
+        <p>Soporte simultáneo de 2 balanzas independientes, cada una en su propio puerto COM.</p>
+      </div>
+      <div class="modulo-card">
+        <div class="icono">🔄</div>
+        <h4>Daemon autónomo</h4>
+        <p>Proceso daemon en PowerShell que lee continuamente el peso y lo expone al sistema web vía JSON cache.</p>
+      </div>
+      <div class="modulo-card">
+        <div class="icono">🖨️</div>
+        <h4>Impresión ESC/POS</h4>
+        <p>Impresión directa de tickets en impresoras térmicas usando protocolo ESC/POS vía Winspool (sin compartir cola).</p>
+      </div>
+      <div class="modulo-card">
+        <div class="icono">🔌</div>
+        <h4>Autodetección de puerto</h4>
+        <p>Scripts de diagnóstico y autodetección del puerto COM de la balanza. Configuración sin intervención técnica.</p>
+      </div>
+      <div class="modulo-card">
+        <div class="icono">📦</div>
+        <h4>Peso manual</h4>
+        <p>Modo de ingreso manual de peso cuando la balanza no está disponible, sin interrumpir la operación.</p>
+      </div>
+      <div class="modulo-card">
+        <div class="icono">🔒</div>
+        <h4>Anti-doble instancia</h4>
+        <p>El launcher detecta y termina procesos duplicados antes de iniciar, evitando conflictos de puerto.</p>
+      </div>
+    </div>
+
+    <br>
+    <h3 style="color: var(--gris1); margin-bottom: 10px;">Balanzas compatibles</h3>
+    <ul class="lista-features">
+      <li><span class="check">✔</span> <span>Systel (modelos compatibles con protocolo serie)</span></li>
+      <li><span class="check">✔</span> <span>Nexa</span></li>
+      <li><span class="check">✔</span> <span>Cuora Max</span></li>
+      <li><span class="check">✔</span> <span>Cualquier balanza con salida RS-232 o USB-COM (configurable)</span></li>
+    </ul>
+  </div>
+</div>
+
+<!-- ═══════════════════════ 5. PRECIOS ═══════════════════════════ -->
+<div class="seccion" id="precios">
+  <div class="seccion-header">
+    <div class="num">5</div>
+    <h2>Gestión de precios avanzada</h2>
+  </div>
+  <div class="seccion-body">
+    <p>
+      El sistema implementa una <strong>jerarquía de precios de nivel ERP</strong>,
+      permitiendo al negocio definir precios diferenciados en múltiples dimensiones.
+    </p>
+    <br>
+    <table>
+      <thead>
+        <tr><th>Tipo de precio</th><th>Descripción</th><th>Nivel</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Precio de lista</strong></td>
+          <td>Precio base del producto, visible en tienda y cajero.</td>
+          <td><span class="nivel nivel-pos">POS</span></td>
+        </tr>
+        <tr>
+          <td><strong>Precio por cliente específico</strong></td>
+          <td>Precio de venta definido individualmente para un producto y un cliente determinado. Prevalece sobre el precio de lista.</td>
+          <td><span class="nivel nivel-erp">ERP</span></td>
+        </tr>
+        <tr>
+          <td><strong>Lista de precios asignada</strong></td>
+          <td>Listas de precios múltiples (mayorista, minorista, etc.) asignables por cliente.</td>
+          <td><span class="nivel nivel-erp">ERP</span></td>
+        </tr>
+        <tr>
+          <td><strong>Precio de costo por proveedor</strong></td>
+          <td>Precio de compra específico por producto y proveedor. Permite comparar costos entre proveedores.</td>
+          <td><span class="nivel nivel-erp">ERP</span></td>
+        </tr>
+        <tr>
+          <td><strong>Precio promedio</strong></td>
+          <td>Cálculo automático de precio promedio ponderado. Historial de promedios y exportación.</td>
+          <td><span class="nivel nivel-erp">ERP</span></td>
+        </tr>
+        <tr>
+          <td><strong>Precio por fracción</strong></td>
+          <td>Precios diferenciados para productos vendidos por pieza vs. por fracción de peso.</td>
+          <td><span class="nivel nivel-esp">Especializado</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ═══════════════════════ 6. CLIENTES ══════════════════════════ -->
+<div class="seccion" id="clientes">
+  <div class="seccion-header">
+    <div class="num">6</div>
+    <h2>Gestión de clientes y cuenta corriente</h2>
+  </div>
+  <div class="seccion-body">
+    <ul class="lista-features">
+      <li><span class="check">✔</span><span>Alta, baja y modificación de clientes con datos fiscales completos (CUIT, DNI, condición ante AFIP: CF / RI / Exento).</span></li>
+      <li><span class="check">✔</span><span>Datos de domicilio: calle, número, ciudad, provincia, código postal.</span></li>
+      <li><span class="check">✔</span><span>Condición de pago: contado o cuenta corriente.</span></li>
+      <li><span class="check">✔</span><span>Cuenta Corriente: saldo actualizado, historial de movimientos y pagos.</span></li>
+      <li><span class="check">✔</span><span>Precio especial por cliente y por producto.</span></li>
+      <li><span class="check">✔</span><span>Asignación a zona / vehículo de reparto.</span></li>
+      <li><span class="check">✔</span><span>Clientes con sucursales (cliente principal → sucursal vinculada).</span></li>
+      <li><span class="check">✔</span><span>Importación masiva desde Excel (formato Kreas y otros).</span></li>
+      <li><span class="check">✔</span><span>Estadísticas de compras por cliente.</span></li>
+    </ul>
+  </div>
+</div>
+
+<!-- ═══════════════════════ 7. REPARTO ═══════════════════════════ -->
+<div class="seccion" id="reparto">
+  <div class="seccion-header">
+    <div class="num">7</div>
+    <h2>Módulo de reparto</h2>
+  </div>
+  <div class="seccion-body">
+    <p>Módulo completo para gestión de distribución y reparto con vehículos propios.</p>
+    <br>
+    <div class="modulos-grid">
+      <div class="modulo-card">
+        <div class="icono">🚚</div>
+        <h4>Vehículos</h4>
+        <p>ABM de vehículos con asignación de conductor y zona.</p>
+      </div>
+      <div class="modulo-card">
+        <div class="icono">👤</div>
+        <h4>Conductores</h4>
+        <p>Alta de conductores con acceso al módulo de vista de reparto desde móvil.</p>
+      </div>
+      <div class="modulo-card">
+        <div class="icono">📋</div>
+        <h4>Clientes por vehículo</h4>
+        <p>Asignación de clientes de reparto a vehículos específicos.</p>
+      </div>
+      <div class="modulo-card">
+        <div class="icono">📦</div>
+        <h4>Stock en vehículo</h4>
+        <p>Control de mercadería cargada en cada vehículo para reparto.</p>
+      </div>
+      <div class="modulo-card">
+        <div class="icono">📱</div>
+        <h4>Vista mobile conductor</h4>
+        <p>Interfaz optimizada para celular: el conductor ve su hoja de ruta y registra entregas.</p>
+      </div>
+      <div class="modulo-card">
+        <div class="icono">📊</div>
+        <h4>Consulta ventas conductor</h4>
+        <p>Reporte de ventas por conductor y por fecha.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════ 8. AFIP ═══════════════════════════════ -->
+<div class="seccion" id="afip">
+  <div class="seccion-header">
+    <div class="num">8</div>
+    <h2>Comprobantes y AFIP / ARCA</h2>
+  </div>
+  <div class="seccion-body">
+    <ul class="lista-features">
+      <li><span class="check">✔</span><span>Integración con <strong>ARCA</strong> (ex-AFIP) para facturación electrónica.</span></li>
+      <li><span class="check">✔</span><span>Emisión de Facturas A, B y C según condición fiscal del cliente.</span></li>
+      <li><span class="check">✔</span><span>Puntos de venta múltiples configurables.</span></li>
+      <li><span class="check">✔</span><span>Comprobantes manuales para operaciones sin conexión.</span></li>
+      <li><span class="check">✔</span><span>Historial de comprobantes emitidos con filtros.</span></li>
+      <li><span class="check">✔</span><span>Reimpresión de comprobantes.</span></li>
+      <li><span class="check">✔</span><span>Subida de comprobantes de proveedores.</span></li>
+    </ul>
+  </div>
+</div>
+
+<!-- ═══════════════════════ 9. REQUISITOS ════════════════════════ -->
+<div class="seccion" id="requisitos">
+  <div class="seccion-header">
+    <div class="num">9</div>
+    <h2>Requisitos técnicos</h2>
+  </div>
+  <div class="seccion-body">
+    <div class="req-grid">
+      <div class="req-box">
+        <h4>🖥️ Servidor local (PC caja)</h4>
+        <ul>
+          <li>Windows 10 / 11 (64 bits)</li>
+          <li>XAMPP 8.x (Apache + PHP 8.x + MySQL 8.x)</li>
+          <li>RAM: mínimo 4 GB (recomendado 8 GB)</li>
+          <li>Disco: 20 GB libres mínimo</li>
+          <li>Puerto USB o COM para balanza</li>
+          <li>PowerShell 5.1+</li>
+        </ul>
+      </div>
+      <div class="req-box">
+        <h4>🌐 Red local</h4>
+        <ul>
+          <li>Red LAN Wi-Fi o cable</li>
+          <li>Clientes: cualquier navegador moderno</li>
+          <li>Sin necesidad de internet para operar</li>
+          <li>Sincronización opcional con servidor remoto</li>
+        </ul>
+      </div>
+      <div class="req-box">
+        <h4>🖨️ Hardware periférico</h4>
+        <ul>
+          <li>Impresora térmica de tickets (compatible ESC/POS)</li>
+          <li>Balanza industrial con salida RS-232 o USB-COM</li>
+          <li>Lector de código de barras (opcional)</li>
+          <li>Pantalla táctil (opcional, modo kiosco)</li>
+        </ul>
+      </div>
+      <div class="req-box">
+        <h4>☁️ Servidor remoto (opcional)</h4>
+        <ul>
+          <li>Hosting con PHP 8+ y MySQL 8+</li>
+          <li>SSL recomendado</li>
+          <li>Sincronización bidireccional local ↔ servidor</li>
+          <li>Acceso web desde cualquier dispositivo</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════ 10. LICENCIA ═════════════════════════ -->
+<div class="seccion" id="licencia">
+  <div class="seccion-header">
+    <div class="num">10</div>
+    <h2>Licenciamiento y soporte</h2>
+  </div>
+  <div class="seccion-body">
+    <p>El sistema se comercializa bajo <strong>licencia de uso por establecimiento</strong>.
+    El código fuente no se cede; se otorga derecho de uso exclusivo al negocio contratante.</p>
+
+    <div class="precios-grid" style="margin-top: 24px;">
+      <div class="precio-card base">
+        <h3>🏪 Licencia Base</h3>
+        <div class="monto">USD 1.500</div>
+        <div class="sub">Pago único · 1 establecimiento<br>Incluye instalación y capacitación inicial</div>
+      </div>
+      <div class="precio-card dest">
+        <h3>⭐ Licencia Full</h3>
+        <div class="monto">USD 3.000</div>
+        <div class="sub">Pago único · Todos los módulos<br>+ 2 meses de soporte incluido</div>
+      </div>
+      <div class="precio-card soport">
+        <h3>🔧 Soporte mensual</h3>
+        <div class="monto">USD 120</div>
+        <div class="sub">Por mes · Actualizaciones<br>Correcciones y consultas ilimitadas</div>
+      </div>
+    </div>
+
+    <br>
+    <h3 style="color: var(--gris1); margin-bottom: 10px;">¿Qué incluye la instalación?</h3>
+    <ul class="lista-features">
+      <li><span class="check">✔</span><span>Instalación y configuración completa en el equipo del cliente.</span></li>
+      <li><span class="check">✔</span><span>Configuración de balanza(s) y impresora de tickets.</span></li>
+      <li><span class="check">✔</span><span>Carga inicial de productos, categorías y clientes (importación desde Excel).</span></li>
+      <li><span class="check">✔</span><span>Capacitación al personal (cajero, administrador, conductor).</span></li>
+      <li><span class="check">✔</span><span>Manual de usuario en formato imprimible.</span></li>
+      <li><span class="check">✔</span><span>Acceso al panel de administración personalizado con el nombre del negocio.</span></li>
+    </ul>
+
+    <br>
+    <h3 style="color: var(--gris1); margin-bottom: 10px;">Personalizaciones adicionales</h3>
+    <table>
+      <thead><tr><th>Trabajo</th><th>Costo estimado</th></tr></thead>
+      <tbody>
+        <tr><td>Adaptación de módulo existente</td><td>USD 50 – 150 por módulo</td></tr>
+        <tr><td>Desarrollo de módulo nuevo</td><td>Cotización por horas (USD 40/h)</td></tr>
+        <tr><td>Integración con hardware adicional</td><td>Cotización según equipo</td></tr>
+        <tr><td>Capacitación adicional (presencial/remota)</td><td>USD 50 por sesión</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ═══════════════════════════ FOOTER ═══════════════════════════ -->
+<footer>
+  <p><strong>Sistema de Gestión Comercial — Frigo 5 de Mayo</strong></p>
+  <p>Desarrollo a medida &nbsp;·&nbsp; PHP / MySQL / XAMPP &nbsp;·&nbsp; Windows</p>
+  <p style="margin-top: 8px;">Versión mayo 2026 &nbsp;·&nbsp; Documento generado automáticamente</p>
+</footer>
+
+</body>
+</html>

@@ -407,7 +407,7 @@ try {
                 <div class="form-group">
                   <label><i class="fa fa-phone"></i> Teléfono</label>
                   <input type="text" class="form-control" placeholder="Ingrese el teléfono" 
-                         name="telefono" value="<?= isset($cliente['telefono']) ? htmlspecialchars($cliente['telefono']) : '' ?>" required>
+                         name="telefono" value="<?= isset($cliente['telefono']) ? htmlspecialchars($cliente['telefono']) : '' ?>">
                 </div>
                 
                 <div class="form-group">
@@ -607,11 +607,6 @@ function validarYGuardar() {
         return false;
     }
     
-    if (telefono === '') {
-        alert('Por favor, ingrese el teléfono del cliente.');
-        return false;
-    }
-
     if (limiteInput) {
       const limiteVal = parseFloat(limiteInput.value || '0');
       if (limiteVal < 0) {

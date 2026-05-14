@@ -18,13 +18,11 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['datatable_productos'])
   $orderDir = strtolower((string)($_POST['order'][0]['dir'] ?? 'asc')) === 'desc' ? 'DESC' : 'ASC';
 
   $orderMap = [
-    1 => 'p.nombre',
-    2 => 'p.detalle',
-    3 => 'p.precioMayorista',
-    4 => 'p.stock',
-    5 => 'p.activo',
-    6 => 'p.destacado',
-    7 => 'p.tienda',
+    1 => 'p.codProd',
+    2 => 'p.nombre',
+    3 => 'p.detalle',
+    4 => 'p.precioMayorista',
+    5 => 'p.precioCosto',
   ];
   $orderBy = $orderMap[$orderCol] ?? 'p.nombre';
 
@@ -44,7 +42,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['datatable_productos'])
   $stFiltered->execute();
   $recordsFiltered = (int)$stFiltered->fetch()['c'];
 
-  $sql = "SELECT p.idProducto, p.nombre, p.detalle, p.precioMayorista, p.precioUsdMayorista, p.stock, p.stockPieza, p.activo, p.destacado, p.en_tv, p.tienda
+  $sql = "SELECT p.idProducto, p.codProd, p.codSubProd, p.nombre, p.detalle, p.precioMayorista, p.precioCosto, p.stock, p.stockPieza, p.activo, p.destacado, p.en_tv, p.tienda
           FROM productos p
           $whereSql
           ORDER BY $orderBy $orderDir
@@ -59,6 +57,13 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['datatable_productos'])
   $data = [];
   foreach ($rows as $value) {
     $idProducto = (int)$value['idProducto'];
+
+    $codProd = trim((string)($value['codProd'] ?? ''));
+    $codSubProd = trim((string)($value['codSubProd'] ?? ''));
+    $codigoDisplay = $codProd !== '' ? $codProd : '-';
+    if ($codSubProd !== '' && $codSubProd !== '0' && $codSubProd !== '1') {
+      $codigoDisplay .= '-' . $codSubProd;
+    }
 
     $fotos = getFotosProducto($idProducto);
     $fotoUrl = count($fotos) > 0 ? "../producto_foto/" . $fotos[0]['nombre'] : "../producto_foto/default.png";
@@ -88,40 +93,33 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['datatable_productos'])
       $destacado = '<button type="button" class="btn btn-sm btn-outline-warning js-prod-action" data-action="destacado" data-value="1" data-id="' . $idProducto . '" title="No destacado - Click para destacar"><i class="far fa-star"></i></button>';
     }
 
-    if ((int)($value['en_tv'] ?? 0) === 1) {
-      $btnTv = '<button type="button" class="btn btn-sm btn-danger js-prod-action js-tv-btn" data-action="enviar_tv" data-value="0" data-id="' . $idProducto . '" title="Quitar de TV"><i class="fas fa-tv"></i></button>';
-    } else {
-      $btnTv = '<button type="button" class="btn btn-sm btn-outline-danger js-prod-action js-tv-btn" data-action="enviar_tv" data-value="1" data-id="' . $idProducto . '" title="Enviar a TV"><i class="fas fa-tv"></i></button>';
-    }
-
     $precioMayorista = (float)($value['precioMayorista'] ?? 0);
-    $precioUsd = (float)($value['precioUsdMayorista'] ?? 0);
-    if ($precioUsd > 0) {
-      $tdPrecio = '<div class="input-group input-group-sm precio-input-group">'
-        . '<div class="input-group-prepend"><span class="input-group-text bg-warning">USD</span></div>'
-        . '<input type="number" name="precio[' . $idProducto . ']" value="' . htmlspecialchars((string)$precioUsd, ENT_QUOTES, 'UTF-8') . '" step="0.01" onchange="updatePrecioProductoUsd(' . $idProducto . ', this.value)" class="form-control form-control-sm precio-input">'
-        . '</div>';
-    } else {
-      $tdPrecio = '<div class="input-group input-group-sm precio-input-group">'
-        . '<div class="input-group-prepend"><span class="input-group-text bg-success">$</span></div>'
-        . '<input type="number" name="precio[' . $idProducto . ']" value="' . htmlspecialchars((string)$precioMayorista, ENT_QUOTES, 'UTF-8') . '" step="0.01" onchange="updatePrecioProducto(' . $idProducto . ', this.value)" class="form-control form-control-sm precio-input">'
-        . '</div>';
-    }
+    $precioCosto = (float)($value['precioCosto'] ?? 0);
+    $tdPrecio = '<div class="input-group input-group-sm precio-input-group">'
+      . '<div class="input-group-prepend"><span class="input-group-text bg-success">$</span></div>'
+      . '<input type="number" name="precio[' . $idProducto . ']" value="' . htmlspecialchars((string)$precioMayorista, ENT_QUOTES, 'UTF-8') . '" step="0.01" onchange="updatePrecioProducto(' . $idProducto . ', this.value)" class="form-control form-control-sm precio-input">'
+      . '</div>';
+    $tdPrecioCosto = '<span class="font-weight-bold text-success">$ ' . number_format($precioCosto, 2, '.', '') . '</span>';
+
+    $nombreProductoAttr = htmlspecialchars((string)$value['nombre'], ENT_QUOTES, 'UTF-8');
 
     $acciones = '<div class="btn-group btn-group-sm">'
       . '<a class="btn btn-info" href="producto?idProducto=' . $idProducto . '&volver=productos" title="Editar producto" data-toggle="tooltip"><i class="fas fa-edit"></i></a>'
+      . '<button type="button" class="btn btn-warning btn-precio-cliente" data-id="' . $idProducto . '" data-nombre="' . $nombreProductoAttr . '" title="Precios por cliente" data-toggle="tooltip"><i class="fas fa-user-tag"></i></button>'
+      . '<button type="button" class="btn btn-secondary btn-precio-proveedor" data-id="' . $idProducto . '" data-nombre="' . $nombreProductoAttr . '" title="Precios por proveedor" data-toggle="tooltip"><i class="fas fa-truck"></i></button>'
       . (((int)$value['stockPieza'] === 1)
         ? '<a class="btn btn-warning" href="producto_stock?idProducto=' . $idProducto . '&volver=productos" title="Gestionar stock por pieza" data-toggle="tooltip"><i class="fas fa-weight"></i> Piezas</a>'
         : '')
       . '<a class="btn btn-secondary" href="fotos_alta?idProducto=' . $idProducto . '" title="Administrar fotos" data-toggle="tooltip"><i class="fas fa-images"></i></a>'
-      . '<span class="js-tv-wrap">' . $btnTv . '</span>'
       . '</div>';
 
     $data[] = [
       '<img src="' . htmlspecialchars($fotoUrl, ENT_QUOTES, 'UTF-8') . '" alt="Foto" style="width: 40px; height: 40px; object-fit: cover; border-radius: 5px;">',
+      htmlspecialchars($codigoDisplay, ENT_QUOTES, 'UTF-8'),
       '<strong>' . htmlspecialchars((string)$value['nombre'], ENT_QUOTES, 'UTF-8') . '</strong>',
       '<small class="text-muted">' . htmlspecialchars((string)$value['detalle'], ENT_QUOTES, 'UTF-8') . '</small>',
       $tdPrecio,
+      $tdPrecioCosto,
       $badgeStock,
       '<div class="col-ajax-activo">' . $activo . '</div>',
       '<div class="col-ajax-destacado">' . $destacado . '</div>',

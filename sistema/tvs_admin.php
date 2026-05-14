@@ -39,7 +39,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             alertar('Archivo multimedia inválido', 'warning');
         } else {
         $rutaEliminar = ($mediaSource === 'global')
-          ? ($tvMediaBaseDir . DIRECTORY_SEPARATOR . $archivoEliminar)
+          ? ($tvMediaBaseDir . DIRECTORY_SEPARATOR . 'global' . DIRECTORY_SEPARATOR . $archivoEliminar)
           : ($tvMediaBaseDir . DIRECTORY_SEPARATOR . $tvIdMedia . DIRECTORY_SEPARATOR . $archivoEliminar);
             if (is_file($rutaEliminar) && @unlink($rutaEliminar)) {
                 alertar('Multimedia eliminada correctamente', 'success');
@@ -56,7 +56,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             alertar('TV inválida para subir multimedia', 'warning');
         } else {
         $dirTv = ($mediaSource === 'global')
-          ? $tvMediaBaseDir
+          ? ($tvMediaBaseDir . DIRECTORY_SEPARATOR . 'global')
           : ($tvMediaBaseDir . DIRECTORY_SEPARATOR . $tvIdMedia);
             if (!is_dir($dirTv)) {
                 @mkdir($dirTv, 0755, true);
@@ -128,9 +128,9 @@ $tvMediaSources = [
   ],
   [
     'source' => 'global',
-    'label' => 'Global fallback',
-    'dir' => $tvMediaBaseDir,
-    'url_base' => 'uploads/tv_spotlight/',
+    'label' => 'Global (todas las TVs)',
+    'dir' => $tvMediaBaseDir . DIRECTORY_SEPARATOR . 'global',
+    'url_base' => 'uploads/tv_spotlight/global/',
   ],
 ];
 
@@ -178,17 +178,17 @@ usort($tvMediaItems, function($a, $b) {
 });
 
 $tvMediaCountOwn = 0;
-$tvMediaCountGlobal = 0;
 $tvMediaItemsOwn = [];
+$tvMediaCountGlobal = 0;
 $tvMediaItemsGlobal = [];
 foreach ($tvMediaItems as $mediaItem) {
-    if (($mediaItem['source'] ?? '') === 'global') {
-        $tvMediaCountGlobal++;
+  if ($mediaItem['source'] === 'global') {
+    $tvMediaCountGlobal++;
     $tvMediaItemsGlobal[] = $mediaItem;
-    } else {
-        $tvMediaCountOwn++;
+  } else {
+    $tvMediaCountOwn++;
     $tvMediaItemsOwn[] = $mediaItem;
-    }
+  }
 }
 ?>
 
@@ -334,7 +334,7 @@ foreach ($tvMediaItems as $mediaItem) {
         <li class="nav-item">
           <button class="nav-link" id="tab-multimedia-btn" data-toggle="tab" data-target="#tabMultimedia" type="button" role="tab">
             <i class="fas fa-photo-video"></i> Multimedia
-            <span class="badge badge-secondary ml-1"><?php echo (int)($tvMediaCountOwn + $tvMediaCountGlobal); ?></span>
+            <span class="badge badge-secondary ml-1"><?php echo (int)$tvMediaCountOwn; ?></span>
           </button>
         </li>
       </ul>
@@ -347,18 +347,18 @@ foreach ($tvMediaItems as $mediaItem) {
           <div class="tva-group">
             <div class="tva-group-title"><i class="fas fa-palette mr-1"></i> Visual general</div>
             <div class="row">
-              <div class="col-md-4 form-group">
+              <div class="col-md-3 form-group">
                 <label>Tema</label>
                 <select id="cfgTvTema" class="form-control form-control-sm">
                   <option value="oscuro">Oscuro</option>
                   <option value="claro">Claro</option>
                 </select>
               </div>
-              <div class="col-md-4 form-group">
+              <div class="col-md-3 form-group">
                 <label>Refresh lista (seg)</label>
                 <input id="cfgTvRefreshSec" type="number" min="5" class="form-control form-control-sm" value="60">
               </div>
-              <div class="col-md-4 form-group">
+              <div class="col-md-3 form-group">
                 <label>Velocidad scroll</label>
                 <select id="cfgTvScrollSpeed" class="form-control form-control-sm">
                   <option value="lento">Lento</option>
@@ -383,6 +383,17 @@ foreach ($tvMediaItems as $mediaItem) {
               <div class="col-md-4 form-group">
                 <label>Publicidad cada N productos</label>
                 <input id="cfgTvSpotMediaEvery" type="number" min="1" class="form-control form-control-sm" value="2">
+              </div>
+            </div>
+            <div class="row">
+              <div class="col-md-6 form-group mb-0">
+                <label>Fuente multimedia (spotlight)</label>
+                <select id="cfgTvMediaFuente" class="form-control form-control-sm">
+                  <option value="propia">Propia de esta TV</option>
+                  <option value="global">Global (compartida con todas las TVs)</option>
+                  <option value="ambas">Ambas (propia + global)</option>
+                </select>
+                <small class="text-muted">Igual que los productos: cada TV puede usar su multimedia propia o la global.</small>
               </div>
             </div>
           </div>
@@ -438,10 +449,14 @@ foreach ($tvMediaItems as $mediaItem) {
             <input id="tvProdBuscar" class="form-control form-control-sm" style="width:220px;" placeholder="Buscar producto...">
             <button type="button" class="btn btn-outline-secondary btn-sm" id="btnMarcarTodos">Marcar todos</button>
             <button type="button" class="btn btn-outline-secondary btn-sm" id="btnDesmarcarTodos">Desmarcar todos</button>
+            <button type="button" class="btn btn-outline-warning btn-sm" id="btnDestacarVisibles">Destacar visibles</button>
+            <button type="button" class="btn btn-outline-warning btn-sm" id="btnQuitarDestacadoVisibles">Quitar destacados visibles</button>
             <button type="button" class="btn btn-primary btn-sm" id="btnGuardarProductosTv">
               <i class="fas fa-save"></i> Guardar
             </button>
             <span class="tva-prod-count" id="tvProdCountLabel">0 seleccionados</span>
+            <span class="tva-prod-source" id="tvDestCountLabel">0 destacados</span>
+            <span class="tva-prod-source" id="tvPrecioModoCountLabel">0 tramos especiales</span>
             <span class="tva-prod-source" id="tvProdSourceLabel"></span>
           </div>
           <div class="tva-products-wrap">
@@ -449,13 +464,15 @@ foreach ($tvMediaItems as $mediaItem) {
               <thead class="thead-light">
                 <tr>
                   <th style="width:50px;">TV</th>
+                  <th style="width:70px;">Dest.</th>
                   <th style="width:80px;">Código</th>
                   <th>Producto</th>
+                  <th style="width:170px;">Tramo TV</th>
                   <th style="width:110px;">Precio</th>
                 </tr>
               </thead>
               <tbody id="tvProductsBody">
-                <tr><td colspan="4" class="text-muted p-3">Cargando productos...</td></tr>
+                <tr><td colspan="6" class="text-muted p-3">Cargando productos...</td></tr>
               </tbody>
             </table>
           </div>
@@ -518,12 +535,12 @@ foreach ($tvMediaItems as $mediaItem) {
               <?php endif; ?>
             </div>
 
-            <!-- Panel fallback global -->
+            <!-- Panel multimedia global -->
             <div class="tva-media-panel">
               <div class="tva-media-panel-head">
                 <div>
-                  <div class="tva-media-panel-title"><i class="fas fa-globe mr-1"></i> Fallback global</div>
-                  <div class="tva-media-panel-sub">uploads/tv_spotlight — heredado por todas las TVs</div>
+                  <div class="tva-media-panel-title"><i class="fas fa-globe mr-1"></i> Multimedia global</div>
+                  <div class="tva-media-panel-sub">uploads/tv_spotlight/global — compartida con todas las TVs</div>
                 </div>
                 <span class="tva-chip"><?php echo (int)$tvMediaCountGlobal; ?> archivo(s)</span>
               </div>
@@ -535,15 +552,15 @@ foreach ($tvMediaItems as $mediaItem) {
                   <input type="file" class="custom-file-input" name="tv_spotlight_media[]" id="fileUploadGlobal" accept="image/*,video/*" multiple>
                   <label class="custom-file-label" for="fileUploadGlobal">Elegir archivos...</label>
                 </div>
-                <button type="submit" class="btn btn-outline-primary btn-sm btn-block">
-                  <i class="fas fa-upload"></i> Subir al global
+                <button type="submit" class="btn btn-secondary btn-sm btn-block">
+                  <i class="fas fa-upload"></i> Subir a global
                 </button>
               </form>
 
               <?php if (empty($tvMediaItemsGlobal)): ?>
                 <div class="tva-empty">
-                  <i class="fas fa-globe"></i>
-                  Sin multimedia global cargada
+                  <i class="fas fa-photo-video"></i>
+                  Sin multimedia global
                 </div>
               <?php else: ?>
                 <div class="tva-media-grid">
@@ -554,7 +571,7 @@ foreach ($tvMediaItems as $mediaItem) {
                       <?php else: ?>
                         <img class="tva-media-preview" src="<?php echo htmlspecialchars($item['url'], ENT_QUOTES, 'UTF-8'); ?>" alt="preview">
                       <?php endif; ?>
-                      <span class="tva-media-badge tva-media-badge-global">Global</span>
+                      <span class="tva-media-badge" style="background:#e0e7ff;color:#3730a3;">Global</span>
                       <div class="tva-media-name"><?php echo htmlspecialchars($item['nombre'], ENT_QUOTES, 'UTF-8'); ?></div>
                       <div class="tva-media-size"><?php echo number_format(((int)$item['size']) / 1024, 1); ?> KB</div>
                       <form method="post" class="mt-2">
@@ -614,6 +631,8 @@ const INITIAL_TV_ID = <?= json_encode($tvIdContext, JSON_UNESCAPED_UNICODE | JSO
 let tvItems = [];
 let productos = [];
 let productoIdsSeleccionados = new Set();
+let productoIdsDestacados = new Set();
+let productoPrecioModos = {};
 let tvActualId = INITIAL_TV_ID || 'default';
 let productosSource = 'pendiente';
 let modalNuevaTvBackdrop = null;
@@ -680,6 +699,8 @@ function actualizarSelectorBar() {
 
 function actualizarResumenProductos() {
   const totalSel = productoIdsSeleccionados.size;
+  const totalDest = productoIdsDestacados.size;
+  const totalTramosCustom = Object.values(productoPrecioModos || {}).filter((v) => String(v || 'minorista') !== 'minorista').length;
   const totalProds = Array.isArray(productos) ? productos.length : 0;
   const textoOrigen = productosSource === 'tv_productos'
     ? 'Asignación propia de esta TV'
@@ -690,6 +711,12 @@ function actualizarResumenProductos() {
 
   const srcLabel = document.getElementById('tvProdSourceLabel');
   if (srcLabel) srcLabel.textContent = textoOrigen;
+
+  const destLabel = document.getElementById('tvDestCountLabel');
+  if (destLabel) destLabel.textContent = `${totalDest} destacados`;
+
+  const modoLabel = document.getElementById('tvPrecioModoCountLabel');
+  if (modoLabel) modoLabel.textContent = `${totalTramosCustom} tramos especiales`;
 
   const tabBadge = document.getElementById('tabBadgeProductos');
   if (tabBadge) tabBadge.textContent = String(totalSel);
@@ -736,11 +763,13 @@ async function cargarTvs() {
 
 function aplicarConfigForm(cfg) {
   document.getElementById('cfgTvTema').value = (cfg.tv_tema === 'claro') ? 'claro' : 'oscuro';
-  document.getElementById('cfgTvRefreshSec').value = Math.max(5, Math.round((parseInt(cfg.tv_refresh_ms || 60000, 10) || 60000) / 1000));
+  document.getElementById('cfgTvRefreshSec').value = Math.max(5, Math.round((parseInt(cfg.tv_refresh_ms || 15000, 10) || 15000) / 1000));
   document.getElementById('cfgTvScrollSpeed').value = ['lento', 'medio', 'rapido'].includes(String(cfg.tv_scroll_speed || '').toLowerCase()) ? String(cfg.tv_scroll_speed).toLowerCase() : 'medio';
   document.getElementById('cfgTvSpotIntervalSec').value = Math.max(10, Math.round((parseInt(cfg.tv_spotlight_interval_ms || 45000, 10) || 45000) / 1000));
   document.getElementById('cfgTvSpotDurationSec').value = Math.max(3, Math.round((parseInt(cfg.tv_spotlight_duration_ms || 9000, 10) || 9000) / 1000));
   document.getElementById('cfgTvSpotMediaEvery').value = Math.max(1, parseInt(cfg.tv_spotlight_media_every || 2, 10) || 2);
+  const mediaFuente = String(cfg.tv_media_fuente || 'propia').toLowerCase();
+  document.getElementById('cfgTvMediaFuente').value = ['propia', 'global', 'ambas'].includes(mediaFuente) ? mediaFuente : 'propia';
   document.getElementById('cfgTvClimaActivo').checked = !!cfg.tv_clima_activo;
   document.getElementById('cfgTvNoticiasActivo').checked = !!cfg.tv_noticias_activo;
   document.getElementById('cfgTvNoticiasFuente').value = ['auto', 'hacker_news', 'google_rss'].includes(String(cfg.tv_noticias_fuente || '').toLowerCase()) ? String(cfg.tv_noticias_fuente).toLowerCase() : 'auto';
@@ -763,13 +792,36 @@ async function cargarProductos() {
   actualizarResumenProductos();
 }
 
+async function cargarDestacadosTv() {
+  const d = await apiGet('tv_destacados', { tv_id: tvActualId });
+  if (!d.success || !d.data) throw new Error(d.error || 'No se pudo cargar destacados TV');
+  const ids = Array.isArray(d.data.destacado_ids) ? d.data.destacado_ids : [];
+  productoIdsDestacados = new Set(ids.map(v => parseInt(v, 10)).filter(v => Number.isFinite(v) && v > 0));
+  actualizarResumenProductos();
+}
+
 async function cargarSeleccionProductosTv() {
   const d = await apiGet('tv_productos', { tv_id: tvActualId });
   if (!d.success || !d.data) throw new Error(d.error || 'No se pudo cargar selección de productos TV');
   const ids = Array.isArray(d.data.producto_ids) ? d.data.producto_ids : [];
+  productoPrecioModos = (d.data.precio_modos && typeof d.data.precio_modos === 'object') ? d.data.precio_modos : {};
   productosSource = String(d.data.filtro || 'pendiente');
   productoIdsSeleccionados = new Set(ids.map(v => parseInt(v, 10)).filter(v => Number.isFinite(v) && v > 0));
   actualizarResumenProductos();
+}
+
+function optionsPrecioModoTv(selected) {
+  const actual = ['minorista', 'mayorista', 'mayorista1', 'mayorista2', 'mayorista3'].includes(String(selected || '').toLowerCase())
+    ? String(selected).toLowerCase()
+    : 'minorista';
+  const options = [
+    ['minorista', 'Minorista'],
+    ['mayorista', 'Mayorista base'],
+    ['mayorista1', 'Tramo 1'],
+    ['mayorista2', 'Tramo 2'],
+    ['mayorista3', 'Tramo 3']
+  ];
+  return options.map(([value, label]) => `<option value="${value}" ${actual === value ? 'selected' : ''}>${label}</option>`).join('');
 }
 
 function renderProductos() {
@@ -783,20 +835,24 @@ function renderProductos() {
   });
 
   if (!rows.length) {
-    body.innerHTML = '<tr><td colspan="4" class="text-muted p-3">Sin resultados</td></tr>';
+    body.innerHTML = '<tr><td colspan="6" class="text-muted p-3">Sin resultados</td></tr>';
     return;
   }
 
   body.innerHTML = rows.map((p) => {
     const id = parseInt(p.idProducto || 0, 10);
     const checked = productoIdsSeleccionados.has(id) ? 'checked' : '';
+    const checkedDest = productoIdsDestacados.has(id) ? 'checked' : '';
+    const precioModo = productoPrecioModos[String(id)] || 'minorista';
     const codigo = String(p.codigo || '').padStart(3, '0');
     const nombre = String(p.nombre || 'Producto');
     const precio = Number(p.precio || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     return `<tr>
       <td><input type="checkbox" class="js-tv-prod" data-id="${id}" ${checked}></td>
+      <td><input type="checkbox" class="js-tv-dest" data-id="${id}" ${checkedDest}></td>
       <td>${codigo}</td>
       <td>${nombre}</td>
+      <td><select class="form-control form-control-sm js-tv-price-mode" data-id="${id}">${optionsPrecioModoTv(precioModo)}</select></td>
       <td>$ ${precio}</td>
     </tr>`;
   }).join('');
@@ -887,11 +943,12 @@ function cerrarModalNuevaTv() {
 async function guardarConfigTv() {
   const payload = {
     tv_tema: document.getElementById('cfgTvTema').value === 'claro' ? 'claro' : 'oscuro',
-    tv_refresh_ms: Math.max(5000, (parseInt(document.getElementById('cfgTvRefreshSec').value || '60', 10) || 60) * 1000),
+    tv_refresh_ms: Math.max(5000, (parseInt(document.getElementById('cfgTvRefreshSec').value || '15', 10) || 15) * 1000),
     tv_scroll_speed: ['lento', 'medio', 'rapido'].includes(document.getElementById('cfgTvScrollSpeed').value) ? document.getElementById('cfgTvScrollSpeed').value : 'medio',
     tv_spotlight_interval_ms: Math.max(10000, (parseInt(document.getElementById('cfgTvSpotIntervalSec').value || '45', 10) || 45) * 1000),
     tv_spotlight_duration_ms: Math.max(3000, (parseInt(document.getElementById('cfgTvSpotDurationSec').value || '9', 10) || 9) * 1000),
     tv_spotlight_media_every: Math.max(1, parseInt(document.getElementById('cfgTvSpotMediaEvery').value || '2', 10) || 2),
+    tv_media_fuente: (['propia', 'global', 'ambas'].includes(document.getElementById('cfgTvMediaFuente').value) ? document.getElementById('cfgTvMediaFuente').value : 'propia'),
     tv_clima_activo: document.getElementById('cfgTvClimaActivo').checked ? 1 : 0,
     tv_noticias_activo: document.getElementById('cfgTvNoticiasActivo').checked ? 1 : 0,
     tv_noticias_fuente: ['auto', 'hacker_news', 'google_rss'].includes(document.getElementById('cfgTvNoticiasFuente').value) ? document.getElementById('cfgTvNoticiasFuente').value : 'auto',
@@ -908,12 +965,30 @@ async function guardarConfigTv() {
 }
 
 async function guardarProductosTv() {
-  const ids = leerIdsSeleccionados();
-  const d = await apiPost('tv_guardar_productos', { tv_id: tvActualId, producto_ids: ids });
+  const ids = Array.from(productoIdsSeleccionados)
+    .map((v) => parseInt(v, 10))
+    .filter((v) => Number.isFinite(v) && v > 0);
+  const modosSanitizados = {};
+  Object.keys(productoPrecioModos || {}).forEach((key) => {
+    const id = parseInt(key, 10);
+    if (!Number.isFinite(id) || id <= 0) return;
+    const modo = String(productoPrecioModos[key] || 'minorista').toLowerCase();
+    modosSanitizados[String(id)] = ['minorista', 'mayorista', 'mayorista1', 'mayorista2', 'mayorista3'].includes(modo) ? modo : 'minorista';
+  });
+  const d = await apiPost('tv_guardar_productos', { tv_id: tvActualId, producto_ids: ids, precio_modos: modosSanitizados });
   if (!d.success) throw new Error(d.error || 'No se pudieron guardar productos TV');
+
+  const idsDest = Array.from(productoIdsDestacados)
+    .map((v) => parseInt(v, 10))
+    .filter((v) => Number.isFinite(v) && v > 0);
+  const dDest = await apiPost('tv_guardar_destacados', { tv_id: tvActualId, destacado_ids: idsDest });
+  if (!dDest.success) throw new Error(dDest.error || 'No se pudieron guardar productos destacados');
+
   showAlert('success', `Productos guardados para ${tvActualId}: ${ids.length}`);
   productosSource = 'tv_productos';
   productoIdsSeleccionados = new Set(ids);
+  productoPrecioModos = (d.data && d.data.precio_modos && typeof d.data.precio_modos === 'object') ? d.data.precio_modos : modosSanitizados;
+  productoIdsDestacados = new Set(idsDest);
   actualizarResumenProductos();
 }
 
@@ -1003,11 +1078,21 @@ function bindEvents() {
   document.getElementById('tvProdBuscar').addEventListener('input', renderProductos);
 
   document.getElementById('tvProductsBody').addEventListener('change', (e) => {
-    if (!e.target.classList.contains('js-tv-prod')) return;
+    if (!e.target.classList.contains('js-tv-prod') && !e.target.classList.contains('js-tv-dest') && !e.target.classList.contains('js-tv-price-mode')) return;
     const id = parseInt(e.target.getAttribute('data-id') || '0', 10);
     if (id <= 0) return;
-    if (e.target.checked) productoIdsSeleccionados.add(id);
-    else productoIdsSeleccionados.delete(id);
+    if (e.target.classList.contains('js-tv-price-mode')) {
+      const modo = String(e.target.value || 'minorista').toLowerCase();
+      productoPrecioModos[String(id)] = ['minorista', 'mayorista', 'mayorista1', 'mayorista2', 'mayorista3'].includes(modo) ? modo : 'minorista';
+    }
+    if (e.target.classList.contains('js-tv-prod')) {
+      if (e.target.checked) productoIdsSeleccionados.add(id);
+      else productoIdsSeleccionados.delete(id);
+    }
+    if (e.target.classList.contains('js-tv-dest')) {
+      if (e.target.checked) productoIdsDestacados.add(id);
+      else productoIdsDestacados.delete(id);
+    }
     actualizarResumenProductos();
   });
 
@@ -1029,6 +1114,24 @@ function bindEvents() {
     actualizarResumenProductos();
   });
 
+  document.getElementById('btnDestacarVisibles').addEventListener('click', () => {
+    document.querySelectorAll('.js-tv-dest').forEach((el) => {
+      el.checked = true;
+      const id = parseInt(el.getAttribute('data-id') || '0', 10);
+      if (id > 0) productoIdsDestacados.add(id);
+    });
+    actualizarResumenProductos();
+  });
+
+  document.getElementById('btnQuitarDestacadoVisibles').addEventListener('click', () => {
+    document.querySelectorAll('.js-tv-dest').forEach((el) => {
+      el.checked = false;
+      const id = parseInt(el.getAttribute('data-id') || '0', 10);
+      if (id > 0) productoIdsDestacados.delete(id);
+    });
+    actualizarResumenProductos();
+  });
+
   // Custom file label update
   document.querySelectorAll('.custom-file-input').forEach((input) => {
     input.addEventListener('change', function () {
@@ -1044,7 +1147,7 @@ async function init() {
   try {
     bindEvents();
     await cargarTvs();
-    await Promise.all([cargarConfigTv(), cargarProductos(), cargarSeleccionProductosTv()]);
+    await Promise.all([cargarConfigTv(), cargarProductos(), cargarSeleccionProductosTv(), cargarDestacadosTv()]);
     renderProductos();
   } catch (e) {
     showAlert('danger', e.message || 'Error inicializando módulo TV');

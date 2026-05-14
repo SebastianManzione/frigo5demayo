@@ -121,6 +121,14 @@
                     <label class="row"><input id="vendorActivo" type="checkbox" checked> Activo</label>
                 </div>
                 <div class="field">
+                    <label for="vendorTipo">Tipo de venta</label>
+                    <select id="vendorTipo">
+                        <option value="ambos">Ambos</option>
+                        <option value="minorista">Solo minorista</option>
+                        <option value="mayorista">Solo mayorista</option>
+                    </select>
+                </div>
+                <div class="field">
                     <button id="guardarVendedorBtn" type="button">Guardar vendedor</button>
                 </div>
             </div>
@@ -133,6 +141,7 @@
                         <th>Nombre</th>
                         <th>Color</th>
                         <th>Ícono</th>
+                        <th>Tipo</th>
                         <th>Activo</th>
                         <th>Acción</th>
                     </tr>
@@ -152,6 +161,7 @@
                     <td>${v.nombre}</td>
                     <td><span class="color-dot" style="background:${v.color_hex || '#667EEA'}"></span>${v.color_hex || '#667EEA'}</td>
                     <td><i class="${v.icono || 'fas fa-user-circle'}"></i> ${v.icono || 'fas fa-user-circle'}</td>
+                    <td>${v.tipo === 'mayorista' ? '<b>Mayorista</b>' : v.tipo === 'minorista' ? '<b>Minorista</b>' : 'Ambos'}</td>
                     <td>${parseInt(v.activo, 10) ? 'Sí' : 'No'}</td>
                     <td><button type="button" class="edit-vendor-btn" data-json="${encodeURIComponent(JSON.stringify(v))}">Editar</button></td>
                 </tr>
@@ -171,6 +181,7 @@
             document.getElementById('vendorNombre').value = v.nombre || '';
             document.getElementById('vendorColor').value = v.color_hex || '#667EEA';
             document.getElementById('vendorIcon').value = v.icono || 'fas fa-user-circle';
+            document.getElementById('vendorTipo').value = v.tipo || 'ambos';
             document.getElementById('vendorActivo').checked = !!parseInt(v.activo, 10);
         }
 
@@ -227,6 +238,7 @@
                 nombre: document.getElementById('vendorNombre').value,
                 color_hex: document.getElementById('vendorColor').value,
                 icono: document.getElementById('vendorIcon').value,
+                tipo: document.getElementById('vendorTipo').value,
                 activo: document.getElementById('vendorActivo').checked
             };
 
@@ -246,6 +258,7 @@
                 document.getElementById('vendorNombre').value = '';
                 document.getElementById('vendorColor').value = '#667EEA';
                 document.getElementById('vendorIcon').value = 'fas fa-user-circle';
+                document.getElementById('vendorTipo').value = 'ambos';
                 document.getElementById('vendorActivo').checked = true;
                 renderVendedores(data.data || []);
             }

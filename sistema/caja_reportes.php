@@ -21,9 +21,9 @@ try {
 
 $desde = isset($_GET['desde']) && $_GET['desde'] !== '' ? (string)$_GET['desde'] : date('Y-m-01');
 $hasta = isset($_GET['hasta']) && $_GET['hasta'] !== '' ? (string)$_GET['hasta'] : date('Y-m-d');
-$estado = isset($_GET['estado']) ? strtolower(trim((string)$_GET['estado'])) : 'cerrado';
+$estado = isset($_GET['estado']) ? strtolower(trim((string)$_GET['estado'])) : 'todos';
 if (!in_array($estado, ['cerrado', 'abierto', 'todos'], true)) {
-  $estado = 'cerrado';
+  $estado = 'todos';
 }
 $idCajeroFiltro = (int)($_GET['id_cajero'] ?? 0);
 $idTurnoDetalle = (int)($_GET['id_turno'] ?? 0);
@@ -76,6 +76,9 @@ if ($pdoCaja) {
 
     $condiciones = [];
     $params = [':desde' => $desdeSql, ':hasta' => $hastaSql];
+
+    // Solo turnos de cajero (excluir admin_buzon)
+    $condiciones[] = "COALESCE(t.tipo_turno,'cajero') = 'cajero'";
 
     if ($estado === 'cerrado') {
       $condiciones[] = "COALESCE(t.closed_at, t.opened_at) BETWEEN :desde AND :hasta";

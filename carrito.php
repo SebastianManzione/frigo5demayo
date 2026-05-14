@@ -58,11 +58,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['update_qty'])) {
                 }
                 $_SESSION['carrito'][$key]['cantidad'] = $nuevaCantidad;
                 $cantidadFinal = $nuevaCantidad;
-                // precio unitario como en la tabla
-                $precioUnitarioTmp = $productoTmp['precio'];
-                if ($productoTmp['precioUsdMayorista'] > 0) {
-                    $precioUnitarioTmp = ($productoTmp['precioUsdMayorista'] * $config['cambioUsd']);
-                }
+                $precioUnitarioTmp = obtenerPrecioUnitarioMayoristaPorCantidad($productoTmp, $cantidadFinal);
                 $subtotalLinea = $precioUnitarioTmp * $cantidadFinal;
             }
         } else {
@@ -77,16 +73,14 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['update_qty'])) {
         if (!empty($_SESSION['carrito'])) {
             foreach ($_SESSION['carrito'] as $k => $cItem) {
                 $productoIt = get('productos', $cItem['idProducto'], 'idProducto')[0];
-                $precioUnit = $productoIt['precio'];
-                if ($productoIt['precioUsdMayorista'] > 0) {
-                    $precioUnit = ($productoIt['precioUsdMayorista'] * $config['cambioUsd']);
-                }
                 if (isset($cItem['idProductoStock'])) {
                     $stk = getProductoStock($cItem['idProductoStock']);
                     $cantIt = $stk[0]['unidades'];
+                    $precioUnit = obtenerPrecioUnitarioMayoristaPorCantidad($productoIt, $cantIt);
                     $totalCarritoAjax += ($precioUnit * $cantIt);
                 } else {
                     $cantIt = (int)$cItem['cantidad'];
+                    $precioUnit = obtenerPrecioUnitarioMayoristaPorCantidad($productoIt, $cantIt);
                     $totalCarritoAjax += ($precioUnit * $cantIt);
                     $totalItemsNormalesAjax += $cantIt;
                 }
@@ -237,18 +231,16 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['remove_item'])) {
         if (!empty($_SESSION['carrito'])) {
             foreach ($_SESSION['carrito'] as $k => $cItem) {
                 $productoIt = get('productos', $cItem['idProducto'], 'idProducto')[0];
-                $precioUnit = $productoIt['precio'];
-                if ($productoIt['precioUsdMayorista'] > 0) {
-                    $precioUnit = ($productoIt['precioUsdMayorista'] * $config['cambioUsd']);
-                }
                 if (isset($cItem['idProductoStock'])) {
                     $stk = getProductoStock($cItem['idProductoStock']);
                     $cantIt = $stk[0]['unidades'];
+                    $precioUnit = obtenerPrecioUnitarioMayoristaPorCantidad($productoIt, $cantIt);
                     $totalCarritoAjax += ($precioUnit * $cantIt);
                     $totalPiezasAjax += 1;
                     $totalPesoPiezasAjax += (float)$cantIt;
                 } else {
                     $cantIt = (int)$cItem['cantidad'];
+                    $precioUnit = obtenerPrecioUnitarioMayoristaPorCantidad($productoIt, $cantIt);
                     $totalCarritoAjax += ($precioUnit * $cantIt);
                     $totalItemsNormalesAjax += $cantIt;
                 }
@@ -355,11 +347,6 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['clear_cart'])) {
                                     $unidad=getUnidad($producto['idUnidad']);
                                     $simbolo_unidad=$unidad[0]['simbolo'];
                                     
-                                    $precioUnitario=$producto['precio'];
-                                    if ($producto['precioUsdMayorista']>0) {
-                                        $precioUnitario=($producto['precioUsdMayorista']*$config['cambioUsd']);
-                                    }
-                                    
                                     $idProducto=$producto['idProducto'];
                                     $fotos=getFotosProducto($idProducto);
                
@@ -371,10 +358,12 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['clear_cart'])) {
                                         $esPorPieza = true;
                                         $stock=getProductoStock($carrito['idProductoStock']);
                                         $cantidad=$stock[0]['unidades'];
+                                        $precioUnitario=obtenerPrecioUnitarioMayoristaPorCantidad($producto, $cantidad);
                                         $totalPiezas += 1;
                                         $totalPesoPiezas += (float)$cantidad; // asumimos unidades=kg o medida base
                                     } else {
                                         $cantidad=$carrito['cantidad'];
+                                        $precioUnitario=obtenerPrecioUnitarioMayoristaPorCantidad($producto, $cantidad);
                                         $totalItemsNormales += (int)$cantidad;
                                     }
 

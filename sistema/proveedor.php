@@ -217,6 +217,23 @@ try {
                 <a href="proveedor_alta" class="btn btn-success btn-block" style="margin-top:8px;">
                   <i class="fas fa-plus"></i> Nuevo Proveedor
                 </a>
+                <a href="ctaCte_proveedor?idProveedor=<?= $idProveedor ?>" class="btn btn-warning btn-block" style="margin-top:8px;">
+                  <i class="fas fa-file-invoice-dollar"></i> Cuenta Corriente
+                  <?php
+                  // Mostrar saldo si la columna existe
+                  try {
+                      $chkSaldo = $pdo->query("SHOW COLUMNS FROM proveedores LIKE 'saldoCtaCte'")->fetchColumn();
+                      if ($chkSaldo) {
+                          $saldoRaw = (float)($prov['saldoCtaCte'] ?? 0);
+                          if ($saldoRaw < -0.01) {
+                              echo '<br><small>Debemos $' . number_format(abs($saldoRaw),2,',','.') . '</small>';
+                          } elseif ($saldoRaw > 0.01) {
+                              echo '<br><small>Nos deben $' . number_format($saldoRaw,2,',','.') . '</small>';
+                          }
+                      }
+                  } catch (Exception $e) {}
+                  ?>
+                </a>
                 <hr>
                 <p><strong><i class="fas fa-calendar"></i> Fecha de Alta:</strong><br>
                   <?= !empty($prov['fechaAlta']) ? date('d/m/Y', strtotime($prov['fechaAlta'])) : 'No registrada' ?>
