@@ -55,9 +55,7 @@ $datosVehiculos = obtenerVehiculosConChoferAsignado();
                 <?php foreach ($datos as $key => $value) {
                   $idVehiculo = $value['idVehiculo'];
                   $estadisticas = getEstadisticasVehiculo($idVehiculo);
-                  $productosEnStock = $estadisticas['stock']['productosUnicos'] ?? 0;
-                  $valorStockRaw = $estadisticas['stock']['valorStock'] ?? 0;
-                  $valorStock = is_numeric($valorStockRaw) ? $valorStockRaw : 0;
+                  $cantidadPedidos = (int)($estadisticas['pedidos']['cantidad'] ?? 0);
                   
                   // Token activo
                   $token = consultar(['idVehiculo'=>$idVehiculo], 'SELECT * FROM chofer_token WHERE idVehiculo = :idVehiculo AND activo = 1 ORDER BY fechaCreacion DESC LIMIT 1');
@@ -67,8 +65,7 @@ $datosVehiculos = obtenerVehiculosConChoferAsignado();
                     $tokenExpirado = strtotime($tokenActivo['fechaExpiracion']) < time();
                   }
                   
-                  // Color del card según stock
-                  $cardColor = $productosEnStock > 5 ? 'success' : ($productosEnStock > 0 ? 'warning' : 'secondary');
+                  $cardColor = $cantidadPedidos > 0 ? 'info' : 'secondary';
                 ?>
                 <div class="col-12 col-sm-6 col-md-4 col-lg-3">
                   <div class="card card-outline card-<?=$cardColor?> shadow-sm" style="min-height:320px;">
@@ -88,13 +85,9 @@ $datosVehiculos = obtenerVehiculosConChoferAsignado();
                           </div>
                       
                       <div class="row mb-2">
-                        <div class="col-6 border-right">
-                          <div class="text-muted small">Productos</div>
-                          <div class="font-weight-bold"><?=$productosEnStock?></div>
-                        </div>
-                        <div class="col-6">
-                          <div class="text-muted small">Valor Stock</div>
-                          <div class="font-weight-bold">$<?=number_format($valorStock,0,'.',',')?></div>
+                        <div class="col-12">
+                          <div class="text-muted small">Cantidad de pedidos</div>
+                          <div class="font-weight-bold"><?=$cantidadPedidos?></div>
                         </div>
                       </div>
                       

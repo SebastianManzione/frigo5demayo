@@ -900,33 +900,64 @@ function validarStockVehiculo($idVehiculo, $idProducto, $cantidad) {
  */
 function getMovimientosVehiculo($idVehiculo, $fechaDesde = null, $fechaHasta = null) {
     require($GLOBALS["path"]."/sistema/clases/conexion.php");
-    
-    $sql = "
-        SELECT mv.*, p.nombre as nombreProducto, u.nombre as nombreUsuario
-        FROM movimientos_vehiculo mv
-        INNER JOIN productos p ON mv.idProducto = p.idProducto
-        LEFT JOIN usuario u ON mv.idUsuario = u.idUsuario
-        WHERE mv.idVehiculo = :idVehiculo
-    ";
-    
-    $params = ['idVehiculo' => $idVehiculo];
-    
-    if ($fechaDesde) {
-        $sql .= " AND mv.fecha >= :fechaDesde";
-        $params['fechaDesde'] = $fechaDesde;
-    }
-    
-    if ($fechaHasta) {
-        $sql .= " AND mv.fecha <= :fechaHasta";
-        $params['fechaHasta'] = $fechaHasta;
-    }
-    
-    $sql .= " ORDER BY mv.fecha DESC";
-    
-    $query = $pdo->prepare($sql);
-    $query->execute($params);
-    
-    return $query->fetchAll(PDO::FETCH_ASSOC);
+
+  $params = ['idVehiculo' => $idVehiculo];
+
+  $condicionesMovimientos = ["mv.idVehiculo = :idVehiculo"];
+  $condicionesVentas = ["vc.idVehiculo = :idVehiculo"];
+
+  if ($fechaDesde) {
+    $condicionesMovimientos[] = "mv.fecha >= :fechaDesde";
+    $condicionesVentas[] = "vc.fecha >= :fechaDesde";
+    $params['fechaDesde'] = $fechaDesde;
+  }
+
+  if ($fechaHasta) {
+    $condicionesMovimientos[] = "mv.fecha <= :fechaHasta";
+    $condicionesVentas[] = "vc.fecha <= :fechaHasta";
+    $params['fechaHasta'] = $fechaHasta;
+  }
+
+  $sql = "
+    SELECT *
+    FROM (
+      SELECT 
+        mv.fecha,
+        CONVERT(COALESCE(mv.tipo, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS tipo,
+        CONVERT(COALESCE(p.nombre, 'Producto') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS nombreProducto,
+        COALESCE(mv.cantidad, 0) AS cantidad,
+        COALESCE(mv.precio, 0) AS precio,
+        CONVERT(COALESCE(u.nombre, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS nombreUsuario,
+        CONVERT(COALESCE(mv.nota, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS nota,
+        CONVERT(CONCAT('mov-', mv.idMovimiento) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS ordenMovimiento
+      FROM movimientos_vehiculo mv
+      LEFT JOIN productos p ON mv.idProducto = p.idProducto
+      LEFT JOIN usuario u ON mv.idUsuario = u.idUsuario
+      WHERE " . implode(' AND ', $condicionesMovimientos) . "
+
+      UNION ALL
+
+      SELECT
+        vc.fecha,
+        CONVERT('venta' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS tipo,
+        CONVERT(COALESCE(NULLIF(dvc.nombre_producto, ''), p.nombre, 'Pedido') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS nombreProducto,
+        COALESCE(dvc.cantidad, 0) AS cantidad,
+        COALESCE(dvc.precio, 0) AS precio,
+        CONVERT(COALESCE(u.nombre, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS nombreUsuario,
+        CONVERT(COALESCE(NULLIF(vc.nota, ''), CONCAT('Pedido #', vc.idVentaConductor)) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS nota,
+        CONVERT(CONCAT('venta-', vc.idVentaConductor, '-', dvc.idDetalleVentaConductor) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS ordenMovimiento
+      FROM ventas_chofer vc
+      INNER JOIN detalle_venta_chofer dvc ON dvc.idVentaConductor = vc.idVentaConductor
+      LEFT JOIN productos p ON p.idProducto = dvc.idProducto
+      LEFT JOIN usuario u ON u.idUsuario = vc.idUsuarioChofer
+      WHERE " . implode(' AND ', $condicionesVentas) . "
+    ) historial
+    ORDER BY fecha DESC, ordenMovimiento DESC";
+
+  $query = $pdo->prepare($sql);
+  $query->execute($params);
+
+  return $query->fetchAll(PDO::FETCH_ASSOC);
 }
 
 /**
@@ -970,11 +1001,16 @@ function getEstadisticasVehiculo($idVehiculo) {
     ");
     $queryVentasMes->execute(['idVehiculo' => $idVehiculo]);
     $ventasMes = $queryVentasMes->fetch(PDO::FETCH_ASSOC);
+
+    $queryPedidos = $pdo->prepare("SELECT COUNT(*) as cantidad FROM ventas_chofer WHERE idVehiculo = :idVehiculo");
+    $queryPedidos->execute(['idVehiculo' => $idVehiculo]);
+    $pedidos = $queryPedidos->fetch(PDO::FETCH_ASSOC);
     
     return [
         'stock' => $stock,
         'ventasHoy' => $ventasHoy,
-        'ventasMes' => $ventasMes
+      'ventasMes' => $ventasMes,
+      'pedidos' => $pedidos
     ];
 }
 

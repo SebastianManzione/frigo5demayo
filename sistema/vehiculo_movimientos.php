@@ -21,9 +21,32 @@ $vehiculo = $vehiculo[0];
 // Obtener filtros
 $fechaDesde = $_GET['fechaDesde'] ?? date('Y-m-01'); // Primer día del mes
 $fechaHasta = $_GET['fechaHasta'] ?? date('Y-m-d'); // Hoy
+$tipoFiltro = strtolower(trim((string)($_GET['tipo'] ?? 'todos')));
+if (!in_array($tipoFiltro, ['todos', 'venta', 'carga', 'devolucion'], true)) {
+    $tipoFiltro = 'todos';
+}
 
 // Obtener movimientos
-$movimientos = getMovimientosVehiculo($idVehiculo, $fechaDesde . ' 00:00:00', $fechaHasta . ' 23:59:59');
+$movimientosTodos = getMovimientosVehiculo($idVehiculo, $fechaDesde . ' 00:00:00', $fechaHasta . ' 23:59:59');
+$resumenTipos = [
+    'venta' => 0,
+    'carga' => 0,
+    'devolucion' => 0,
+];
+
+foreach ($movimientosTodos as $movimientoResumen) {
+    $tipoResumen = strtolower((string)($movimientoResumen['tipo'] ?? ''));
+    if (isset($resumenTipos[$tipoResumen])) {
+        $resumenTipos[$tipoResumen]++;
+    }
+}
+
+$movimientos = $movimientosTodos;
+if ($tipoFiltro !== 'todos') {
+    $movimientos = array_values(array_filter($movimientosTodos, function ($movimiento) use ($tipoFiltro) {
+        return strtolower((string)($movimiento['tipo'] ?? '')) === $tipoFiltro;
+    }));
+}
 ?>
 
 <!-- Content Wrapper -->
@@ -34,14 +57,14 @@ $movimientos = getMovimientosVehiculo($idVehiculo, $fechaDesde . ' 00:00:00', $f
             <div class="row mb-2">
                 <div class="col-sm-6">
                     <h1 class="m-0">
-                        <i class="fas fa-history"></i> Historial de Movimientos
+                        <i class="fas fa-history"></i> Pedidos y Movimientos
                     </h1>
                 </div>
                 <div class="col-sm-6">
                     <ol class="breadcrumb float-sm-right">
                         <li class="breadcrumb-item"><a href="index">Inicio</a></li>
                         <li class="breadcrumb-item"><a href="vehiculos">Vehículos</a></li>
-                        <li class="breadcrumb-item active">Movimientos</li>
+                        <li class="breadcrumb-item active">Pedidos y Movimientos</li>
                     </ol>
                 </div>
             </div>
@@ -83,6 +106,16 @@ $movimientos = getMovimientosVehiculo($idVehiculo, $fechaDesde . ' 00:00:00', $f
                                            class="form-control" 
                                            value="<?= $fechaHasta ?>">
                                 </div>
+
+                                <div class="form-group mr-3">
+                                    <label class="mr-2">Tipo:</label>
+                                    <select name="tipo" class="form-control">
+                                        <option value="todos" <?= $tipoFiltro === 'todos' ? 'selected' : '' ?>>Todos</option>
+                                        <option value="venta" <?= $tipoFiltro === 'venta' ? 'selected' : '' ?>>Pedidos / Ventas</option>
+                                        <option value="carga" <?= $tipoFiltro === 'carga' ? 'selected' : '' ?>>Cargas</option>
+                                        <option value="devolucion" <?= $tipoFiltro === 'devolucion' ? 'selected' : '' ?>>Devoluciones</option>
+                                    </select>
+                                </div>
                                 
                                 <button type="submit" class="btn btn-primary">
                                     <i class="fas fa-search"></i> Buscar
@@ -95,15 +128,54 @@ $movimientos = getMovimientosVehiculo($idVehiculo, $fechaDesde . ' 00:00:00', $f
 
             <!-- Tabla de Movimientos -->
             <div class="row">
+                <div class="col-md-4 col-12">
+                    <div class="small-box bg-info">
+                        <div class="inner">
+                            <h3><?= $resumenTipos['venta'] ?></h3>
+                            <p>Pedidos / ventas</p>
+                        </div>
+                        <div class="icon">
+                            <i class="fas fa-shopping-cart"></i>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4 col-12">
+                    <div class="small-box bg-success">
+                        <div class="inner">
+                            <h3><?= $resumenTipos['carga'] ?></h3>
+                            <p>Cargas</p>
+                        </div>
+                        <div class="icon">
+                            <i class="fas fa-arrow-down"></i>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4 col-12">
+                    <div class="small-box bg-warning">
+                        <div class="inner">
+                            <h3><?= $resumenTipos['devolucion'] ?></h3>
+                            <p>Devoluciones</p>
+                        </div>
+                        <div class="icon">
+                            <i class="fas fa-undo"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="row">
                 <div class="col-12">
                     <div class="card card-primary card-outline">
                         <div class="card-header">
                             <h3 class="card-title">
-                                <i class="fas fa-truck"></i> Movimientos de <?= $vehiculo['patente'] ?>
+                                <i class="fas fa-truck"></i> Pedidos y movimientos de <?= $vehiculo['patente'] ?>
                             </h3>
                             <div class="card-tools">
-                                <span class="badge badge-info">
-                                    <?= count($movimientos) ?> registros
+                                <span class="badge badge-info mr-1">
+                                    <?= count($movimientos) ?> visibles
+                                </span>
+                                <span class="badge badge-secondary">
+                                    <?= count($movimientosTodos) ?> en rango
                                 </span>
                             </div>
                         </div>
@@ -133,6 +205,7 @@ $movimientos = getMovimientosVehiculo($idVehiculo, $fechaDesde . ' 00:00:00', $f
                                         foreach ($movimientos as $mov) {
                                             $fecha = date('d/m/Y H:i', strtotime($mov['fecha']));
                                             $total = $mov['cantidad'] * $mov['precio'];
+                                            $rowClass = '';
                                             
                                             // Colores por tipo
                                             $tipoBadge = '';
@@ -141,23 +214,26 @@ $movimientos = getMovimientosVehiculo($idVehiculo, $fechaDesde . ' 00:00:00', $f
                                                 case 'carga':
                                                     $tipoBadge = 'badge-success';
                                                     $tipoIcono = 'fa-arrow-down';
+                                                    $rowClass = 'table-success';
                                                     break;
                                                 case 'devolucion':
                                                     $tipoBadge = 'badge-warning';
                                                     $tipoIcono = 'fa-undo';
+                                                    $rowClass = 'table-warning';
                                                     break;
                                                 case 'venta':
                                                     $tipoBadge = 'badge-info';
                                                     $tipoIcono = 'fa-shopping-cart';
+                                                    $rowClass = 'table-info';
                                                     break;
                                             }
                                         ?>
-                                            <tr>
+                                            <tr class="<?= $rowClass ?>">
                                                 <td><?= $fecha ?></td>
                                                 <td>
                                                     <span class="badge <?= $tipoBadge ?>">
                                                         <i class="fas <?= $tipoIcono ?>"></i>
-                                                        <?= ucfirst($mov['tipo']) ?>
+                                                        <?= $mov['tipo'] === 'venta' ? 'Pedido / venta' : ucfirst($mov['tipo']) ?>
                                                     </span>
                                                 </td>
                                                 <td><?= $mov['nombreProducto'] ?></td>
