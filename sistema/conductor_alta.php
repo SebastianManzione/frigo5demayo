@@ -1,10 +1,15 @@
 <?php include('includes.php');
+require_once __DIR__ . '/inc/choferes_reparto.php';
+
+asegurarAsignacionChoferVehiculoSchema();
+$vehiculos = obtenerVehiculosConChoferAsignado();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['nombre'])) {
     $nombre = trim($_POST['nombre']);
     $email = trim($_POST['email']);
     $celular = trim($_POST['celular']);
-    $rolConductor = 5; // rol para conductor
+  $idVehiculo = intval($_POST['idVehiculo'] ?? 0);
+    $rolConductor = 6; // rol para reparto
     $clave = bin2hex(random_bytes(4));
 
     if ($nombre === '' || $celular === '') {
@@ -25,13 +30,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['nombre'])) {
             'celular' => $celular,
             'idTipoNegocio' => 0
         ];
-        $idUsuario = insertarOActualizar($data, 'usuario');
-        if ($idUsuario) {
-            alertarNew('Chofer creado','Se creó el chofer. Clave temporal: '.$clave,'success');
-            redireccionarLento('vehiculos');
-            exit;
-        } else {
-            alertarNew('Error','No se pudo crear el chofer','error');
+        require __DIR__ . '/clases/conexion.php';
+        try {
+          $pdo->beginTransaction();
+          $idUsuario = insertarOActualizar($data, 'usuario');
+          if (!$idUsuario) {
+            throw new Exception('No se pudo crear el chofer');
+          }
+
+          if ($idVehiculo > 0) {
+            $stmt = $pdo->prepare('UPDATE vehiculos SET idUsuarioChoferAsignado = NULL WHERE idUsuarioChoferAsignado = :idUsuario OR idVehiculo = :idVehiculo');
+            $stmt->execute(['idUsuario' => $idUsuario, 'idVehiculo' => $idVehiculo]);
+
+            $stmt = $pdo->prepare('UPDATE vehiculos SET idUsuarioChoferAsignado = :idUsuario WHERE idVehiculo = :idVehiculo');
+            $stmt->execute(['idUsuario' => $idUsuario, 'idVehiculo' => $idVehiculo]);
+          }
+
+          $pdo->commit();
+          alertarNew('Chofer creado','Se creó el chofer. Clave temporal: '.$clave,'success');
+          redireccionarLento('choferes');
+          exit;
+        } catch (Throwable $e) {
+          if (isset($pdo) && $pdo->inTransaction()) {
+            $pdo->rollBack();
+          }
+          alertarNew('Error','No se pudo crear el chofer: ' . $e->getMessage(),'error');
         }
     }
 }
@@ -70,10 +93,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['nombre'])) {
                   <label>Email (opcional)</label>
                   <input type="email" name="email" class="form-control">
                 </div>
+                <div class="form-group">
+                  <label>Vehículo asignado</label>
+                  <select name="idVehiculo" class="form-control">
+                    <option value="0">Sin asignar</option>
+                    <?php foreach ($vehiculos as $vehiculo) {
+                      $ocupado = intval($vehiculo['idUsuarioChoferAsignado'] ?? 0) > 0;
+                    ?>
+                      <option value="<?=$vehiculo['idVehiculo']?>" <?=$ocupado ? 'disabled' : ''?>><?=htmlspecialchars($vehiculo['patente'])?><?=!empty($vehiculo['descripcion']) ? ' · ' . htmlspecialchars($vehiculo['descripcion']) : ''?><?=$ocupado ? ' (ya asignado)' : ''?></option>
+                    <?php } ?>
+                  </select>
+                </div>
                 <div class="alert alert-info mb-0"><i class="fas fa-info-circle"></i> Se generará una clave temporal automática. Podés cambiarla luego si querés permitir login tradicional.</div>
               </div>
               <div class="card-footer">
-                <a class="btn btn-secondary" href="vehiculos"><i class="fas fa-arrow-left"></i> Volver</a>
+                <a class="btn btn-secondary" href="choferes"><i class="fas fa-arrow-left"></i> Volver</a>
                 <button class="btn btn-primary"><i class="fas fa-save"></i> Guardar</button>
               </div>
             </form>

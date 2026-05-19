@@ -1,4 +1,9 @@
-<?php include('includes.php'); ?>
+<?php include('includes.php');
+require_once __DIR__ . '/inc/choferes_reparto.php';
+
+asegurarAsignacionChoferVehiculoSchema();
+$datosVehiculos = obtenerVehiculosConChoferAsignado();
+?>
   <!-- Content Wrapper. Contains page content -->
   <div class="content-wrapper">
     <!-- Content Header (Page header) -->
@@ -32,15 +37,15 @@
                 <a class="btn btn-sm btn-success" href="vehiculo_alta">
                   <i class="fas fa-plus"></i> Nuevo Vehículo
                 </a>
-                <a class="btn btn-sm btn-primary" href="conductor_alta.php">
-                  <i class="fas fa-user-plus"></i> Nuevo Chofer
+                <a class="btn btn-sm btn-primary" href="usuarios">
+                  <i class="fas fa-user-plus"></i> Reparto
                 </a>
               </div>
             </div>
             <!-- /.card-header -->
             <div class="card-body">
               <?php 
-                $datos = get('vehiculos');
+                $datos = $datosVehiculos;
                 if (empty($datos)) : ?>
                   <div class="alert alert-warning mb-0">
                     <i class="fas fa-info-circle"></i> No hay vehículos registrados. Creá uno con el botón "Nuevo Vehículo" para comenzar a asignar stock.
@@ -73,6 +78,14 @@
                       </div>
                       <h5 class="font-weight-bold mb-1"><?=htmlspecialchars($value['patente'])?></h5>
                       <p class="text-muted small mb-3"><?=htmlspecialchars($value['descripcion'])?></p>
+                          <div class="mb-2" style="min-height:40px;">
+                            <?php if (intval($value['idUsuarioChoferAsignado'] ?? 0) > 0) { ?>
+                              <span class="badge badge-success"><i class="fas fa-user"></i> <?=htmlspecialchars($value['choferNombre'])?></span>
+                              <?php if (!empty($value['choferCelular'])) { ?><div class="small text-muted mt-1"><?=htmlspecialchars($value['choferCelular'])?></div><?php } ?>
+                            <?php } else { ?>
+                              <span class="badge badge-secondary">Sin reparto asignado</span>
+                            <?php } ?>
+                          </div>
                       
                       <div class="row mb-2">
                         <div class="col-6 border-right">
@@ -85,11 +98,6 @@
                         </div>
                       </div>
                       
-                      <?php if ($tokenActivo && !$tokenExpirado) { ?>
-                        <div class="alert alert-info alert-sm p-1 mb-2" style="font-size:11px;">
-                          <i class="fas fa-link"></i> Link activo hasta <?=date('d/m H:i',strtotime($tokenActivo['fechaExpiracion']))?>
-                        </div>
-                      <?php } ?>
                     </div>
                     <div class="card-footer p-2">
                       <div class="btn-group btn-group-sm d-flex" role="group">
@@ -104,11 +112,11 @@
                         </a>
                       </div>
                       <div class="btn-group btn-group-sm d-flex mt-1" role="group">
-                        <a class="btn btn-success flex-fill" href="vehiculo_generar_link.php?idVehiculo=<?=$idVehiculo?>" data-toggle="tooltip" title="Generar link">
-                          <i class="fas fa-link"></i>
-                        </a>
                         <a class="btn btn-secondary flex-fill" href="vehiculo_clientes.php?idVehiculo=<?=$idVehiculo?>" data-toggle="tooltip" title="Clientes">
                           <i class="fas fa-user-friends"></i>
+                        </a>
+                        <a class="btn btn-dark flex-fill" href="usuarios?idVehiculo=<?=$idVehiculo?>" data-toggle="tooltip" title="Asignar reparto">
+                          <i class="fas fa-id-badge"></i>
                         </a>
                       </div>
                     </div>

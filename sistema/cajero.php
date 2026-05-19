@@ -23,12 +23,20 @@
 .cajero-wrap {
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 57px); /* descontar navbar */
+  height: 100vh;
   background: var(--cj-bg);
   overflow: hidden;
   color: var(--cj-text);
   font-family: 'Segoe UI', system-ui, sans-serif;
   font-size: 14px;
+}
+
+/* Modo compacto solicitado: esconder navbar superior para ganar alto útil */
+.main-header {
+  display: none !important;
+}
+.content-wrapper {
+  margin-top: 0 !important;
 }
 
 /* Modo oscuro opcional */
@@ -97,7 +105,7 @@
 /* ---- Layout dos columnas ---- */
 .cj-main {
   display: grid;
-  grid-template-columns: 1fr 420px;
+  grid-template-columns: 1fr;
   flex: 1;
   overflow: hidden;
 }
@@ -120,6 +128,7 @@
   flex: 1;
   overflow-y: auto;
   padding-right: 2px;
+  padding-bottom: 96px;
   min-height: 0;
 }
 .panel-ventas .panel-title {
@@ -199,7 +208,7 @@
   background: var(--cj-surface);
   border: 1px solid var(--cj-border);
   border-radius: 10px;
-  padding: 8px;
+  padding: 6px 8px;
   margin-bottom: 0;
   flex-shrink: 0;
 }
@@ -208,14 +217,14 @@
   color: var(--cj-muted);
   text-transform: uppercase;
   letter-spacing: 1px;
-  margin-bottom: 5px;
+  margin-bottom: 3px;
 }
 .turno-live-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 12px;
-  padding: 3px 0;
+  font-size: 11px;
+  padding: 2px 0;
   border-bottom: 1px solid rgba(255,255,255,.05);
 }
 .turno-live-row:last-child { border-bottom: none; }
@@ -234,19 +243,39 @@
   margin-right: 6px;
 }
 .turno-live-meta {
-  margin-top: 8px;
-  font-size: 11px;
+  margin-top: 5px;
+  font-size: 10px;
   color: var(--cj-muted);
   border-top: 1px solid rgba(255,255,255,.05);
+  padding-top: 4px;
+}
+
+.turno-live-detalles {
+  margin-top: 6px;
+  border-top: 1px solid rgba(255,255,255,.06);
   padding-top: 6px;
+}
+.turno-live-detalles summary {
+  font-size: 11px;
+  color: var(--cj-accent);
+  cursor: pointer;
+  user-select: none;
+  font-weight: 700;
+}
+.turno-live-detalles summary:focus {
+  outline: none;
+}
+.turno-live-detalles .turno-live-row {
+  font-size: 11px;
+  padding: 2px 0;
 }
 
 .mov-list {
-  margin-top: 6px;
-  max-height: 96px;
+  margin-top: 4px;
+  max-height: 44px;
   overflow-y: auto;
   border-top: 1px solid rgba(255,255,255,.06);
-  padding-top: 4px;
+  padding-top: 3px;
 }
 .mov-item {
   display: flex;
@@ -709,7 +738,32 @@
 /* ---- Panel de cobro ---- */
 .panel-cobro {
   background: var(--cj-surface); border-left: 1px solid var(--cj-border);
-  display: flex; flex-direction: column; overflow: hidden;
+  display: none;
+  flex-direction: column;
+  overflow: hidden;
+}
+#cobro-modal-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 1058;
+  background: rgba(0,0,0,.55);
+}
+#cobro-modal-backdrop.open {
+  display: block;
+}
+.panel-cobro.en-modal {
+  display: flex;
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(780px, 96vw);
+  height: min(92vh, 920px);
+  border: 1px solid var(--cj-border);
+  border-radius: 14px;
+  box-shadow: 0 28px 70px rgba(2, 6, 23, 0.62);
+  z-index: 1059;
 }
 .cobro-empty {
   flex: 1; display: flex; align-items: center; justify-content: center;
@@ -784,10 +838,27 @@
   cursor: pointer; font-size: 17px; font-weight: 700; line-height: 1; flex-shrink: 0;
 }
 .pago-input-row .pir-del:hover { background: rgba(239,68,68,.15); }
+.pago-input-row .pir-ajuste-pct {
+  width: 54px; background: transparent; border: none;
+  border-bottom: 1px solid var(--cj-border); color: var(--cj-muted);
+  font-size: 12px; text-align: right; padding: 2px 2px; outline: none;
+}
+.pago-input-row .pir-ajuste-pct:focus { border-color: var(--cj-accent); }
+.pago-input-row .pir-ajuste-sentido {
+  background: transparent; border: 1px solid var(--cj-border); color: var(--cj-muted);
+  border-radius: 5px; font-size: 11px; padding: 3px 4px; cursor: pointer; flex-shrink: 0;
+}
+.pago-input-row .pir-ajuste-sentido:focus { outline: none; border-color: var(--cj-accent); }
+.pago-input-row .pir-aplicar {
+  background: transparent; border: 1px solid #6366f1; color: #6366f1;
+  border-radius: 5px; padding: 3px 7px; font-size: 11px; font-weight: 700;
+  cursor: pointer; flex-shrink: 0;
+}
+.pago-input-row .pir-aplicar:hover { background: rgba(99,102,241,.18); }
 
 .cobro-summary {
   background: var(--cj-surface2); border-radius: var(--cj-radius); padding: 10px 14px;
-  font-size: 13px; display: flex; flex-direction: column; gap: 4px;
+  font-size: 13px; display: none; flex-direction: column; gap: 4px;
 }
 .cobro-summary .cs-row          { display: flex; justify-content: space-between; }
 .cobro-summary .cs-row.highlight { color: var(--cj-text); font-weight: 700; }
@@ -833,6 +904,14 @@
 .cj-modal-box {
   background: var(--cj-surface); border: 1px solid var(--cj-border);
   border-radius: 14px; padding: 24px; width: min(480px, 95vw); max-height: 90vh; overflow-y: auto;
+}
+.cj-modal-box.modal-cobro-resumen-box { width: min(620px, 95vw); }
+.resumen-cobro-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--cj-text);
 }
 .cj-modal-box h2 { font-size: 16px; font-weight: 700; margin-bottom: 16px; color: var(--cj-text); }
 .cj-form-row { margin-bottom: 14px; display: flex; flex-direction: column; gap: 4px; }
@@ -1061,6 +1140,7 @@
     <button onclick="location.href='buzon_admin'">Buzón Admin</button>
 <?php endif; ?>
     <button id="btn-venta-directa" onclick="abrirVentaDirecta()" style="background:#16a34a;border:2px solid #16a34a;color:#fff;font-weight:800;font-size:14px;padding:5px 16px;" title="Nueva Venta Directa">&#9889; Venta Directa</button>
+    <button id="btn-rendir-chofer" style="display:none;background:#0f766e;border:2px solid #0f766e;color:#fff;font-weight:800;" onclick="location.href='rendicion_chofer'">Rendir chofer</button>
     <button id="btn-movimiento" style="display:none;" onclick="abrirModalMovimiento()">Movimiento</button>
     <button id="btn-cerrar-turno" style="display:none;" onclick="abrirModalCierre()">Cerrar Turno</button>
   </div>
@@ -1136,8 +1216,9 @@
             <div class="ch-vend" id="cobro-vend"></div>
             <div id="cobro-cliente" style="font-size:12px;color:var(--cj-muted);margin-top:4px;"></div>
             <div id="cobro-cliente-actions" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
-              <button type="button" onclick="abrirAsignadorClienteVenta()" style="background:#1f2937;border:1px solid #334155;color:#e2e8f0;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;">Asignar cliente</button>
-              <button type="button" onclick="quitarClienteVenta()" style="background:#3f1d1d;border:1px solid #7f1d1d;color:#fecaca;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;">Quitar cliente</button>
+              <button type="button" data-action="asignar-cliente" onclick="abrirAsignadorClienteVenta()" style="background:#1f2937;border:1px solid #334155;color:#e2e8f0;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;">Asignar cliente</button>
+              <button type="button" data-action="quitar-cliente" onclick="quitarClienteVenta()" style="background:#3f1d1d;border:1px solid #7f1d1d;color:#fecaca;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;">Quitar cliente</button>
+              <button type="button" data-action="enviar-reparto" onclick="abrirAsignacionRepartoVenta()" style="background:#0f766e;border:1px solid #115e59;color:#ccfbf1;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;display:none;">Enviar a reparto</button>
             </div>
           </div>
           <button class="ch-close" onclick="cerrarCobro()">&#10005;</button>
@@ -1177,6 +1258,7 @@
         </div>
       </div>
     </div>
+    <div id="cobro-modal-backdrop" onclick="cerrarCobro()"></div>
 
   </div><!-- /cj-main -->
 </div><!-- /cajero-wrap -->
@@ -1297,6 +1379,18 @@
   </div>
 </div>
 
+<!-- ====== MODAL: Resumen de cobro ====== -->
+<div class="cj-modal-overlay hidden" id="modal-resumen-cobro">
+  <div class="cj-modal-box modal-cobro-resumen-box">
+    <h2>Confirmar cobro</h2>
+    <div id="resumen-cobro-body" class="resumen-cobro-body"></div>
+    <div class="cj-modal-actions">
+      <button class="cj-btn-secondary" type="button" onclick="cerrarModalResumenCobro(false)">Revisar</button>
+      <button class="cj-btn-primary" type="button" onclick="cerrarModalResumenCobro(true)">Cobrar</button>
+    </div>
+  </div>
+</div>
+
 <!-- SweetAlert2 (si no viene incluido globalmente) -->
 <script>
 if (typeof Swal === 'undefined') {
@@ -1402,9 +1496,56 @@ let seccionPendientesActiva = 'ventas';
 let clientesBusquedaAsignador = [];
 let clienteAsignadorSeleccionado = null;
 let timerBusquedaClienteVenta = null;
+let repartoCatalogosCache = null;
 let scanFocusTimer = null;
 let loteIngresoReservadoId = 0;
+let resolverModalResumenCobro = null;
 const INTERVALO_PENDIENTES_MS = 8000;
+
+function redondearImporte(valor) {
+  return Math.round((parseFloat(valor || 0) || 0) * 100) / 100;
+}
+
+function obtenerSaldoBaseCobro(venta = null) {
+  const v = venta || ventaSeleccionada;
+  if (!v) return 0;
+  return v.estado_cobro === 'parcial'
+    ? parseFloat(v.saldo_pendiente)
+    : parseFloat(v.total);
+}
+
+function obtenerAjusteCobroTemporal(venta = null) {
+  const v = venta || ventaSeleccionada;
+  if (!v || !v.ajuste_cobro_temporal || typeof v.ajuste_cobro_temporal !== 'object') return null;
+  const ajuste = v.ajuste_cobro_temporal;
+  const porcentaje = parseFloat(ajuste.porcentaje || 0) || 0;
+  const monto = redondearImporte(ajuste.monto || 0);
+  if (!(porcentaje > 0) || !(monto > 0)) return null;
+  return {
+    rowId: String(ajuste.rowId || ''),
+    idMetodo: parseInt(ajuste.idMetodo || 0, 10) || 0,
+    metodo: String(ajuste.metodo || '').trim(),
+    porcentaje,
+    monto,
+    sentido: 'aumento'
+  };
+}
+
+function calcularSaldoCobroConAjuste(venta = null) {
+  const saldoBase = redondearImporte(obtenerSaldoBaseCobro(venta));
+  const ajuste = obtenerAjusteCobroTemporal(venta);
+  return {
+    saldoBase,
+    ajuste,
+    saldoFinal: redondearImporte(saldoBase + (ajuste ? ajuste.monto : 0))
+  };
+}
+
+function limpiarAjusteCobroTemporal() {
+  if (ventaSeleccionada && ventaSeleccionada.ajuste_cobro_temporal) {
+    delete ventaSeleccionada.ajuste_cobro_temporal;
+  }
+}
 
 function nombreCajeroReserva() {
   return String((turnoActual && turnoActual.nombre_cajero) || CAJERO_ACTUAL.nombre || 'Cajero').trim();
@@ -1519,6 +1660,7 @@ setInterval(() => { cjClock.textContent = new Date().toLocaleTimeString('es-AR')
 // ── Inicialización ────────────────────────────────────────────
 async function init() {
     configurarModalClienteVenta();
+  configurarModalResumenCobro();
   cargarTemaVisual();
     await Promise.all([cargarMetodosPago(), cargarEstadoTurno(), cargarPendientes()]);
     setSeccionPendientes('ventas');
@@ -1761,18 +1903,21 @@ async function cargarEstadoTurno() {
 function renderTurno() {
     const badge    = document.getElementById('turno-badge');
     const btnCerrar = document.getElementById('btn-cerrar-turno');
+  const btnRendirChofer = document.getElementById('btn-rendir-chofer');
   const btnMov = document.getElementById('btn-movimiento');
   const live = document.getElementById('turno-live-detalle');
     if (turnoActual) {
         badge.className   = 'turno-badge';
         badge.textContent = '\u2713 Turno: ' + turnoActual.nombre_cajero;
         btnCerrar.style.display = '';
+    btnRendirChofer.style.display = '';
     btnMov.style.display = '';
     renderCajaActual(turnoActual, live);
     } else {
         badge.className   = 'turno-badge cerrado';
         badge.textContent = 'Sin turno \u2013 click para abrir';
         btnCerrar.style.display = 'none';
+    btnRendirChofer.style.display = 'none';
     btnMov.style.display = 'none';
     renderCajaActualVacia(live);
     }
@@ -1792,14 +1937,17 @@ function renderCajaActual(turno, container) {
   const totales = Array.isArray(turno.totales_por_metodo) ? turno.totales_por_metodo : [];
   let html = '';
   html += `<div class="turno-live-row"><span>Turno #${turno.id_turno_caja}</span><strong>${turno.ventas_cobradas || 0} ventas</strong></div>`;
-  html += `<div class="turno-live-row"><span>Fondo inicial</span><strong>$${fmt(turno.fondo_inicial || 0)}</strong></div>`;
-  totales.forEach(m => {
-    html += `<div class="turno-live-row"><span><span class="turno-live-dot" style="background:${m.color_hex || '#667EEA'}"></span>${m.nombre}</span><strong>$${fmt(m.total || 0)}</strong></div>`;
-  });
   html += `<div class="turno-live-row total"><span>Total cobrado</span><span>$${fmt(turno.gran_total || 0)}</span></div>`;
   html += `<div class="turno-live-row"><span>Efectivo esperado</span><strong>$${fmt(turno.efectivo_esperado || 0)}</strong></div>`;
-  html += `<div class="turno-live-row"><span>Mov. pendientes</span><strong>${parseInt(turno.movimientos_pendientes || 0)}</strong></div>`;
-  html += `<div class="turno-live-meta">Actualizado: ${new Date().toLocaleTimeString('es-AR')}</div>`;
+  if (totales.length) {
+    const metodosTxt = totales.length === 1 ? '1 metodo' : `${totales.length} metodos`;
+    html += `<details class="turno-live-detalles">`;
+    html += `<summary>Ver desglose por medio (${metodosTxt})</summary>`;
+    totales.forEach(m => {
+      html += `<div class="turno-live-row"><span><span class="turno-live-dot" style="background:${m.color_hex || '#667EEA'}"></span>${m.nombre}</span><strong>$${fmt(m.total || 0)}</strong></div>`;
+    });
+    html += `</details>`;
+  }
   container.innerHTML = html;
   renderMovimientosTurno(turno.movimientos_turno || []);
 }
@@ -1811,7 +1959,8 @@ function renderMovimientosTurno(movs) {
     el.innerHTML = '<div class="text-muted" style="font-size:11px;">Sin movimientos de caja</div>';
     return;
   }
-  el.innerHTML = movs.slice(0, 8).map(m => {
+  const maxMovs = window.innerHeight <= 820 ? 1 : 2;
+  el.innerHTML = movs.slice(0, maxMovs).map(m => {
     const tipo = String(m.tipo || '').replace('_', ' ');
     const estado = String(m.estado || 'pendiente');
     const sobre = parseInt(m.numero_sobre || 0) > 0 ? `Sobre #${m.numero_sobre} · ` : '';
@@ -2416,6 +2565,15 @@ async function cargarVentas() {
     const res = await api('ventas_pendientes', { solo_hoy: 0 });
     if (!res.success) return;
     ventasPendientes = res.data;
+    if (ventaSeleccionada && ventaSeleccionada.venta_id) {
+      const snapshotActualizado = ventasPendientes.find(function (venta) {
+        return String(venta && venta.venta_id ? venta.venta_id : '') === String(ventaSeleccionada.venta_id || '');
+      });
+      if (snapshotActualizado) {
+        ventaSeleccionada = { ...ventaSeleccionada, ...snapshotActualizado };
+        renderCobro();
+      }
+    }
     renderVentas();
 }
 
@@ -3085,6 +3243,18 @@ function escapeHtmlTicket(txt) {
     .replace(/'/g, '&#39;');
 }
 
+function normalizarTextoVisible(txt) {
+  return String(txt || '')
+    .replace(/Ã‚Â·/g, '·')
+    .replace(/ÃƒÂ­/g, 'í')
+    .replace(/ÃƒÂ¡/g, 'á')
+    .replace(/ÃƒÂ©/g, 'é')
+    .replace(/ÃƒÂ³/g, 'ó')
+    .replace(/ÃƒÂº/g, 'ú')
+    .replace(/lÃƒÂ­mite/gi, 'límite')
+    .replace(/LÃƒÂ­mite/g, 'Límite');
+}
+
 function prepararItemsTicketIngreso(items) {
   return (Array.isArray(items) ? items : []).map(function (it) {
     const codigo = String(it.codigoProducto || it.codigo_producto || '-');
@@ -3343,6 +3513,7 @@ async function mostrarTicketVentaCobrada(ticket) {
   const pagos = Array.isArray(ticket.pagos) ? ticket.pagos : [];
   const modoVenta = normalizarModoVentaTicket(ticket.modo_venta, ticket.id_cliente);
   const esMayorista = modoVenta === 'mayorista';
+  const ticketReparto = ticket && ticket.ticket_contexto === 'reparto' ? (ticket.ticket_reparto || {}) : null;
   const clienteEstado = ticket.cliente_estado_cuenta || null;
   const montoCtaCte = parseFloat(ticket.monto_cuenta_corriente || 0) || 0;
   const saldoCtaCteAnterior = ticket.saldo_cta_cte_anterior !== null && ticket.saldo_cta_cte_anterior !== undefined
@@ -3364,24 +3535,43 @@ async function mostrarTicketVentaCobrada(ticket) {
       }).join('')
     : '<tr><td colspan="5" style="padding:8px;color:#94a3b8;">Sin ítems</td></tr>';
 
-  const pagosHtml = pagos.length
+  const pagosHtml = ticketReparto
+    ? `<div style="font-size:12px;color:#cbd5e1;border:1px solid #334155;border-radius:8px;padding:8px;display:grid;gap:4px;">
+        <div><strong>Chofer:</strong> ${escapeHtmlTicket(ticketReparto.chofer_nombre || 'Chofer')}</div>
+        ${ticketReparto.vehiculo_patente ? `<div><strong>Vehículo:</strong> ${escapeHtmlTicket(ticketReparto.vehiculo_patente)}</div>` : ''}
+        <div><strong>Cobro:</strong> ${ticketReparto.forma_cobro === 'cuenta_corriente' ? 'Cuenta corriente' : 'Efectivo al entregar'}</div>
+        ${ticketReparto.forma_cobro === 'efectivo' ? `<div><strong>A cobrar al entregar:</strong> $${fmt(ticketReparto.monto_cobrar || ticket.saldo_pendiente || ticket.total || 0)}</div>` : ''}
+        ${ticketReparto.forma_cobro === 'cuenta_corriente' && ticketReparto.saldo_cta_cte_anterior !== null && ticketReparto.saldo_cta_cte_anterior !== undefined ? `<div><strong>Saldo actual cta. cte.:</strong> $${fmt(ticketReparto.saldo_cta_cte_anterior || 0)}</div><div><strong>Nuevo saldo:</strong> $${fmt(ticketReparto.saldo_cta_cte_nuevo || 0)}</div>` : ''}
+        ${ticketReparto.nota ? `<div><strong>Nota:</strong> ${escapeHtmlTicket(ticketReparto.nota)}</div>` : ''}
+      </div>`
+    : pagos.length
     ? pagos.map(function (p) {
         const ref = String(p.referencia || '').trim();
         return `<div style="font-size:12px;color:#cbd5e1;">Pago: <strong>$${fmt(p.monto)}</strong>${ref ? ` · Ref: ${escapeHtmlTicket(ref)}` : ''}</div>`;
       }).join('')
     : '<div style="font-size:12px;color:#94a3b8;">Sin pagos registrados</div>';
 
+  const estadoCobroLabel = ticketReparto
+    ? (ticketReparto.forma_cobro === 'cuenta_corriente' ? 'Entrega por cuenta corriente' : 'A cobrar por chofer')
+    : String(ticket.estado_cobro || 'pagado');
+
+  const resumenTotalesHtml = ticketReparto
+    ? `Total venta: <strong>$${fmt(ticket.total || 0)}</strong>${parseFloat(ticket.saldo_pendiente || 0) > 0 ? ` · Cobro al entregar: <strong>$${fmt(ticketReparto.monto_cobrar || ticket.saldo_pendiente || 0)}</strong>` : ''}`
+    : `Total venta: <strong>$${fmt(ticket.total || 0)}</strong> · Pagado ahora: <strong>$${fmt(totalPagos)}</strong>
+        ${parseFloat(ticket.vuelto || 0) > 0 ? ` · Vuelto: <strong>$${fmt(ticket.vuelto || 0)}</strong>` : ''}
+        ${parseFloat(ticket.saldo_pendiente || 0) > 0 ? ` · Saldo pendiente: <strong>$${fmt(ticket.saldo_pendiente || 0)}</strong>` : ''}`;
+
   const html = `
     <div style="text-align:left;display:flex;flex-direction:column;gap:8px;">
-      <div style="font-size:12px;color:#94a3b8;">Ticket de venta ${esMayorista ? 'mayorista' : 'minorista'}</div>
+      <div style="font-size:12px;color:#94a3b8;">${ticketReparto ? 'Ticket de venta para reparto' : `Ticket de venta ${esMayorista ? 'mayorista' : 'minorista'}`}</div>
       <div style="font-size:12px;color:#e2e8f0;">
         <strong>Venta ${ticket.numero_venta ? 'N° ' + ticket.numero_venta : ticket.venta_id}</strong> · ${new Date(ticket.created_at || Date.now()).toLocaleString('es-AR')}<br>
         Vendedor: <strong>${escapeHtmlTicket(ticket.vendedor_cierre || '')}</strong><br>
         ${esMayorista ? `Cliente: <strong>${escapeHtmlTicket(ticket.nombre_cliente || 'Cliente mayorista')}</strong><br>` : 'Cliente: <strong>Mostrador</strong><br>'}
-        Estado de cobro: <strong>${escapeHtmlTicket(ticket.estado_cobro || 'pagado')}</strong>
+        Estado de cobro: <strong>${escapeHtmlTicket(estadoCobroLabel)}</strong>
       </div>
       ${esMayorista && clienteEstado ? `<div style="font-size:12px;color:#cbd5e1;border:1px solid #334155;border-radius:8px;padding:8px;">
-        <div><strong>${escapeHtmlTicket(clienteEstado.estadoTexto || 'Cuenta corriente')}</strong></div>
+        <div><strong>${escapeHtmlTicket(normalizarTextoVisible(clienteEstado.estadoTexto || 'Cuenta corriente'))}</strong></div>
         <div>Saldo actual: <strong>$${fmt(saldoCtaCteAnterior)}</strong></div>
         ${montoCtaCte > 0 ? `<div>Nuevo saldo: <strong>$${fmt(saldoCtaCteNuevo)}</strong></div>` : ''}
       </div>` : ''}
@@ -3399,11 +3589,7 @@ async function mostrarTicketVentaCobrada(ticket) {
           <tbody>${rowsHtml}</tbody>
         </table>
       </div>
-      <div style="font-size:12px;color:#cbd5e1;">
-        Total venta: <strong>$${fmt(ticket.total || 0)}</strong> · Pagado ahora: <strong>$${fmt(totalPagos)}</strong>
-        ${parseFloat(ticket.vuelto || 0) > 0 ? ` · Vuelto: <strong>$${fmt(ticket.vuelto || 0)}</strong>` : ''}
-        ${parseFloat(ticket.saldo_pendiente || 0) > 0 ? ` · Saldo pendiente: <strong>$${fmt(ticket.saldo_pendiente || 0)}</strong>` : ''}
-      </div>
+      <div style="font-size:12px;color:#cbd5e1;">${resumenTotalesHtml}</div>
       <div>${pagosHtml}</div>
     </div>
   `;
@@ -3423,6 +3609,7 @@ async function mostrarTicketVentaCobrada(ticket) {
 }
 
 function imprimirTicketVenta80mm(ticket, items, pagos, esMayorista, clienteEstado, montoCtaCte, saldoCtaCteAnterior, saldoCtaCteNuevo) {
+  const ticketReparto = ticket && ticket.ticket_contexto === 'reparto' ? (ticket.ticket_reparto || {}) : null;
   const lineas = (Array.isArray(items) ? items : []).map(function (it) {
     return `
       <div class="row item-top"><span>${escapeHtmlTicket(it.codigo)}</span><span>${fmtCantStock(it.cantidad)}</span></div>
@@ -3436,6 +3623,15 @@ function imprimirTicketVenta80mm(ticket, items, pagos, esMayorista, clienteEstad
     const ref = String(p.referencia || '').trim();
     return `<div class="row"><span>Pago</span><span>$${fmt(p.monto)}</span></div>${ref ? `<div class="item-meta">Ref: ${escapeHtmlTicket(ref)}</div>` : ''}`;
   }).join('');
+
+  const bloqueRepartoHtml = ticketReparto ? `
+    <div><strong>Chofer:</strong> ${escapeHtmlTicket(ticketReparto.chofer_nombre || 'Chofer')}</div>
+    ${ticketReparto.vehiculo_patente ? `<div><strong>Vehículo:</strong> ${escapeHtmlTicket(ticketReparto.vehiculo_patente)}</div>` : ''}
+    <div><strong>Cobro:</strong> ${ticketReparto.forma_cobro === 'cuenta_corriente' ? 'Cuenta corriente' : 'Efectivo al entregar'}</div>
+    ${ticketReparto.forma_cobro === 'efectivo' ? `<div><strong>A cobrar:</strong> $${fmt(ticketReparto.monto_cobrar || ticket.saldo_pendiente || ticket.total || 0)}</div>` : ''}
+    ${ticketReparto.nota ? `<div><strong>Nota:</strong> ${escapeHtmlTicket(ticketReparto.nota)}</div>` : ''}
+    <div class="sep"></div>
+  ` : '';
 
   const html = `
 <!doctype html>
@@ -3475,14 +3671,15 @@ function imprimirTicketVenta80mm(ticket, items, pagos, esMayorista, clienteEstad
 </head>
 <body>
   <div class="wrap">
-    <div class="center title">TICKET ${esMayorista ? 'MAYORISTA' : 'MINORISTA'}</div>
+    <div class="center title">${ticketReparto ? 'TICKET REPARTO' : `TICKET ${esMayorista ? 'MAYORISTA' : 'MINORISTA'}`}</div>
     <div class="center">Venta ${ticket.numero_venta ? 'N° ' + ticket.numero_venta : ticket.venta_id}</div>
     <div class="center muted">${new Date(ticket.created_at || Date.now()).toLocaleString('es-AR')}</div>
     <div class="sep"></div>
     <div><strong>Vendedor:</strong> ${escapeHtmlTicket(ticket.vendedor_cierre || '')}</div>
     <div><strong>Cliente:</strong> ${escapeHtmlTicket(esMayorista ? (ticket.nombre_cliente || 'Cliente mayorista') : 'Mostrador')}</div>
-    ${esMayorista && clienteEstado ? `<div><strong>${escapeHtmlTicket(clienteEstado.estadoTexto || 'Cuenta corriente')}</strong></div><div><strong>Saldo actual:</strong> $${fmt(saldoCtaCteAnterior)}</div>${montoCtaCte > 0 ? `<div><strong>Nuevo saldo:</strong> $${fmt(saldoCtaCteNuevo)}</div>` : ''}` : ''}
+    ${esMayorista && clienteEstado ? `<div><strong>${escapeHtmlTicket(normalizarTextoVisible(clienteEstado.estadoTexto || 'Cuenta corriente'))}</strong></div><div><strong>Saldo actual:</strong> $${fmt(saldoCtaCteAnterior)}</div>${montoCtaCte > 0 ? `<div><strong>Nuevo saldo:</strong> $${fmt(saldoCtaCteNuevo)}</div>` : ''}` : ''}
     <div class="sep"></div>
+    ${bloqueRepartoHtml}
     ${lineas || '<div>Sin ítems</div>'}
     <div class="row"><strong>Total</strong><strong>$${fmt(ticket.total || 0)}</strong></div>
     ${(Array.isArray(pagos) && pagos.length) ? `<div class="sep"></div>${pagosHtml}` : ''}
@@ -3546,7 +3743,7 @@ function renderVentas() {
             <span class="lbl">Total</span>
             <span class="val">$${fmt(v.total)}</span>
           </div>
-          ${esMayorista && estadoCuenta ? `<div class="vc-saldo">Estado cta.: ${escapeHtmlTicket(estadoCuenta.estadoTexto || 'Cliente')} · Saldo $${fmt(saldoCuenta)}</div>` : ''}
+          ${esMayorista && estadoCuenta ? `<div class="vc-saldo">Estado cta.: ${escapeHtmlTicket(normalizarTextoVisible(estadoCuenta.estadoTexto || 'Cliente'))} · Saldo $${fmt(saldoCuenta)}</div>` : ''}
           ${esParcial ? `<div class="vc-saldo">Saldo: $${fmt(v.saldo_pendiente)}</div>` : ''}
           ${renderReservaBadge(v)}
           ${CAJERO_ACTUAL.rol !== 5 ? `<button onclick="event.stopPropagation();cancelarVentaPendiente('${v.venta_id}')" style="margin-top:7px;width:100%;background:#3f1d1d;border:1px solid #7f1d1d;color:#fecaca;border-radius:6px;padding:4px 8px;font-size:11px;cursor:pointer;">&#10005; Cancelar venta</button>` : ''}
@@ -3556,6 +3753,20 @@ function renderVentas() {
 }
 
 // ── Panel de cobro ────────────────────────────────────────────
+function abrirPanelCobroComoModal() {
+  const panel = document.getElementById('panel-cobro');
+  const backdrop = document.getElementById('cobro-modal-backdrop');
+  if (panel) panel.classList.add('en-modal');
+  if (backdrop) backdrop.classList.add('open');
+}
+
+function cerrarPanelCobroComoModal() {
+  const panel = document.getElementById('panel-cobro');
+  const backdrop = document.getElementById('cobro-modal-backdrop');
+  if (panel) panel.classList.remove('en-modal');
+  if (backdrop) backdrop.classList.remove('open');
+}
+
 async function seleccionarVenta(ventaId, opciones = {}) {
     const venta = ventasPendientes.find(v => v.venta_id === ventaId);
     if (!venta) return;
@@ -3583,15 +3794,18 @@ async function seleccionarVenta(ventaId, opciones = {}) {
     await cargarMetodosPago();
     ventaSeleccionada = { ...venta, ...det.data };
     montosPago = {};
+    limpiarAjusteCobroTemporal();
     renderCobro();
     renderVentas();
 }
 
 async function cerrarCobro() {
     const ventaId = ventaSeleccionada?.venta_id || '';
+    limpiarAjusteCobroTemporal();
     ventaSeleccionada = null;
     document.getElementById('cobro-empty').style.display   = '';
     document.getElementById('cobro-content').style.display = 'none';
+  cerrarPanelCobroComoModal();
     if (ventaId) {
       await liberarVenta(ventaId);
       await cargarVentas();
@@ -3601,6 +3815,7 @@ async function cerrarCobro() {
 
 function renderCobro() {
     if (!ventaSeleccionada) return;
+  abrirPanelCobroComoModal();
     const v = ventaSeleccionada;
     document.getElementById('cobro-empty').style.display = 'none';
     const cc = document.getElementById('cobro-content');
@@ -3614,9 +3829,13 @@ function renderCobro() {
     const idClienteActual = parseInt(v.id_cliente || 0, 10) || 0;
     const accionesCliente = document.getElementById('cobro-cliente-actions');
     if (accionesCliente) {
-      const botones = accionesCliente.querySelectorAll('button');
-      if (botones && botones.length >= 2) {
-        botones[1].style.display = idClienteActual > 0 ? '' : 'none';
+      const btnQuitarCliente = accionesCliente.querySelector('[data-action="quitar-cliente"]');
+      const btnEnviarReparto = accionesCliente.querySelector('[data-action="enviar-reparto"]');
+      if (btnQuitarCliente) {
+        btnQuitarCliente.style.display = idClienteActual > 0 ? '' : 'none';
+      }
+      if (btnEnviarReparto) {
+        btnEnviarReparto.style.display = idClienteActual > 0 ? '' : 'none';
       }
     }
     const clienteEstado = v.cliente_estado_cuenta || null;
@@ -3624,7 +3843,7 @@ function renderCobro() {
     if (esMayorista) {
       const nombreCliente = String(v.nombre_cliente || 'Cliente mayorista').trim();
       const saldoCuenta = clienteEstado ? parseFloat(clienteEstado.saldoCtaCte || 0) || 0 : 0;
-      const estadoTxt = clienteEstado ? String(clienteEstado.estadoTexto || '') : '';
+      const estadoTxt = clienteEstado ? normalizarTextoVisible(clienteEstado.estadoTexto || '') : '';
       const limiteCuenta = clienteEstado ? Math.max(0, parseFloat(clienteEstado.limiteSaldoDeudor || 0) || 0) : 0;
       let colorSaldo = '#cbd5e1';
       if (limiteCuenta > 0) {
@@ -3644,9 +3863,9 @@ function renderCobro() {
       clienteInfo.textContent = 'Venta de mostrador';
     }
 
-    const saldo = v.estado_cobro === 'parcial' ? parseFloat(v.saldo_pendiente) : parseFloat(v.total);
+    const resumenCobro = calcularSaldoCobroConAjuste(v);
     document.getElementById('cobro-total-val').textContent = '$' + fmt(v.total);
-    document.getElementById('cobro-saldo-val').textContent = '$' + fmt(saldo);
+    document.getElementById('cobro-saldo-val').textContent = '$' + fmt(resumenCobro.saldoFinal);
 
     const metodosCobro = (Array.isArray(metodosPago) ? metodosPago : []).filter(function (m) {
       const codigo = String(m && m.codigo ? m.codigo : '').toLowerCase().trim();
@@ -3666,11 +3885,11 @@ function renderCobro() {
       pagosFilas = metodosCobro.map(function(m) { return _crearFila(m); });
 
       const hayMontos = pagosFilas.some(function(f) { return (montosPago[f.rowId] || 0) > 0; });
-      if (metodoCta && !hayMontos && saldo > 0) {
+      if (metodoCta && !hayMontos && resumenCobro.saldoFinal > 0) {
         const filaCtaCte = pagosFilas.find(function(f) { return f.idMetodo === parseInt(metodoCta.id_metodo_pago, 10); });
         if (filaCtaCte) {
           montosPago = {};
-          montosPago[filaCtaCte.rowId] = Math.round(saldo * 100) / 100;
+          montosPago[filaCtaCte.rowId] = Math.round(resumenCobro.saldoFinal * 100) / 100;
         }
       }
     } else {
@@ -3773,6 +3992,58 @@ async function editarItemVentaSeleccionada(indice) {
   await refrescarVentaSeleccionadaActual();
 }
 
+async function aplicarAjusteMetodo(rowId, nombreMetodo) {
+  if (!ventaSeleccionada) return;
+  const ajusteActual = obtenerAjusteCobroTemporal();
+  if (ajusteActual && ajusteActual.rowId === rowId) {
+    limpiarAjusteCobroTemporal();
+    renderPagoInputs();
+    actualizarResumen();
+    await swalCj({ icon: 'success', title: 'Aumento quitado', timer: 900, showConfirmButton: false });
+    return;
+  }
+  const pctEl = document.getElementById('ajuste-pct-' + rowId);
+  if (!pctEl) return;
+  const valor = parseFloat(String(pctEl.value || '0').replace(',', '.')) || 0;
+  if (!(valor > 0)) {
+    await swalCj({ icon: 'warning', title: 'Ingresá un porcentaje mayor a cero' });
+    pctEl.focus();
+    return;
+  }
+
+  const fila = pagosFilas.find(function (f) { return f.rowId === rowId; }) || null;
+  const nombreMetodoFinal = String(nombreMetodo || (fila && fila.nombre) || 'Método de pago').trim();
+  const resumenCobro = calcularSaldoCobroConAjuste();
+  const totalActual = resumenCobro.saldoBase;
+  const ajusteMonto = redondearImporte(totalActual * (valor / 100));
+  if (!(ajusteMonto > 0)) {
+    await swalCj({ icon: 'warning', title: 'El aumento calculado no es válido' });
+    return;
+  }
+  const conf = await swalCj({
+    icon: 'question',
+    title: `Aplicar aumento ${valor}% — ${escapeHtmlTicket(nombreMetodoFinal)}`,
+    html: `Saldo actual: <strong>$${fmt(totalActual)}</strong><br>Aumento: <strong>$${fmt(ajusteMonto)}</strong><br>Nuevo total a cobrar: <strong>$${fmt(Math.max(0, totalActual + ajusteMonto))}</strong>`,
+    showCancelButton: true,
+    confirmButtonText: 'Confirmar',
+    cancelButtonText: 'Cancelar'
+  });
+  if (!conf.isConfirmed) return;
+
+  ventaSeleccionada.ajuste_cobro_temporal = {
+    rowId,
+    idMetodo: fila ? fila.idMetodo : 0,
+    metodo: nombreMetodoFinal,
+    porcentaje: valor,
+    monto: ajusteMonto,
+    sentido: 'aumento'
+  };
+  if (pctEl) pctEl.value = '';
+  renderPagoInputs();
+  actualizarResumen();
+  await swalCj({ icon: 'success', title: 'Aumento aplicado', timer: 1100, showConfirmButton: false });
+}
+
 async function quitarItemVentaSeleccionada(indice) {
   if (!ventaSeleccionada) return;
   const item = Array.isArray(ventaSeleccionada.activos) ? ventaSeleccionada.activos[indice] : null;
@@ -3815,6 +4086,50 @@ async function agregarItemAventaSeleccionada() {
 
 let _aiTimerBusqueda = null;
 let _aiProductoSeleccionado = null;
+let _aiContexto = 'venta_pendiente';
+let _aiTimerRecotizacionVd = null;
+
+function _aiActualizarPillPrecio(precio, recotizado = false) {
+  const pill = document.getElementById('aiPrecioPill');
+  if (!pill) return;
+  const esVentaDirecta = _aiContexto === 'venta_directa';
+  if (esVentaDirecta) {
+    pill.textContent = (recotizado ? 'Precio final $' : 'Precio estimado $') + fmt(precio || 0);
+    return;
+  }
+  pill.textContent = 'Precio sugerido $' + fmt(precio || 0);
+}
+
+function _aiOnCantidadInput() {
+  if (_aiContexto !== 'venta_directa') return;
+  _aiProgramarRecotizacionVentaDirecta();
+}
+
+function _aiProgramarRecotizacionVentaDirecta() {
+  if (_aiContexto !== 'venta_directa' || !_aiProductoSeleccionado) return;
+  clearTimeout(_aiTimerRecotizacionVd);
+  _aiTimerRecotizacionVd = setTimeout(function() {
+    _aiRecotizarPrecioVentaDirecta();
+  }, 220);
+}
+
+async function _aiRecotizarPrecioVentaDirecta() {
+  if (_aiContexto !== 'venta_directa' || !_aiProductoSeleccionado) return;
+  const codigoProducto = String(_aiProductoSeleccionado.codigo || '').trim();
+  const cantidadInput = document.getElementById('aiCantidad');
+  const cantidad = parseFloat(String(cantidadInput ? cantidadInput.value : '0').replace(',', '.')) || 0;
+  if (!codigoProducto || !(cantidad > 0)) return;
+  try {
+    const cot = await api('buscar', { codigo: codigoProducto, modo_venta: 'minorista', cantidad: cantidad });
+    if (cot && cot.success) {
+      const precioCotizado = parseFloat(cot.data && cot.data.precio ? cot.data.precio : 0) || 0;
+      if (precioCotizado > 0) {
+        _aiProductoSeleccionado.precio = precioCotizado;
+        _aiActualizarPillPrecio(precioCotizado, true);
+      }
+    }
+  } catch (_) {}
+}
 
 function _aiSetAgregarEnabled(enabled) {
   const buttonTop = document.getElementById('aiBtnAgregar');
@@ -3823,9 +4138,27 @@ function _aiSetAgregarEnabled(enabled) {
   if (buttonFooter) buttonFooter.disabled = !enabled;
 }
 
-function abrirModalAgregarItemVenta() {
-  if (!ventaSeleccionada) return;
+function _aiAplicarContextoVisual() {
+  const title = document.getElementById('aiTitle');
+  const subtitle = document.getElementById('aiSubtitle');
+  const btnTop = document.getElementById('aiBtnAgregar');
+  const btnFooter = document.getElementById('aiBtnAgregarFooter');
+  const esVentaDirecta = _aiContexto === 'venta_directa';
+  if (title) title.textContent = esVentaDirecta ? 'Agregar producto a Venta Directa' : 'Agregar ítem';
+  if (subtitle) subtitle.textContent = esVentaDirecta
+    ? 'Buscá por código, nombre o escaneá el producto, elegí cantidad y sumalo al carrito de Venta Directa.'
+    : 'Buscá por código, nombre o escaneá el producto y elegí la cantidad.';
+  if (btnTop) btnTop.textContent = esVentaDirecta ? 'Agregar al carrito' : 'Agregar';
+  if (btnFooter) btnFooter.textContent = esVentaDirecta ? 'Agregar al carrito' : 'Agregar ítem';
+}
+
+function abrirModalAgregarItemVenta(contexto = 'venta_pendiente') {
+  const esVentaDirecta = contexto === 'venta_directa';
+  if (!esVentaDirecta && !ventaSeleccionada) return;
+  _aiContexto = esVentaDirecta ? 'venta_directa' : 'venta_pendiente';
+  clearTimeout(_aiTimerRecotizacionVd);
   _aiProductoSeleccionado = null;
+  _aiAplicarContextoVisual();
   const query = document.getElementById('aiQuery');
   if (query) query.value = '';
   const results = document.getElementById('aiResultados');
@@ -3847,6 +4180,7 @@ function abrirModalAgregarItemVenta() {
 function cerrarModalAgregarItemVenta() {
   const modal = document.getElementById('aiModal');
   if (modal) modal.classList.remove('open');
+  clearTimeout(_aiTimerRecotizacionVd);
 }
 
 function _aiRenderProductoSeleccionado(prod) {
@@ -3862,7 +4196,7 @@ function _aiRenderProductoSeleccionado(prod) {
         '<div style="min-width:0;">' +
           '<div class="ai-selected-name">' + escapeHtmlTicket(prod.nombre || 'Producto') + '</div>' +
           '<div class="ai-selected-sub">Código ' + escapeHtmlTicket(codigo) + ' · Stock ' + fmtCantStock(stock) + ' ' + escapeHtmlTicket(unidad) + '</div>' +
-          '<div class="ai-selected-pill">Precio sugerido $' + fmt(precio) + '</div>' +
+          '<div class="ai-selected-pill" id="aiPrecioPill">Precio sugerido $' + fmt(precio) + '</div>' +
         '</div>' +
         '<button type="button" onclick="_aiDeseleccionarProducto()" style="border:0;background:#e2e8f0;color:#0f172a;font-weight:800;padding:8px 10px;border-radius:8px;cursor:pointer;">Cambiar</button>' +
       '</div>' +
@@ -3874,10 +4208,14 @@ function _aiRenderProductoSeleccionado(prod) {
   if (cantidad) {
     cantidad.step = esUnidad ? '1' : '0.001';
     cantidad.min = esUnidad ? '1' : '0.001';
-    cantidad.value = esUnidad ? '1' : '1.000';
+    cantidad.dataset.codigoProducto = codigo;
   }
   if (cantidadLabel) {
     cantidadLabel.textContent = esUnidad ? 'Cantidad (unidad)' : 'Cantidad (kg)';
+  }
+  _aiActualizarPillPrecio(precio, false);
+  if (_aiContexto === 'venta_directa') {
+    _aiProgramarRecotizacionVentaDirecta();
   }
   _aiSetAgregarEnabled(true);
 }
@@ -3952,17 +4290,49 @@ function _aiFiltrarRapido(valor) {
 }
 
 async function _aiAgregarSeleccionado() {
-  if (!_aiProductoSeleccionado || !ventaSeleccionada) return;
+  if (!_aiProductoSeleccionado) return;
+  if (_aiContexto !== 'venta_directa' && !ventaSeleccionada) return;
   const prod = _aiProductoSeleccionado;
-  const cantidad = parseFloat(String(document.getElementById('aiCantidad').value || '0').replace(',', '.')) || 0;
+  const codigoProducto = String(prod.codigo || '').trim();
+  const cantidadInput = document.getElementById('aiCantidad');
+  const cantidad = parseFloat(String(cantidadInput ? cantidadInput.value : '0').replace(',', '.')) || 0;
   const unidad = String(prod.unidad || 'KG').toUpperCase();
   const esUnidad = unidad === 'UN' || unidad === 'U' || unidad === 'UND' || unidad === 'UNIDAD';
   if (!(cantidad > 0)) {
     await swalCj({ icon: 'warning', title: 'Ingresá una cantidad válida' });
     return;
   }
+  if (!codigoProducto) {
+    await swalCj({ icon: 'warning', title: 'El producto seleccionado no tiene código válido' });
+    return;
+  }
   if (esUnidad && Math.round(cantidad) !== cantidad) {
     await swalCj({ icon: 'warning', title: 'La cantidad debe ser entera' });
+    return;
+  }
+
+  if (_aiContexto === 'venta_directa') {
+    let precioFinal = parseFloat(prod.precio || 0) || 0;
+    try {
+      const cot = await api('buscar', { codigo: codigoProducto, modo_venta: 'minorista', cantidad: cantidad });
+      if (cot && cot.success) {
+        const p = parseFloat(cot.data && cot.data.precio ? cot.data.precio : 0) || 0;
+        if (p > 0) precioFinal = p;
+      }
+    } catch (_) {}
+
+    const subtotal = Math.round(precioFinal * cantidad * 100) / 100;
+    vdItems.push({
+      codigo: codigoProducto,
+      nombre: String(prod.nombre || 'Producto'),
+      precio: precioFinal,
+      cantidad: cantidad,
+      unidad: unidad,
+      subtotal: subtotal,
+      cancelado: false
+    });
+    cerrarModalAgregarItemVenta();
+    _vdRenderCart();
     return;
   }
 
@@ -3971,7 +4341,7 @@ async function _aiAgregarSeleccionado() {
     id_cajero: CAJERO_ACTUAL.id,
     nombre_cajero: nombreCajeroReserva(),
     operacion: 'agregar',
-    codigo_producto: prod.codigo || '',
+    codigo_producto: codigoProducto,
     cantidad: cantidad,
     motivo: 'Ítem agregado desde buscador antes del cobro'
   }, 'POST');
@@ -3990,113 +4360,13 @@ function _aiDeseleccionarProducto() {
   _aiProductoSeleccionado = null;
   const selection = document.getElementById('aiSeleccion');
   if (selection) selection.innerHTML = '<div class="ai-empty-state">Todavía no seleccionaste ningún producto.</div>';
+  const cantidad = document.getElementById('aiCantidad');
+  if (cantidad) {
+    delete cantidad.dataset.codigoProducto;
+  }
   _aiSetAgregarEnabled(false);
   const query = document.getElementById('aiQuery');
   if (query) query.focus();
-}
-
-function _aiRenderResultados(lista, q) {
-  const cont = document.getElementById('aiResultados');
-  if (!Array.isArray(lista) || !lista.length) {
-    cont.innerHTML = '<div class="ai-empty-state">No hay resultados para “' + escapeHtmlTicket(q || '') + '”. Probá con parte del nombre o escaneá el código.</div>';
-    return;
-  }
-
-  cont.innerHTML = lista.map(function(prod, idx) {
-    const codigo = String(prod.codigo || '');
-    const nombre = String(prod.nombre || '');
-    const unidad = String(prod.unidad || 'KG').toUpperCase();
-    const stock = parseFloat(prod.stock || 0) || 0;
-    const precio = parseFloat(prod.precio || 0) || 0;
-    return '<div class="ai-result' + (idx === 0 ? ' active' : '') + '" onclick="_aiSeleccionarProducto(' + idx + ')" data-ai-index="' + idx + '">' +
-      '<div class="ai-result-main">' +
-        '<div class="ai-result-name">' + escapeHtmlTicket(nombre) + '</div>' +
-        '<div class="ai-result-meta"><span>Código ' + escapeHtmlTicket(codigo) + '</span><span>' + escapeHtmlTicket(unidad) + '</span><span>Stock ' + fmtCantStock(stock) + '</span></div>' +
-      '</div>' +
-      '<div class="ai-result-price">Precio sugerido<strong>$' + fmt(precio) + '</strong></div>' +
-    '</div>';
-  }).join('');
-
-  if (lista.length === 1) {
-    _aiSeleccionarProducto(0);
-  }
-}
-
-function _aiSeleccionarProducto(indice) {
-  const cont = document.getElementById('aiResultados');
-  const items = cont ? cont.querySelectorAll('.ai-result') : [];
-  const filas = window._aiUltimosResultados || [];
-  const prod = filas[indice];
-  if (!prod) return;
-  _aiProductoSeleccionado = prod;
-  if (items && items.length) {
-    items.forEach(function(el) { el.classList.remove('active'); });
-    if (items[indice]) items[indice].classList.add('active');
-  }
-  _aiRenderProductoSeleccionado(prod);
-}
-
-async function _aiBuscarProductos(q) {
-  const query = String(q || '').trim();
-  const qNorm = query;
-  const cont = document.getElementById('aiResultados');
-  if (cont) cont.innerHTML = '<div class="ai-empty-state">Buscando productos...</div>';
-  try {
-    const res = await api('buscar_productos', {
-      query: qNorm,
-      limit: 24,
-      modo_venta: ventaSeleccionada ? (ventaSeleccionada.modo_venta || 'minorista') : 'minorista',
-      id_cliente: ventaSeleccionada ? (parseInt(ventaSeleccionada.id_cliente || 0, 10) || 0) : 0
-    });
-    const lista = res && res.success && Array.isArray(res.data) ? res.data : [];
-    window._aiUltimosResultados = lista;
-    _aiRenderResultados(lista, query);
-  } catch (e) {
-    if (cont) cont.innerHTML = '<div class="ai-empty-state">Error al buscar productos.</div>';
-  }
-}
-
-function _aiFiltrarRapido(valor) {
-  const q = String(valor || '').trim();
-  clearTimeout(_aiTimerBusqueda);
-  _aiTimerBusqueda = setTimeout(function() {
-    _aiBuscarProductos(q);
-  }, 180);
-}
-
-async function _aiAgregarSeleccionado() {
-  if (!_aiProductoSeleccionado || !ventaSeleccionada) return;
-  const prod = _aiProductoSeleccionado;
-  const cantidad = parseFloat(String(document.getElementById('aiCantidad').value || '0').replace(',', '.')) || 0;
-  const unidad = String(prod.unidad || 'KG').toUpperCase();
-  const esUnidad = unidad === 'UN' || unidad === 'U' || unidad === 'UND' || unidad === 'UNIDAD';
-  if (!(cantidad > 0)) {
-    await swalCj({ icon: 'warning', title: 'Ingresá una cantidad válida' });
-    return;
-  }
-  if (esUnidad && Math.round(cantidad) !== cantidad) {
-    await swalCj({ icon: 'warning', title: 'La cantidad debe ser entera' });
-    return;
-  }
-
-  const res = await api('editar_venta_pendiente', {
-    venta_id: ventaSeleccionada.venta_id,
-    id_cajero: CAJERO_ACTUAL.id,
-    nombre_cajero: nombreCajeroReserva(),
-    operacion: 'agregar',
-    codigo_producto: prod.codigo || '',
-    cantidad: cantidad,
-    motivo: 'Ítem agregado desde buscador antes del cobro'
-  }, 'POST');
-
-  if (!res.success) {
-    await swalCj({ icon: 'error', title: res.error || 'No se pudo agregar el ítem' });
-    return;
-  }
-
-  cerrarModalAgregarItemVenta();
-  await swalCj({ icon: 'success', title: 'Ítem agregado', timer: 1100, showConfirmButton: false });
-  await refrescarVentaSeleccionadaActual();
 }
 
 function _crearFila(m) {
@@ -4106,9 +4376,11 @@ function _crearFila(m) {
 
 function renderPagoInputs() {
   let html = '<div style="font-size:11px;color:var(--cj-muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:6px;">Forma de pago</div>';
+  const ajusteActivo = obtenerAjusteCobroTemporal();
   pagosFilas.forEach(function(fila) {
     const val = montosPago[fila.rowId] ?? '';
     const ref = montosPago['ref_' + fila.rowId] ?? '';
+    const ajusteFila = ajusteActivo && ajusteActivo.rowId === fila.rowId ? ajusteActivo : null;
     const refInput = fila.requiereRef
       ? `<input class="pir-ref" type="text" placeholder="Referencia" value="${ref}" data-rowid="${fila.rowId}" oninput="guardarRef(this)" />`
       : '';
@@ -4120,6 +4392,9 @@ function renderPagoInputs() {
       <input type="number" min="0" step="0.01" placeholder="$0.00" value="${val}"
              data-rowid="${fila.rowId}" oninput="actualizarPago(this)" />
       <button type="button" class="pir-auto" onclick="asignarSaldoFilaMetodo('${fila.rowId}')">Saldo</button>
+      <input class="pir-ajuste-pct" type="number" min="0.01" max="100" step="0.01" placeholder="%" id="ajuste-pct-${fila.rowId}" title="Porcentaje a aplicar" value="${ajusteFila ? ajusteFila.porcentaje : ''}" />
+            <button type="button" class="pir-aplicar" onclick="aplicarAjusteMetodo('${fila.rowId}')">${ajusteFila ? 'Quitar' : 'Aplicar'}</button>
+      ${ajusteFila ? `<span style="font-size:11px;color:#fbbf24;font-weight:800;white-space:nowrap;">+$${fmt(ajusteFila.monto)}</span>` : ''}
       <button type="button" class="pir-dup" title="Agregar otro ${fila.nombre}" onclick="agregarFilaPago(${fila.idMetodo},'${fila.rowId}')">+</button>
       ${delBtn}
     </div>`;
@@ -4139,6 +4414,10 @@ function agregarFilaPago(idMetodo, afterRowId) {
 
 function eliminarFilaPago(rowId) {
   if (pagosFilas.length <= 1) return;
+  const ajusteActivo = obtenerAjusteCobroTemporal();
+  if (ajusteActivo && ajusteActivo.rowId === rowId) {
+    limpiarAjusteCobroTemporal();
+  }
   pagosFilas = pagosFilas.filter(function(f) { return f.rowId !== rowId; });
   delete montosPago[rowId];
   delete montosPago['ref_' + rowId];
@@ -4213,9 +4492,8 @@ function obtenerEstadoLimiteCuentaCorriente(venta) {
 
 function actualizarResumen() {
     if (!ventaSeleccionada) return;
-    const saldo = ventaSeleccionada.estado_cobro === 'parcial'
-        ? parseFloat(ventaSeleccionada.saldo_pendiente)
-        : parseFloat(ventaSeleccionada.total);
+  const resumenCobro = calcularSaldoCobroConAjuste();
+  const saldo = resumenCobro.saldoFinal;
     let total = 0;
     pagosFilas.forEach(function(f) { total += parseFloat(montosPago[f.rowId] || 0); });
     total    = Math.round(total * 100) / 100;
@@ -4223,14 +4501,26 @@ function actualizarResumen() {
     const faltante  = Math.max(0, Math.round((saldo  - total) * 100) / 100);
 
     const summary = document.getElementById('cobro-summary');
-    summary.style.display = '';
-    document.getElementById('cs-saldo').textContent     = '$' + fmt(saldo);
-    document.getElementById('cs-ingresado').textContent = '$' + fmt(total);
-
-    document.getElementById('cs-vuelto-row').style.display   = vuelto   > 0 ? '' : 'none';
-    document.getElementById('cs-faltante-row').style.display = faltante > 0 ? '' : 'none';
-    document.getElementById('cs-vuelto').textContent         = '$' + fmt(vuelto);
-    document.getElementById('cs-faltante').textContent       = '$' + fmt(faltante);
+    if (summary) summary.style.display = 'none';
+    const csSaldo = document.getElementById('cs-saldo');
+    const csIngresado = document.getElementById('cs-ingresado');
+    const csVueltoRow = document.getElementById('cs-vuelto-row');
+    const csFaltanteRow = document.getElementById('cs-faltante-row');
+    const csVuelto = document.getElementById('cs-vuelto');
+    const csFaltante = document.getElementById('cs-faltante');
+    const cobroSaldoVal = document.getElementById('cobro-saldo-val');
+    if (csSaldo) csSaldo.textContent = '$' + fmt(saldo);
+    if (csIngresado) csIngresado.textContent = '$' + fmt(total);
+    if (csVueltoRow) csVueltoRow.style.display = vuelto > 0 ? '' : 'none';
+    if (csFaltanteRow) csFaltanteRow.style.display = faltante > 0 ? '' : 'none';
+    if (csVuelto) csVuelto.textContent = '$' + fmt(vuelto);
+    if (csFaltante) csFaltante.textContent = '$' + fmt(faltante);
+    if (cobroSaldoVal) {
+      cobroSaldoVal.textContent = '$' + fmt(saldo);
+      cobroSaldoVal.title = resumenCobro.ajuste
+        ? `Incluye aumento de $${fmt(resumenCobro.ajuste.monto)} por ${resumenCobro.ajuste.metodo || 'método de pago'}`
+        : '';
+    }
 
     const estadoLimite = obtenerEstadoLimiteCuentaCorriente(ventaSeleccionada);
     const alertaLimite = document.getElementById('cobro-limite-alert');
@@ -4260,10 +4550,7 @@ function actualizarResumen() {
 }
 
 function obtenerSaldoActualCobro() {
-  if (!ventaSeleccionada) return 0;
-  return ventaSeleccionada.estado_cobro === 'parcial'
-    ? parseFloat(ventaSeleccionada.saldo_pendiente)
-    : parseFloat(ventaSeleccionada.total);
+  return calcularSaldoCobroConAjuste().saldoFinal;
 }
 
 function asignarSaldoMetodo(idMetodoPago, modo = 'restante') {
@@ -4512,21 +4799,360 @@ async function quitarClienteVenta() {
   await seleccionarVenta(ventaIdActual);
 }
 
+function obtenerSaldoVentaReparto(venta) {
+  if (!venta) return 0;
+  const estadoCobro = String(venta.estado_cobro || '').toLowerCase();
+  const saldoPendiente = parseFloat(venta.saldo_pendiente || 0) || 0;
+  const total = parseFloat(venta.total || 0) || 0;
+  return Math.max(0, estadoCobro === 'parcial' ? saldoPendiente : total);
+}
+
+async function obtenerCatalogosReparto() {
+  if (repartoCatalogosCache) {
+    return repartoCatalogosCache;
+  }
+  const res = await api('reparto_catalogos');
+  if (!res.success || !res.data) {
+    throw new Error(res.error || 'No se pudieron cargar los datos de reparto');
+  }
+  repartoCatalogosCache = res.data;
+  return repartoCatalogosCache;
+}
+
+function construirOpcionesSelect(items, idKey, labelFn) {
+  return (Array.isArray(items) ? items : []).map(function (item, index) {
+    const id = parseInt(item && item[idKey] ? item[idKey] : 0, 10) || 0;
+    if (!id) return '';
+    const selected = index === 0 ? ' selected' : '';
+    return `<option value="${id}"${selected}>${escapeHtmlTicket(labelFn(item))}</option>`;
+  }).join('');
+}
+
+function labelRendicionChofer(item) {
+  const chofer = String(item && item.nombre_chofer ? item.nombre_chofer : 'Chofer').trim() || 'Chofer';
+  const patente = String(item && item.patente ? item.patente : '').trim();
+  const descripcion = String(item && item.descripcion ? item.descripcion : '').trim();
+  const vehiculo = patente || descripcion || `Vehículo #${parseInt(item && item.id_vehiculo ? item.id_vehiculo : 0, 10) || 0}`;
+  const cobros = parseInt(item && item.cantidad_cobros ? item.cantidad_cobros : 0, 10) || 0;
+  const total = parseFloat(item && item.total_pendiente ? item.total_pendiente : 0) || 0;
+  return `${chofer} · ${vehiculo} · $${fmt(total)} · ${cobros} cobro${cobros === 1 ? '' : 's'}`;
+}
+
+function renderResumenRendicionChofer(items, index) {
+  const resumen = document.getElementById('swal-rendir-reparto-resumen');
+  if (!resumen) return;
+  const item = Array.isArray(items) ? items[index] : null;
+  if (!item) {
+    resumen.innerHTML = '';
+    return;
+  }
+  const chofer = String(item.nombre_chofer || 'Chofer').trim() || 'Chofer';
+  const patente = String(item.patente || '').trim();
+  const descripcion = String(item.descripcion || '').trim();
+  const vehiculo = patente || descripcion || `Vehículo #${parseInt(item.id_vehiculo || 0, 10) || 0}`;
+  const cobros = parseInt(item.cantidad_cobros || 0, 10) || 0;
+  const total = parseFloat(item.total_pendiente || 0) || 0;
+  const ultimoCobro = String(item.ultimo_cobro_at || '').trim();
+  resumen.innerHTML = `
+    <div style="background:#0f172a;border:1px solid #334155;border-radius:10px;padding:12px;color:#e2e8f0;text-align:left;line-height:1.45;">
+      <div><strong>${escapeHtmlTicket(chofer)}</strong></div>
+      <div style="color:#94a3b8;">${escapeHtmlTicket(vehiculo)}</div>
+      <div style="margin-top:8px;">Total a rendir: <strong>$${fmt(total)}</strong></div>
+      <div>Cobros pendientes: <strong>${cobros}</strong></div>
+      ${ultimoCobro ? `<div style="color:#94a3b8;">Último cobro: ${escapeHtmlTicket(ultimoCobro)}</div>` : ''}
+    </div>`;
+}
+
+async function abrirModalRendicionChofer() {
+  if (!turnoActual) {
+    await swalCj({ icon: 'warning', title: 'Abrí un turno antes de recibir una rendición' });
+    return;
+  }
+
+  const resPendientes = await api('reparto_rendiciones_pendientes');
+  const rendiciones = Array.isArray(resPendientes && resPendientes.data && resPendientes.data.rendiciones)
+    ? resPendientes.data.rendiciones
+    : [];
+
+  if (!resPendientes.success) {
+    await swalCj({ icon: 'error', title: resPendientes.error || 'No se pudieron cargar las rendiciones pendientes' });
+    return;
+  }
+
+  if (!rendiciones.length) {
+    await swalCj({ icon: 'info', title: 'No hay rendiciones pendientes', text: 'Todavía no hay cobros de reparto para ingresar a esta caja.' });
+    return;
+  }
+
+  const totalPendiente = parseFloat(resPendientes.data && resPendientes.data.total_pendiente ? resPendientes.data.total_pendiente : 0) || 0;
+  const optionsHtml = rendiciones.map(function (item, index) {
+    return `<option value="${index}"${index === 0 ? ' selected' : ''}>${escapeHtmlTicket(labelRendicionChofer(item))}</option>`;
+  }).join('');
+
+  const modal = await swalCj({
+    title: 'Recibir rendición de chofer',
+    width: 680,
+    showCancelButton: true,
+    confirmButtonText: 'Ingresar a caja',
+    cancelButtonText: 'Cancelar',
+    focusConfirm: false,
+    html: `
+      <div style="text-align:left;display:grid;gap:12px;">
+        <div style="font-size:13px;color:#cbd5e1;line-height:1.45;">
+          Hay <strong>${rendiciones.length}</strong> rendición${rendiciones.length === 1 ? '' : 'es'} pendiente${rendiciones.length === 1 ? '' : 's'} por <strong>$${fmt(totalPendiente)}</strong>.
+        </div>
+        <label style="display:grid;gap:6px;">
+          <span style="font-size:12px;color:#94a3b8;">Chofer / vehículo</span>
+          <select id="swal-rendir-reparto-select" class="swal2-input" style="margin:0;width:100%;">${optionsHtml}</select>
+        </label>
+        <div id="swal-rendir-reparto-resumen"></div>
+        <label style="display:grid;gap:6px;">
+          <span style="font-size:12px;color:#94a3b8;">Observación</span>
+          <textarea id="swal-rendir-reparto-obs" class="swal2-textarea" style="margin:0;width:100%;min-height:88px;" placeholder="Opcional: contado por caja, entrega completa, diferencias, etc."></textarea>
+        </label>
+      </div>`,
+    didOpen: function () {
+      const select = document.getElementById('swal-rendir-reparto-select');
+      renderResumenRendicionChofer(rendiciones, 0);
+      if (select) {
+        select.addEventListener('change', function () {
+          const idx = parseInt(select.value || 0, 10) || 0;
+          renderResumenRendicionChofer(rendiciones, idx);
+        });
+      }
+    },
+    preConfirm: function () {
+      const select = document.getElementById('swal-rendir-reparto-select');
+      const observacion = String((document.getElementById('swal-rendir-reparto-obs') || {}).value || '').trim();
+      const idx = parseInt((select || {}).value || '-1', 10);
+      const item = Number.isInteger(idx) && idx >= 0 ? rendiciones[idx] : null;
+      if (!item) {
+        Swal.showValidationMessage('Seleccioná una rendición');
+        return false;
+      }
+      return { item, observacion };
+    }
+  });
+
+  if (!modal.isConfirmed || !modal.value || !modal.value.item) return;
+
+  const item = modal.value.item;
+  const res = await api('rendir_reparto_caja', {
+    id_turno_caja: turnoActual.id_turno_caja,
+    id_cajero: CAJERO_ACTUAL.id,
+    id_chofer: item.id_chofer,
+    id_vehiculo: item.id_vehiculo,
+    observacion: modal.value.observacion || ''
+  }, 'POST');
+
+  if (!res.success) {
+    await swalCj({ icon: 'error', title: res.error || 'No se pudo registrar la rendición' });
+    return;
+  }
+
+  const data = res.data || {};
+  const chofer = String(data.chofer && data.chofer.nombre ? data.chofer.nombre : item.nombre_chofer || 'Chofer').trim() || 'Chofer';
+  const patente = String(data.vehiculo && data.vehiculo.patente ? data.vehiculo.patente : item.patente || '').trim();
+  const monto = parseFloat(data.monto || item.total_pendiente || 0) || 0;
+  const cobros = parseInt(data.cantidad_cobros || item.cantidad_cobros || 0, 10) || 0;
+
+  await swalCj({
+    icon: 'success',
+    title: 'Rendición ingresada a caja',
+    html: `<div style="font-size:13px;line-height:1.5;">Chofer: <strong>${escapeHtmlTicket(chofer)}</strong>${patente ? ` · Vehículo <strong>${escapeHtmlTicket(patente)}</strong>` : ''}<br>Ingreso confirmado por <strong>$${fmt(monto)}</strong> · ${cobros} cobro${cobros === 1 ? '' : 's'} marcado${cobros === 1 ? '' : 's'} como rendido${cobros === 1 ? '' : 's'}.</div>`
+  });
+
+  await cargarEstadoTurno();
+}
+
+async function abrirAsignacionRepartoVenta() {
+  if (!ventaSeleccionada) return;
+
+  const idCliente = parseInt(ventaSeleccionada.id_cliente || 0, 10) || 0;
+  if (idCliente <= 0) {
+    await swalCj({ icon: 'warning', title: 'Asigná un cliente antes de mandar la venta a reparto' });
+    return;
+  }
+
+  let catalogos;
+  try {
+    catalogos = await obtenerCatalogosReparto();
+  } catch (error) {
+    await swalCj({ icon: 'error', title: error.message || 'No se pudo cargar reparto' });
+    return;
+  }
+
+  const choferes = Array.isArray(catalogos.choferes) ? catalogos.choferes : [];
+  const vehiculos = Array.isArray(catalogos.vehiculos) ? catalogos.vehiculos : [];
+  if (!vehiculos.length) {
+    await swalCj({ icon: 'warning', title: 'No hay vehículos cargados para reparto' });
+    return;
+  }
+  if (!choferes.length) {
+    await swalCj({ icon: 'warning', title: 'No hay usuarios activos con rol Reparto configurados' });
+    return;
+  }
+
+  const clienteEstado = ventaSeleccionada.cliente_estado_cuenta || null;
+  const clienteTieneCtaCte = parseInt(clienteEstado && clienteEstado.ctaCte ? clienteEstado.ctaCte : 0, 10) === 1;
+  const saldoActual = obtenerSaldoVentaReparto(ventaSeleccionada);
+  const formaCobroInicial = clienteTieneCtaCte ? 'cuenta_corriente' : 'efectivo';
+  const nombreCliente = String(ventaSeleccionada.nombre_cliente || 'Cliente').trim() || 'Cliente';
+  const direccionCliente = String((clienteEstado && clienteEstado.direccion) || ventaSeleccionada.cliente_direccion || '').trim();
+  const opcionesFormaCobro = clienteTieneCtaCte
+    ? `
+          <option value="efectivo"${formaCobroInicial === 'efectivo' ? ' selected' : ''}>Efectivo al entregar</option>
+          <option value="cuenta_corriente"${formaCobroInicial === 'cuenta_corriente' ? ' selected' : ''}>Cuenta corriente</option>`
+    : `
+          <option value="efectivo" selected>Efectivo al entregar</option>`;
+  const ayudaFormaCobro = clienteTieneCtaCte
+    ? `Si elegís efectivo, el chofer verá que debe cobrar $${fmt(saldoActual)} al entregar. Si elegís cuenta corriente, sólo hará la entrega.`
+    : `Este cliente no tiene cuenta corriente habilitada, por lo que el reparto se enviará con cobro en efectivo por $${fmt(saldoActual)}.`;
+
+  const html = `
+    <div style="text-align:left;display:grid;gap:12px;">
+      <div style="font-size:13px;color:#cbd5e1;line-height:1.45;">
+        <strong>${escapeHtmlTicket(nombreCliente)}</strong><br>
+        Venta ${escapeHtmlTicket(String(ventaSeleccionada.venta_id || ''))} · Total $${fmt(ventaSeleccionada.total || 0)} · Pendiente $${fmt(saldoActual)}
+        ${direccionCliente ? `<br><span style="color:#94a3b8;">${escapeHtmlTicket(direccionCliente)}</span>` : ''}
+      </div>
+      <label style="display:grid;gap:6px;">
+        <span style="font-size:12px;color:#94a3b8;">Chofer</span>
+        <select id="swal-reparto-chofer" class="swal2-input" style="margin:0;width:100%;">
+          ${construirOpcionesSelect(choferes, 'idUsuario', function (item) {
+            const celular = String(item.celular || '').trim();
+            return celular ? `${item.nombre} · ${celular}` : String(item.nombre || 'Chofer');
+          })}
+        </select>
+      </label>
+      <label style="display:grid;gap:6px;">
+        <span style="font-size:12px;color:#94a3b8;">Vehículo</span>
+        <select id="swal-reparto-vehiculo" class="swal2-input" style="margin:0;width:100%;">
+          ${construirOpcionesSelect(vehiculos, 'idVehiculo', function (item) {
+            const patente = String(item.patente || '').trim() || 'Sin patente';
+            const descripcion = String(item.descripcion || '').trim();
+            return descripcion ? `${patente} · ${descripcion}` : patente;
+          })}
+        </select>
+      </label>
+      <label style="display:grid;gap:6px;">
+        <span style="font-size:12px;color:#94a3b8;">Forma de cobro para el chofer</span>
+        <select id="swal-reparto-cobro" class="swal2-input" style="margin:0;width:100%;">
+          ${opcionesFormaCobro}
+        </select>
+      </label>
+      <label style="display:grid;gap:6px;">
+        <span style="font-size:12px;color:#94a3b8;">Nota para reparto</span>
+        <textarea id="swal-reparto-nota" class="swal2-textarea" style="margin:0;width:100%;min-height:88px;" placeholder="Ej.: llamar antes de llegar, dejar en portería, etc."></textarea>
+      </label>
+      <div style="font-size:12px;color:#94a3b8;line-height:1.4;">
+        ${ayudaFormaCobro}
+      </div>
+    </div>`;
+
+  const modal = await swalCj({
+    title: 'Enviar venta a reparto',
+    html,
+    width: 620,
+    showCancelButton: true,
+    confirmButtonText: 'Enviar',
+    cancelButtonText: 'Cancelar',
+    focusConfirm: false,
+    preConfirm: function () {
+      const idChofer = parseInt((document.getElementById('swal-reparto-chofer') || {}).value || 0, 10) || 0;
+      const idVehiculo = parseInt((document.getElementById('swal-reparto-vehiculo') || {}).value || 0, 10) || 0;
+      const formaCobro = String((document.getElementById('swal-reparto-cobro') || {}).value || 'efectivo').trim();
+      const nota = String((document.getElementById('swal-reparto-nota') || {}).value || '').trim();
+      if (!idChofer) {
+        Swal.showValidationMessage('Seleccioná un chofer');
+        return false;
+      }
+      if (!idVehiculo) {
+        Swal.showValidationMessage('Seleccioná un vehículo');
+        return false;
+      }
+      if (formaCobro === 'cuenta_corriente' && !clienteTieneCtaCte) {
+        Swal.showValidationMessage('El cliente no tiene cuenta corriente habilitada');
+        return false;
+      }
+      return { idChofer, idVehiculo, formaCobro, nota };
+    }
+  });
+
+  if (!modal.isConfirmed || !modal.value) return;
+
+  const res = await api('enviar_venta_reparto', {
+    venta_id: ventaSeleccionada.venta_id,
+    id_chofer: modal.value.idChofer,
+    id_vehiculo: modal.value.idVehiculo,
+    forma_cobro: modal.value.formaCobro,
+    nota: modal.value.nota
+  }, 'POST');
+
+  if (!res.success) {
+    await swalCj({ icon: 'error', title: res.error || 'No se pudo enviar la venta a reparto' });
+    return;
+  }
+
+  const data = res.data || {};
+  const choferNombre = String(data.chofer && data.chofer.nombre ? data.chofer.nombre : 'Chofer').trim();
+  const vehiculoPatente = String(data.vehiculo && data.vehiculo.patente ? data.vehiculo.patente : '').trim();
+  const montoCobrar = parseFloat(data.monto_cobrar || 0) || 0;
+  const saldoCtaAnterior = data.saldo_cta_cte_anterior !== null && data.saldo_cta_cte_anterior !== undefined
+    ? (parseFloat(data.saldo_cta_cte_anterior) || 0)
+    : null;
+  const saldoCtaNuevo = data.saldo_cta_cte_nuevo !== null && data.saldo_cta_cte_nuevo !== undefined
+    ? (parseFloat(data.saldo_cta_cte_nuevo) || 0)
+    : null;
+  const detalleCobro = data.forma_cobro === 'cuenta_corriente'
+    ? `La venta quedó cargada en cuenta corriente.${saldoCtaAnterior !== null && saldoCtaNuevo !== null ? ` Saldo: $${fmt(saldoCtaAnterior)} -> $${fmt(saldoCtaNuevo)}.` : ''}`
+    : `El chofer verá que debe cobrar $${fmt(montoCobrar)}.`;
+
+  const imprimir = await swalCj({
+    icon: 'success',
+    title: 'Venta enviada a reparto',
+    html: `<div style="font-size:13px;line-height:1.5;">Chofer: <strong>${escapeHtmlTicket(choferNombre)}</strong>${vehiculoPatente ? ` · Vehículo <strong>${escapeHtmlTicket(vehiculoPatente)}</strong>` : ''}<br>${escapeHtmlTicket(detalleCobro)}</div>`,
+    showCancelButton: true,
+    confirmButtonText: 'Imprimir ticket 80mm',
+    cancelButtonText: 'Cerrar'
+  });
+
+  if (imprimir.isConfirmed) {
+    await mostrarTicketVentaCobrada(data);
+  }
+
+  const ventaIdActual = ventaSeleccionada ? ventaSeleccionada.venta_id : '';
+  ventaSeleccionada = null;
+  montosPago = {};
+  pagosFilas = [];
+  document.getElementById('cobro-empty').style.display = '';
+  document.getElementById('cobro-content').style.display = 'none';
+  cerrarPanelCobroComoModal();
+  await cargarVentas();
+  if (ventaIdActual) {
+    renderVentas();
+  }
+}
+
 async function confirmarCobro() {
     if (!ventaSeleccionada) return;
     if (!turnoActual) {
         swalCj({ icon: 'warning', title: 'Abr\u00ed un turno antes de cobrar' });
         return;
     }
-    const saldo = ventaSeleccionada.estado_cobro === 'parcial'
-        ? parseFloat(ventaSeleccionada.saldo_pendiente)
-        : parseFloat(ventaSeleccionada.total);
+    const resumenCobro = calcularSaldoCobroConAjuste();
+    const saldo = resumenCobro.saldoFinal;
+    const ajusteCobro = resumenCobro.ajuste;
     const pagosArr = [];
     let total = 0;
     pagosFilas.forEach(function(f) {
       const monto = parseFloat(montosPago[f.rowId] || 0);
       if (monto > 0) {
-        pagosArr.push({ id_metodo_pago: f.idMetodo, monto, referencia: montosPago['ref_' + f.rowId] || '' });
+        const pago = { id_metodo_pago: f.idMetodo, monto, referencia: montosPago['ref_' + f.rowId] || '' };
+        if (ajusteCobro && ajusteCobro.rowId === f.rowId) {
+          pago.detalle_otro = `Aumento ${fmt(ajusteCobro.porcentaje)}% (+$${fmt(ajusteCobro.monto)})`;
+        }
+        pagosArr.push(pago);
         total += monto;
       }
     });
@@ -4549,17 +5175,18 @@ async function confirmarCobro() {
     const vuelto   = Math.max(0, Math.round((total - saldo) * 100) / 100);
     const faltante = Math.max(0, Math.round((saldo - total) * 100) / 100);
 
-    const confirm = await swalCj({
-        title: '\u00bfConfirmar cobro?',
-        html:  `Total: <strong>$${fmt(saldo)}</strong><br>Ingresado: <strong>$${fmt(total)}</strong>` +
-               (vuelto   > 0 ? `<br>Vuelto: <strong style="color:#4ade80">$${fmt(vuelto)}</strong>` : '') +
-               (faltante > 0 ? `<br><span style="color:#d97706">Pago parcial &ndash; saldo $${fmt(faltante)}</span>` : ''),
-        icon: 'question',
-        showCancelButton: true,
-        confirmButtonText: 'Cobrar',
-        cancelButtonText:  'Revisar',
+    const resumenHtml = construirResumenCobroHtmlModal({
+      venta: ventaSeleccionada,
+      saldo,
+      total,
+      vuelto,
+      faltante,
+      pagos: pagosArr,
+      ajuste_cobro: ajusteCobro
     });
-    if (!confirm.isConfirmed) return;
+
+    const confirm = await abrirModalResumenCobro(resumenHtml);
+    if (!confirm) return;
 
     const res = await api('cobrar_venta', {
         venta_id:       ventaSeleccionada.venta_id,
@@ -4567,6 +5194,7 @@ async function confirmarCobro() {
       id_cajero:      CAJERO_ACTUAL.id,
         nombre_cajero:  turnoActual.nombre_cajero,
         pagos:          pagosArr,
+        ajuste_cobro:   ajusteCobro,
     }, 'POST');
 
     if (res.success) {
@@ -4597,6 +5225,7 @@ async function confirmarCobro() {
         montosPago = {}; pagosFilas = [];
         document.getElementById('cobro-empty').style.display   = '';
         document.getElementById('cobro-content').style.display = 'none';
+        cerrarPanelCobroComoModal();
         await cargarVentas();
         await cargarEstadoTurno();
         await cargarPedidosPreparados();
@@ -4605,6 +5234,92 @@ async function confirmarCobro() {
         await cargarVentas();
         swalCj({ icon: 'error', title: res.error || 'Error al cobrar' });
     }
+}
+
+function construirResumenCobroHtmlModal(ctx) {
+  const saldo = parseFloat(ctx?.saldo || 0) || 0;
+  const total = parseFloat(ctx?.total || 0) || 0;
+  const vuelto = parseFloat(ctx?.vuelto || 0) || 0;
+  const faltante = parseFloat(ctx?.faltante || 0) || 0;
+  const venta = ctx?.venta || null;
+  const pagos = Array.isArray(ctx?.pagos) ? ctx.pagos : [];
+  const ajusteCobro = ctx?.ajuste_cobro || null;
+  const metodoPorId = new Map((metodosPago || []).map(function (m) {
+    return [parseInt(m.id_metodo_pago || 0, 10) || 0, m];
+  }));
+
+  const lineasPagos = pagos.map(function (p) {
+    const id = parseInt(p.id_metodo_pago || 0, 10) || 0;
+    const metodo = metodoPorId.get(id);
+    const nombre = escapeHtmlTicket(String(metodo?.nombre || ('Metodo #' + id)));
+    const referencia = String(p.referencia || '').trim();
+    const detalle = String(p.detalle_otro || '').trim();
+    const refHtml = referencia
+      ? `<div style="font-size:11px;color:#8b95a8;margin-top:2px;">Ref: ${escapeHtmlTicket(referencia)}</div>`
+      : '';
+    const detalleHtml = detalle
+      ? `<div style="font-size:11px;color:#fbbf24;margin-top:2px;">${escapeHtmlTicket(detalle)}</div>`
+      : '';
+    return `<div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid rgba(148,163,184,.25);">
+      <div style="text-align:left;">${nombre}${refHtml}${detalleHtml}</div>
+      <strong>$${fmt(p.monto || 0)}</strong>
+    </div>`;
+  }).join('');
+
+  const idVenta = escapeHtmlTicket(String(venta?.numero_venta || venta?.venta_id || '-'));
+  const cliente = escapeHtmlTicket(String(venta?.nombre_cliente || 'Consumidor final'));
+
+  return `
+    <div style="text-align:left;display:flex;flex-direction:column;gap:10px;">
+      <div style="font-size:12px;color:#8b95a8;">Venta #${idVenta} · ${cliente}</div>
+      <div style="display:grid;grid-template-columns:1fr auto;gap:6px;font-size:14px;">
+        ${ajusteCobro ? `<span>Aumento ${fmt(ajusteCobro.porcentaje || 0)}%</span><strong>+$${fmt(ajusteCobro.monto || 0)}</strong>` : ''}
+        <span>Total a cobrar</span><strong>$${fmt(saldo)}</strong>
+        <span>Total ingresado</span><strong>$${fmt(total)}</strong>
+        ${vuelto > 0 ? `<span style="color:#86efac;">Vuelto</span><strong style="color:#86efac;">$${fmt(vuelto)}</strong>` : ''}
+        ${faltante > 0 ? `<span style="color:#fbbf24;">Saldo pendiente</span><strong style="color:#fbbf24;">$${fmt(faltante)}</strong>` : ''}
+      </div>
+      <div style="margin-top:4px;">
+        <div style="font-size:11px;color:#8b95a8;margin-bottom:4px;">Desglose de cobro</div>
+        <div style="border:1px solid rgba(148,163,184,.3);border-radius:8px;padding:6px 10px;max-height:210px;overflow:auto;">${lineasPagos}</div>
+      </div>
+      ${faltante > 0 ? `<div style="font-size:12px;color:#fbbf24;">Se registrará como pago parcial.</div>` : ''}
+    </div>
+  `;
+}
+
+function abrirModalResumenCobro(html) {
+  return new Promise(function(resolve) {
+    const modal = document.getElementById('modal-resumen-cobro');
+    const body = document.getElementById('resumen-cobro-body');
+    if (!modal || !body) {
+      resolve(false);
+      return;
+    }
+    resolverModalResumenCobro = resolve;
+    body.innerHTML = html;
+    modal.classList.remove('hidden');
+  });
+}
+
+function cerrarModalResumenCobro(confirmado) {
+  const modal = document.getElementById('modal-resumen-cobro');
+  if (modal) modal.classList.add('hidden');
+  const resolve = resolverModalResumenCobro;
+  resolverModalResumenCobro = null;
+  if (typeof resolve === 'function') {
+    resolve(Boolean(confirmado));
+  }
+}
+
+function configurarModalResumenCobro() {
+  const overlay = document.getElementById('modal-resumen-cobro');
+  if (!overlay) return;
+  overlay.addEventListener('click', function (e) {
+    if (e.target === overlay) {
+      cerrarModalResumenCobro(false);
+    }
+  });
 }
 
 // ── Utilidades ────────────────────────────────────────────────
@@ -4666,6 +5381,7 @@ async function cancelarVentaPendiente(ventaId) {
     ventaSeleccionada = null;
     document.getElementById('cobro-empty').style.display = '';
     document.getElementById('cobro-content').style.display = 'none';
+    cerrarPanelCobroComoModal();
   }
   await cargarVentas();
 }
@@ -4720,6 +5436,7 @@ async function cancelarVentaPendiente(ventaId) {
     ventaSeleccionada = null;
     document.getElementById('cobro-empty').style.display = '';
     document.getElementById('cobro-content').style.display = 'none';
+    cerrarPanelCobroComoModal();
   }
   await cargarVentas();
 }
@@ -4759,8 +5476,9 @@ async function _vdAgregarCodigo(raw) {
   const ean  = vdParsearEAN(code);
   const searchCodigo = ean ? ean.plu : code;
   const peso         = ean ? ean.peso : null;
+  const cantidadConsulta = peso !== null && peso > 0 ? peso : 1;
 
-  const res = await api('buscar', { codigo: searchCodigo, modo_venta: 'minorista' });
+  const res = await api('buscar', { codigo: searchCodigo, modo_venta: 'minorista', cantidad: cantidadConsulta });
   if (!res.success) {
     await swalCj({
       icon: 'warning',
@@ -5056,6 +5774,7 @@ document.addEventListener('DOMContentLoaded', function () {
       <input id="vd-scan-input" type="text" placeholder="&#128269; Escanear código / PLU + Enter"
              autocomplete="off" onkeydown="onVdScanKeydown(event)" />
       <button type="button" onclick="procesarCodigoVd()" style="padding:10px 14px;border-radius:8px;border:1px solid var(--cj-border);background:var(--cj-surface2);color:var(--cj-text);cursor:pointer;font-size:13px;">Agregar</button>
+      <button type="button" onclick="abrirModalAgregarItemVenta('venta_directa')" style="padding:10px 14px;border-radius:8px;border:1px solid #0f766e;background:linear-gradient(135deg,#0f766e 0%,#0d9488 100%);color:#fff;cursor:pointer;font-size:13px;font-weight:700;">Buscar</button>
     </div>
 
     <div class="vd-cart-wrap" id="vd-cart-list">
@@ -5144,8 +5863,8 @@ document.addEventListener('DOMContentLoaded', function () {
   <div class="cj-modal" style="width:min(980px,96vw);height:min(760px,94vh);">
     <div class="cj-modal-header" style="padding:16px 20px;font-size:16px;gap:12px;align-items:flex-start;">
       <div>
-        <div style="font-size:17px;font-weight:900;line-height:1.1;">Agregar ítem</div>
-        <div style="font-size:12px;font-weight:600;color:#64748b;margin-top:4px;">Buscá por código, nombre o escaneá el producto y elegí la cantidad.</div>
+        <div id="aiTitle" style="font-size:17px;font-weight:900;line-height:1.1;">Agregar ítem</div>
+        <div id="aiSubtitle" style="font-size:12px;font-weight:600;color:#64748b;margin-top:4px;">Buscá por código, nombre o escaneá el producto y elegí la cantidad.</div>
       </div>
       <button class="cj-modal-close" onclick="cerrarModalAgregarItemVenta()">✕</button>
     </div>
@@ -5158,7 +5877,7 @@ document.addEventListener('DOMContentLoaded', function () {
         </div>
         <div class="ai-add-side">
           <label for="aiCantidad" id="aiCantidadLabel" style="display:block;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:#64748b;margin-bottom:6px;">Cantidad (kg)</label>
-          <input type="number" id="aiCantidad" min="0.001" step="0.001" value="1.000" />
+          <input type="number" id="aiCantidad" min="0.001" step="0.001" value="1.000" oninput="_aiOnCantidadInput()" />
         </div>
         <div class="ai-add-side" style="display:flex;flex-direction:column;justify-content:flex-end;">
           <button type="button" id="aiBtnAgregar" onclick="_aiAgregarSeleccionado()" style="padding:11px 14px;border:1px solid #16a34a;background:linear-gradient(135deg,#16a34a 0%,#0f766e 100%);color:#fff;font-weight:900;border-radius:10px;cursor:pointer;box-shadow:0 8px 18px rgba(22,163,74,.18);" disabled>Agregar</button>

@@ -102,6 +102,45 @@ $comando->debugDumpParams();
 
 }
 
+function asegurarColumnasDetalleCtaCte(){
+
+  static $asegurado = false;
+  if ($asegurado) {
+    return;
+  }
+
+  require __DIR__ . "/conexion.php";
+
+  $tablaExiste = $pdo->query("SHOW TABLES LIKE 'ctacte'");
+  if (!$tablaExiste || !$tablaExiste->fetchColumn()) {
+    $asegurado = true;
+    return;
+  }
+
+  $cols = [];
+  $resCols = $pdo->query("SHOW COLUMNS FROM ctacte");
+  while ($resCols && ($row = $resCols->fetch(PDO::FETCH_ASSOC))) {
+    $cols[] = (string)($row['Field'] ?? '');
+  }
+
+  $alter = [];
+  if (!in_array('concepto', $cols, true)) {
+    $alter[] = "ADD COLUMN concepto VARCHAR(500) DEFAULT NULL AFTER haber";
+  }
+  if (!in_array('origen', $cols, true)) {
+    $alter[] = "ADD COLUMN origen VARCHAR(80) DEFAULT NULL AFTER concepto";
+  }
+  if (!in_array('referencia', $cols, true)) {
+    $alter[] = "ADD COLUMN referencia VARCHAR(120) DEFAULT NULL AFTER origen";
+  }
+
+  if (!empty($alter)) {
+    $pdo->exec("ALTER TABLE ctacte " . implode(', ', $alter));
+  }
+
+  $asegurado = true;
+}
+
 function borrar($idABorrar, $nombreTabla, $keyTabla){ 
 
 

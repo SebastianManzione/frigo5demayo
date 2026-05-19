@@ -122,7 +122,7 @@ if ($resu) {
                   <th style="width: 70px;">Activo</th>
                   <th style="width: 90px;">Destacado</th>
                   <th style="width: 70px;">Tienda</th>
-                  <th style="width: 260px;">Acciones</th>
+                  <th style="width: 320px;">Acciones</th>
                 </tr>
                 </thead>
                 <tbody></tbody>
@@ -275,8 +275,132 @@ if ($resu) {
     </div>
   </div>
 </div>
+
+<div class="modal fade" id="modal-ventas-producto" tabindex="-1" role="dialog">
+  <div class="modal-dialog modal-xl" role="document">
+    <div class="modal-content">
+      <div class="modal-header bg-primary text-white">
+        <h5 class="modal-title"><i class="fas fa-shopping-cart"></i> Ventas del producto: <span id="mvp-nombre-producto"></span></h5>
+        <button type="button" class="close text-white" data-dismiss="modal"><span>&times;</span></button>
+      </div>
+      <div class="modal-body">
+        <div class="alert alert-light border mb-3" id="mvp-resumen" style="font-size:13px;"></div>
+        <div class="table-responsive">
+          <table class="table table-sm table-bordered table-hover mb-0">
+            <thead class="thead-light">
+              <tr>
+                <th style="width:120px;">Fecha</th>
+                <th style="width:90px;">Venta</th>
+                <th style="width:120px;">Código</th>
+                <th style="width:110px;">Origen</th>
+                <th>Vendedor</th>
+                <th>Cajero</th>
+                <th>Reparto</th>
+                <th class="text-right" style="width:90px;">Cantidad</th>
+                <th class="text-right" style="width:110px;">Precio</th>
+                <th class="text-right" style="width:110px;">Total</th>
+              </tr>
+            </thead>
+            <tbody id="mvp-tbody">
+              <tr><td colspan="10" class="text-center text-muted">Seleccioná un producto</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div id="mvp-msg" class="mt-2" style="min-height:22px;font-size:13px;"></div>
+      </div>
+    </div>
+  </div>
+</div>
 <script type="text/javascript" src="js/js.js">
 
+</script>
+<script>
+(function () {
+  function mvpEsc(str) {
+    return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function mvpFmtMoney(value) {
+    var num = parseFloat(value || 0);
+    return '$' + num.toFixed(2);
+  }
+
+  function mvpFmtCantidad(value) {
+    var num = parseFloat(value || 0);
+    if (Math.abs(num - Math.round(num)) < 0.00001) {
+      return String(Math.round(num));
+    }
+    return num.toFixed(2);
+  }
+
+  function mvpMsg(txt, tipo) {
+    var cls = tipo ? 'text-' + tipo : 'text-muted';
+    jQuery('#mvp-msg').html('<span class="' + cls + '">' + txt + '</span>');
+  }
+
+  function mvpRenderVentas(ventas) {
+    if (!ventas.length) {
+      jQuery('#mvp-tbody').html('<tr><td colspan="10" class="text-center text-muted">Sin ventas para este producto</td></tr>');
+      return;
+    }
+
+    var html = '';
+    jQuery.each(ventas, function (_, venta) {
+      html += '<tr>'
+        + '<td class="text-nowrap">' + mvpEsc(venta.fecha || '—') + '</td>'
+        + '<td><a href="venta?idVenta=' + parseInt(venta.idVenta || 0, 10) + '" target="_blank">#' + parseInt(venta.idVenta || 0, 10) + '</a></td>'
+        + '<td>' + mvpEsc(venta.codVenta || '—') + '</td>'
+        + '<td>' + mvpEsc(venta.origen_label || '—') + '</td>'
+        + '<td>' + mvpEsc(venta.vendedor || '—') + '</td>'
+        + '<td>' + mvpEsc(venta.cajero || '—') + '</td>'
+        + '<td>' + mvpEsc(venta.reparto || '—') + '</td>'
+        + '<td class="text-right">' + mvpFmtCantidad(venta.cantidad) + '</td>'
+        + '<td class="text-right">' + mvpFmtMoney(venta.precio) + '</td>'
+        + '<td class="text-right font-weight-bold">' + mvpFmtMoney(venta.totalLinea) + '</td>'
+        + '</tr>';
+    });
+    jQuery('#mvp-tbody').html(html);
+  }
+
+  function mvpCargar(idProducto, nombreProducto) {
+    jQuery('#mvp-nombre-producto').text(nombreProducto || '');
+    jQuery('#mvp-resumen').html('<i class="fas fa-spinner fa-spin"></i> Cargando ventas...');
+    jQuery('#mvp-tbody').html('<tr><td colspan="10" class="text-center text-muted"><i class="fas fa-spinner fa-spin"></i> Cargando...</td></tr>');
+    mvpMsg('');
+
+    jQuery.get('ajax_producto_ventas.php', { idProducto: idProducto }, function (data) {
+      if (!data || !data.ok) {
+        jQuery('#mvp-resumen').html('No se pudo cargar el historial del producto.');
+        jQuery('#mvp-tbody').html('<tr><td colspan="10" class="text-center text-danger">Error al cargar ventas</td></tr>');
+        mvpMsg('Error: ' + ((data && data.msg) ? data.msg : 'desconocido'), 'danger');
+        return;
+      }
+
+      var producto = data.producto || {};
+      var ventas = data.ventas || [];
+      var resumen = '<strong>Total ventas:</strong> ' + ventas.length;
+      resumen += ' &nbsp;|&nbsp; <strong>Unidades vendidas:</strong> ' + mvpFmtCantidad(data.resumen ? data.resumen.cantidadTotal : 0);
+      resumen += ' &nbsp;|&nbsp; <strong>Total facturado:</strong> ' + mvpFmtMoney(data.resumen ? data.resumen.totalFacturado : 0);
+      if (producto.codProd) {
+        resumen += ' &nbsp;|&nbsp; <strong>Código:</strong> ' + mvpEsc(producto.codProd);
+      }
+      jQuery('#mvp-resumen').html(resumen);
+      mvpRenderVentas(ventas);
+    }, 'json').fail(function () {
+      jQuery('#mvp-resumen').html('No se pudo cargar el historial del producto.');
+      jQuery('#mvp-tbody').html('<tr><td colspan="10" class="text-center text-danger">Error de red</td></tr>');
+      mvpMsg('Error de red', 'danger');
+    });
+  }
+
+  jQuery(document).on('click', '.btn-ver-ventas-producto', function () {
+    var id = parseInt(jQuery(this).data('id') || 0, 10);
+    var nombre = jQuery(this).data('nombre') || '';
+    if (!id) return;
+    jQuery('#modal-ventas-producto').modal('show');
+    mvpCargar(id, nombre);
+  });
+})();
 </script>
 <script>
 (function () {

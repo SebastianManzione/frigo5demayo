@@ -1,6 +1,13 @@
 <?php include('includes.php');
+require_once __DIR__ . '/inc/choferes_reparto.php';
+
+asegurarAsignacionChoferVehiculoSchema();
 
 $idVehiculo = isset($_GET['idVehiculo']) ? intval($_GET['idVehiculo']) : 0;
+
+$vehiculoSeleccionado = $idVehiculo > 0 ? obtenerVehiculoConChoferAsignado($idVehiculo) : null;
+$choferesDisponibles = obtenerChoferesRepartoAdmin(true);
+$idChoferPreseleccionado = intval($vehiculoSeleccionado['idUsuarioChoferAsignado'] ?? 0);
 
 $linkGenerado = null; $qrUrl = null; $tokenRow = null;
 
@@ -9,8 +16,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['generar'])) {
     $idUsuarioChofer = intval($_POST['idUsuarioChofer']);
     $horas = max(1, intval($_POST['horas']));
 
+  if ($idUsuarioChofer < 1 && $idVehiculo > 0) {
+    $idUsuarioChofer = intval($vehiculoSeleccionado['idUsuarioChoferAsignado'] ?? 0);
+  }
+
   if ($idUsuarioChofer < 1) {
-    alertarNew('Error','Debe seleccionar un chofer','error');
+    alertarNew('Error','Debe seleccionar un usuario de reparto','error');
     } else {
         // Generar token
         try { $token = bin2hex(random_bytes(16)); } catch (Exception $e) { $token = bin2hex(openssl_random_pseudo_bytes(16)); }
@@ -40,7 +51,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['generar'])) {
   <div class="content-header">
     <div class="container-fluid">
       <div class="row mb-2">
-  <div class="col-sm-6"><h1 class="m-0"><i class="fas fa-link"></i> Generar Link para Chofer</h1></div>
+  <div class="col-sm-6"><h1 class="m-0"><i class="fas fa-link"></i> Generar Link Reparto</h1></div>
         <div class="col-sm-6">
           <ol class="breadcrumb float-sm-right">
             <li class="breadcrumb-item"><a href="vehiculos">Vehículos</a></li>
@@ -73,14 +84,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['generar'])) {
                 <?php } ?>
                 <div class="form-row">
                   <div class="form-group col-md-6">
-                    <label>Chofer</label>
+                    <label>Chofer de reparto</label>
                     <select class="form-control" name="idUsuarioChofer" required>
                       <option value="">-- Seleccione --</option>
-                      <?php $conductores = get('usuario');
-                      foreach ($conductores as $c) { if (intval($c['activo']) !== 1) continue; ?>
-                        <option value="<?=$c['idUsuario']?>"><?=htmlspecialchars($c['nombre'])?> (<?=htmlspecialchars($c['celular'])?>)</option>
+                      <?php foreach ($choferesDisponibles as $c) { ?>
+                        <option value="<?=$c['idUsuario']?>" <?=intval($c['idUsuario']) === $idChoferPreseleccionado ? 'selected' : ''?>><?=htmlspecialchars($c['nombre'])?> (<?=htmlspecialchars($c['celular'] ?: 'sin celular')?>)</option>
                       <?php } ?>
                     </select>
+                    <?php if ($idVehiculo > 0 && $idChoferPreseleccionado <= 0) { ?>
+                      <small class="form-text text-warning">Este vehículo todavía no tiene chofer asignado. Podés asignarlo desde <a href="usuarios?idVehiculo=<?=$idVehiculo?>">Usuarios</a>.</small>
+                    <?php } ?>
                   </div>
                   <div class="form-group col-md-3">
                     <label>Vigencia (horas)</label>
@@ -107,7 +120,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['generar'])) {
                   <button class="btn btn-success" type="button" onclick="copiarLink()"><i class="fas fa-copy"></i> Copiar</button>
                 </div>
               </div>
-              <p class="text-muted">Compartí este link por WhatsApp al chofer.</p>
+              <p class="text-muted">Compartí este link por WhatsApp con el chofer para abrir la vista móvil de reparto.</p>
             </div>
           </div>
         </div>

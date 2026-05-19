@@ -1,8 +1,11 @@
 <?php
 /**
- * Script para reorganizar el menú de Reparto
- * - Mover "Consulta de Ventas" como subitem de Reparto
- * - Renombrar "Ventas Conductor" a "Vender (Chofer)"
+ * Script para depurar el menú de Reparto.
+ *
+ * El reparto móvil actual solo necesita accesos administrativos mínimos:
+ * - Vehículos
+ * - Generar link de reparto
+ * - Consulta de ventas
  */
 
 include('includes.php');
@@ -32,8 +35,9 @@ try {
         echo "<p style='color: green;'>✓ Menú principal encontrado: {$menusPrincipales[0]['nombre']} (ID: {$idReparto})</p>";
     }
     
-    // 2. Eliminar "Consulta de Ventas" del menú principal si existe
-    echo "<br><h3>Paso 2: Mover 'Consulta de Ventas' como subitem</h3>";
+    echo "<br><h3>Paso 2: Limpiar subitems viejos y dejar solo accesos vigentes</h3>";
+
+    // Eliminar "Consulta de Ventas" del menú principal si existe
     $stmt = $pdo->query("SELECT idItemSidebar FROM items_sidebar WHERE nombre_archivo = 'consulta_ventas_conductor'");
     $itemPrincipal = $stmt->fetch(PDO::FETCH_ASSOC);
     
@@ -43,42 +47,82 @@ try {
         echo "<p>✓ Eliminado del menú principal</p>";
     }
     
-    // Verificar si ya existe como subitem
-    $stmt = $pdo->query("SELECT COUNT(*) as c FROM items_sidebar_sub WHERE nombre_archivo = 'consulta_ventas_conductor'");
-    $existeSubitem = $stmt->fetch(PDO::FETCH_ASSOC);
-    
-    if ($existeSubitem['c'] == 0) {
-        // Insertar como subitem de Reparto
-        $pdo->exec("INSERT INTO items_sidebar_sub (idItemSidebar, nombre, nombre_archivo, icono, orden, activo) 
-                    VALUES ({$idReparto}, 'Consulta de Ventas', 'consulta_ventas_conductor', 
-                            '<i class=\"fas fa-chart-line\"></i>', 20, 1)");
-        echo "<p style='color: green;'>✓ 'Consulta de Ventas' agregado como subitem de Reparto (orden 20)</p>";
-    } else {
-        echo "<p style='color: orange;'>⚠️ 'Consulta de Ventas' ya existe como subitem</p>";
-    }
-    
-    // 3. Renombrar "Ventas Conductor" o similar
-    echo "<br><h3>Paso 3: Renombrar 'Ventas Conductor' a 'Vender (Chofer)'</h3>";
-    $stmt = $pdo->query("SELECT idItemSidebarSub, nombre, nombre_archivo FROM items_sidebar_sub 
-                         WHERE nombre_archivo LIKE '%conductor_venta%' 
-                         OR nombre LIKE '%venta%conductor%'
-                         OR nombre LIKE '%conductor%venta%'");
-    $ventasConductor = $stmt->fetchAll(PDO::FETCH_ASSOC);
-    
-    if (count($ventasConductor) > 0) {
-        foreach ($ventasConductor as $item) {
-            $pdo->exec("UPDATE items_sidebar_sub 
-                        SET nombre = 'Vender (Chofer)', 
-                            icono = '<i class=\"fas fa-cash-register\"></i>',
-                            orden = 10
-                        WHERE idItemSidebarSub = {$item['idItemSidebarSub']}");
-            echo "<p style='color: green;'>✓ Renombrado: '{$item['nombre']}' → 'Vender (Chofer)' (orden 10)</p>";
+    $subitemsObsoletos = [
+        'vehiculo_stock_alta',
+        'clientes',
+        'conductor_ventas',
+        'conductor_alta',
+        'vehiculo_clientes'
+    ];
+    $stmt = $pdo->prepare("DELETE FROM items_sidebar_sub WHERE idItemSidebar = :idItemSidebar AND nombre_archivo = :nombre_archivo");
+    foreach ($subitemsObsoletos as $archivoObsoleto) {
+        $stmt->execute([
+            'idItemSidebar' => $idReparto,
+            'nombre_archivo' => $archivoObsoleto,
+        ]);
+        if ($stmt->rowCount() > 0) {
+            echo "<p>✓ Eliminado subitem obsoleto: {$archivoObsoleto}</p>";
         }
-    } else {
-        echo "<p style='color: orange;'>⚠️ No se encontró item 'Ventas Conductor' para renombrar</p>";
     }
-    
-    // 4. Mostrar estado final del menú Reparto
+
+    $subitemsDeseados = [
+        [
+            'nombre_archivo' => 'vehiculos',
+            'nombre' => 'Vehículos',
+            'icono' => '<i class="fas fa-truck"></i>',
+            'orden' => 10,
+        ],
+        [
+            'nombre_archivo' => 'vehiculo_generar_link',
+            'nombre' => 'Generar Link Reparto',
+            'icono' => '<i class="fas fa-link"></i>',
+            'orden' => 20,
+        ],
+        [
+            'nombre_archivo' => 'consulta_ventas_conductor',
+            'nombre' => 'Consulta de Ventas',
+            'icono' => '<i class="fas fa-chart-line"></i>',
+            'orden' => 30,
+        ],
+    ];
+
+    foreach ($subitemsDeseados as $subitemDeseado) {
+        $stmt = $pdo->prepare("SELECT idItemSidebarSub FROM items_sidebar_sub WHERE idItemSidebar = :idItemSidebar AND nombre_archivo = :nombre_archivo LIMIT 1");
+        $stmt->execute([
+            'idItemSidebar' => $idReparto,
+            'nombre_archivo' => $subitemDeseado['nombre_archivo'],
+        ]);
+        $existente = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if ($existente) {
+            $stmtUpdate = $pdo->prepare("UPDATE items_sidebar_sub
+                SET nombre = :nombre,
+                    icono = :icono,
+                    orden = :orden,
+                    activo = 1
+                WHERE idItemSidebarSub = :idItemSidebarSub");
+            $stmtUpdate->execute([
+                'nombre' => $subitemDeseado['nombre'],
+                'icono' => $subitemDeseado['icono'],
+                'orden' => $subitemDeseado['orden'],
+                'idItemSidebarSub' => $existente['idItemSidebarSub'],
+            ]);
+            echo "<p style='color: green;'>✓ Actualizado: {$subitemDeseado['nombre']}</p>";
+        } else {
+            $stmtInsert = $pdo->prepare("INSERT INTO items_sidebar_sub (idItemSidebar, nombre, nombre_archivo, icono, orden, activo)
+                VALUES (:idItemSidebar, :nombre, :nombre_archivo, :icono, :orden, 1)");
+            $stmtInsert->execute([
+                'idItemSidebar' => $idReparto,
+                'nombre' => $subitemDeseado['nombre'],
+                'nombre_archivo' => $subitemDeseado['nombre_archivo'],
+                'icono' => $subitemDeseado['icono'],
+                'orden' => $subitemDeseado['orden'],
+            ]);
+            echo "<p style='color: green;'>✓ Insertado: {$subitemDeseado['nombre']}</p>";
+        }
+    }
+
+    // 3. Mostrar estado final del menú Reparto
     echo "<br><h3>Estado final del menú Reparto:</h3>";
     $stmt = $pdo->query("SELECT s.idItemSidebarSub, s.nombre, s.nombre_archivo, s.icono, s.orden, s.activo
                          FROM items_sidebar_sub s
@@ -111,9 +155,9 @@ try {
     echo "<h4 style='color: green; margin-top: 0;'>✅ Reorganización completada</h4>";
     echo "<p><strong>Resumen de cambios:</strong></p>";
     echo "<ul>";
-    echo "<li>✓ 'Consulta de Ventas' ahora es subitem de Reparto (orden 20)</li>";
-    echo "<li>✓ 'Ventas Conductor' renombrado a 'Vender (Chofer)' (orden 10)</li>";
-    echo "<li>✓ Ambos items están bajo el menú 'Reparto'</li>";
+    echo "<li>✓ Reparto quedó reducido a accesos administrativos vigentes</li>";
+    echo "<li>✓ Se eliminaron subitems del flujo viejo de stock/clientes</li>";
+    echo "<li>✓ Se conservaron Vehículos, Generar Link Reparto y Consulta de Ventas</li>";
     echo "</ul>";
     echo "</div>";
     

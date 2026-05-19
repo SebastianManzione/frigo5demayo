@@ -61,12 +61,30 @@ function asegurarColumnaLimiteSaldoDeudorClientePdo(): void {
 
 asegurarColumnaLimiteSaldoDeudorClientePdo();
 
+function esMetodoPagoCuentaCorrientePdo(int $idMetodoPago): bool {
+  if ($idMetodoPago <= 0) {
+    return false;
+  }
+
+  require __DIR__ . '/clases/conexion.php';
+  $stmt = $pdo->prepare("SELECT nombre FROM metodos_pago WHERE idMetodoPago = :idMetodoPago LIMIT 1");
+  $stmt->execute(['idMetodoPago' => $idMetodoPago]);
+  $row = $stmt->fetch(PDO::FETCH_ASSOC);
+  $nombreMetodo = mb_strtolower(trim((string)($row['nombre'] ?? '')), 'UTF-8');
+
+  return strpos($nombreMetodo, 'cuenta') !== false && strpos($nombreMetodo, 'corriente') !== false;
+}
+
 // Procesar actualización del cliente
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['telefono'])){
     try {
         $idCliente = intval($_POST['idCliente']);
+        $idMetodoPago = intval($_POST['idMetodoPago']);
         $ctaCte = isset($_POST['ctaCte']) ? 1 : 0;
     $limiteSaldoDeudor = isset($_POST['limiteSaldoDeudor']) ? round((float)str_replace(',', '.', (string)$_POST['limiteSaldoDeudor']), 2) : 0;
+    if (!esMetodoPagoCuentaCorrientePdo($idMetodoPago)) {
+      $ctaCte = 0;
+    }
     if ($limiteSaldoDeudor < 0) {
       $limiteSaldoDeudor = 0;
     }
@@ -78,7 +96,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['telefono'])){
             'nombre'        => $_POST['nombre'],
             'telefono'      => $_POST['telefono'],
             'direccion'     => $_POST['direccion'],
-            'idMetodoPago'  => intval($_POST['idMetodoPago']),
+          'idMetodoPago'  => $idMetodoPago,
             'idListaPrecio' => !empty($_POST['idListaPrecio']) ? intval($_POST['idListaPrecio']) : null,
             'ctaCte'        => $ctaCte,
       'limiteSaldoDeudor' => $limiteSaldoDeudor,
@@ -418,7 +436,7 @@ try {
                 
                 <div class="form-group">
                   <label><i class="fa fa-credit-card"></i> Método de Pago</label>
-                  <select name="idMetodoPago" class="form-control" required>
+                  <select id="idMetodoPago" name="idMetodoPago" class="form-control" required>
                     <?php
                     $metodosPago = get('metodos_pago');
                     if ($metodosPago && is_array($metodosPago)) {
@@ -601,6 +619,7 @@ function validarYGuardar() {
     const telefono = document.querySelector('input[name="telefono"]').value.trim();
   const ctaCte = document.querySelector('input[name="ctaCte"]');
   const limiteInput = document.querySelector('input[name="limiteSaldoDeudor"]');
+  const metodoPagoSelect = document.getElementById('idMetodoPago');
     
     if (nombre === '') {
         alert('Por favor, ingrese el nombre del cliente.');
@@ -626,9 +645,20 @@ function validarYGuardar() {
   (function () {
     const ctaCte = document.querySelector('input[name="ctaCte"]');
     const limiteInput = document.querySelector('input[name="limiteSaldoDeudor"]');
-    if (!ctaCte || !limiteInput) return;
+    const metodoPagoSelect = document.getElementById('idMetodoPago');
+    if (!ctaCte || !limiteInput || !metodoPagoSelect) return;
+
+    function metodoSeleccionadoEsCuentaCorriente() {
+      const option = metodoPagoSelect.options[metodoPagoSelect.selectedIndex];
+      const texto = option ? String(option.text || '').toLowerCase() : '';
+      return texto.indexOf('cuenta') !== -1 && texto.indexOf('corriente') !== -1;
+    }
 
     function syncEstadoLimite() {
+      if (!metodoSeleccionadoEsCuentaCorriente()) {
+        ctaCte.checked = false;
+      }
+      ctaCte.disabled = !metodoSeleccionadoEsCuentaCorriente();
       limiteInput.disabled = !ctaCte.checked;
       if (!ctaCte.checked) {
         limiteInput.value = '0.00';
@@ -636,6 +666,7 @@ function validarYGuardar() {
     }
 
     ctaCte.addEventListener('change', syncEstadoLimite);
+    metodoPagoSelect.addEventListener('change', syncEstadoLimite);
     syncEstadoLimite();
   })();
 </script>

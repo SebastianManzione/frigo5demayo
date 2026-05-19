@@ -2,8 +2,8 @@
 include('includes.php');
 
 // Filtros
-$fechaDesde = isset($_GET['desde']) ? $_GET['desde'] : date('Y-m-01'); // Primer día del mes
-$fechaHasta = isset($_GET['hasta']) ? $_GET['hasta'] : date('Y-m-d'); // Hoy
+$fechaDesde = isset($_GET['desde']) ? trim((string)$_GET['desde']) : '';
+$fechaHasta = isset($_GET['hasta']) ? trim((string)$_GET['hasta']) : '';
 $idVehiculoFiltro = isset($_GET['idVehiculo']) ? intval($_GET['idVehiculo']) : 0;
 $idConductorFiltro = isset($_GET['idConductor']) ? intval($_GET['idConductor']) : 0;
 
@@ -38,17 +38,42 @@ $sql = "
         vc.cliente,
         vc.total,
         vc.nota,
-        v.patente,
-        v.descripcion as vehiculoDesc,
-        u.nombre as conductorNombre
+      vc.origen,
+      vc.venta_id_balmanz,
+      vc.numero_venta_balmanz,
+      v.patente,
+      v.descripcion as vehiculoDesc,
+      u.nombre as conductorNombre
     FROM ventas_chofer vc
-    INNER JOIN vehiculos v ON v.idVehiculo = vc.idVehiculo
+    LEFT JOIN vehiculos v ON v.idVehiculo = vc.idVehiculo
     LEFT JOIN usuario u ON u.idUsuario = vc.idUsuarioChofer
     {$whereClause}
     ORDER BY vc.fecha DESC
 ";
 
 $ventas = consultar($params, $sql);
+
+foreach ($ventas as &$venta) {
+    $venta['detalle'] = consultar(['idVentaConductor' => $venta['idVentaConductor']], "
+      SELECT 
+        vcd.cantidad,
+        vcd.precio,
+        vcd.subtotal,
+        COALESCE(NULLIF(vcd.nombre_producto, ''), p.nombre, 'Producto') as productoNombre,
+        COALESCE(
+          NULLIF(vcd.codigo_producto, ''),
+          CASE
+            WHEN p.idProducto IS NOT NULL THEN CONCAT(LPAD(COALESCE(p.codProd, 0), 4, '0'), '-', LPAD(COALESCE(p.codSubProd, 0), 4, '0'))
+            ELSE ''
+          END,
+          ''
+        ) as productoCodigo
+      FROM detalle_venta_chofer vcd
+      LEFT JOIN productos p ON p.idProducto = vcd.idProducto
+      WHERE vcd.idVentaConductor = :idVentaConductor
+    ");
+}
+unset($venta);
 
 // Estadísticas del período
 $sqlStats = "
@@ -63,7 +88,7 @@ $stats = $stats[0] ?? ['cantidadVentas' => 0, 'montoTotal' => 0];
 
 // Obtener vehículos y conductores para filtros
 $vehiculos = get('vehiculos');
-$conductores = consultar([], "SELECT DISTINCT u.idUsuario, u.nombre FROM usuario u INNER JOIN ventas_chofer vc ON vc.idUsuarioChofer = u.idUsuario ORDER BY u.nombre");
+$conductores = consultar([], "SELECT DISTINCT u.idUsuario, u.nombre FROM ventas_chofer vc LEFT JOIN usuario u ON u.idUsuario = vc.idUsuarioChofer WHERE vc.idUsuarioChofer IS NOT NULL ORDER BY u.nombre");
 
 ?>
   <!-- Content Wrapper. Contains page content -->
@@ -122,6 +147,9 @@ $conductores = consultar([], "SELECT DISTINCT u.idUsuario, u.nombre FROM usuario
           </div>
           <div class="card-body">
             <form method="GET" action="">
+              <div class="alert alert-light border">
+                <i class="fas fa-info-circle"></i> Si no cargás fechas, la consulta muestra todo el histórico de ventas de reparto.
+              </div>
               <div class="row">
                 <div class="col-md-3">
                   <div class="form-group">
@@ -199,11 +227,17 @@ $conductores = consultar([], "SELECT DISTINCT u.idUsuario, u.nombre FROM usuario
                 <?php foreach ($ventas as $venta): 
                   $idVenta = $venta['idVentaConductor'];
                   $fecha = date('d/m/Y H:i', strtotime($venta['fecha']));
-                  $vehiculo = htmlspecialchars($venta['patente'] . ' - ' . $venta['vehiculoDesc']);
+                  $vehiculoTexto = trim((string)($venta['patente'] ?? ''));
+                  $vehiculoDesc = trim((string)($venta['vehiculoDesc'] ?? ''));
+                  $vehiculo = htmlspecialchars(trim($vehiculoTexto . ($vehiculoDesc !== '' ? ' - ' . $vehiculoDesc : '')) ?: 'Vehículo sin referencia');
                   $conductor = htmlspecialchars($venta['conductorNombre'] ?? 'Sin asignar');
                   $cliente = htmlspecialchars($venta['cliente'] ?? 'Cliente directo');
                   $total = number_format($venta['total'], 2, '.', ',');
                   $nota = htmlspecialchars($venta['nota'] ?? '');
+                  $origen = trim((string)($venta['origen'] ?? 'manual'));
+                  $ventaBalmanz = intval($venta['numero_venta_balmanz'] ?? 0) > 0
+                    ? 'Balmanz #' . intval($venta['numero_venta_balmanz'])
+                    : trim((string)($venta['venta_id_balmanz'] ?? ''));
                 ?>
                 <tr>
                   <td class="text-center"><strong><?=$idVenta?></strong></td>
@@ -212,85 +246,13 @@ $conductores = consultar([], "SELECT DISTINCT u.idUsuario, u.nombre FROM usuario
                   <td><?=$conductor?></td>
                   <td><?=$cliente?></td>
                   <td class="text-right"><strong>$<?=$total?></strong></td>
-                  <td><small><?=$nota ?: '—'?></small></td>
+                  <td><small><?=$nota ?: ($ventaBalmanz !== '' ? htmlspecialchars($ventaBalmanz . ' · ' . $origen) : htmlspecialchars($origen))?></small></td>
                   <td class="text-center">
                     <button type="button" class="btn btn-sm btn-info" data-toggle="modal" data-target="#detalleModal<?=$idVenta?>">
                       <i class="fas fa-eye"></i>
                     </button>
                   </td>
                 </tr>
-
-                <!-- Modal de detalle -->
-                <div class="modal fade" id="detalleModal<?=$idVenta?>" tabindex="-1" role="dialog">
-                  <div class="modal-dialog modal-lg" role="document">
-                    <div class="modal-content">
-                      <div class="modal-header">
-                        <h5 class="modal-title"><i class="fas fa-shopping-bag"></i> Detalle de Venta #<?=$idVenta?></h5>
-                        <button type="button" class="close" data-dismiss="modal">
-                          <span>&times;</span>
-                        </button>
-                      </div>
-                      <div class="modal-body">
-                        <?php
-                        // Obtener detalle de la venta
-                        $detalle = consultar(['idVentaConductor' => $idVenta], "
-                          SELECT 
-                            vcd.cantidad,
-                            vcd.precio,
-                            vcd.subtotal,
-                            p.nombre as productoNombre,
-                            p.codigo as productoCodigo
-                          FROM detalle_venta_chofer vcd
-                          INNER JOIN productos p ON p.idProducto = vcd.idProducto
-                          WHERE vcd.idVentaConductor = :idVentaConductor
-                        ");
-                        ?>
-                        <div class="mb-3">
-                          <strong>Vehículo:</strong> <?=$vehiculo?><br>
-                          <strong>Chofer:</strong> <?=$conductor?><br>
-                          <strong>Cliente:</strong> <?=$cliente?><br>
-                          <strong>Fecha:</strong> <?=$fecha?>
-                        </div>
-                        <table class="table table-sm table-bordered">
-                          <thead>
-                            <tr class="bg-light">
-                              <th>Código</th>
-                              <th>Producto</th>
-                              <th>Cantidad</th>
-                              <th>Precio Unit.</th>
-                              <th>Subtotal</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            <?php foreach ($detalle as $item): ?>
-                            <tr>
-                              <td><?=htmlspecialchars($item['productoCodigo'] ?? '')?></td>
-                              <td><?=htmlspecialchars($item['productoNombre'] ?? '')?></td>
-                              <td><?=number_format($item['cantidad'], 2)?></td>
-                              <td>$<?=number_format($item['precio'], 2, '.', ',')?></td>
-                              <td class="text-right"><strong>$<?=number_format($item['subtotal'], 2, '.', ',')?></strong></td>
-                            </tr>
-                            <?php endforeach; ?>
-                          </tbody>
-                          <tfoot>
-                            <tr class="bg-light">
-                              <td colspan="4" class="text-right"><strong>TOTAL:</strong></td>
-                              <td class="text-right"><strong>$<?=$total?></strong></td>
-                            </tr>
-                          </tfoot>
-                        </table>
-                        <?php if ($nota): ?>
-                        <div class="alert alert-info">
-                          <strong>Nota:</strong> <?=$nota?>
-                        </div>
-                        <?php endif; ?>
-                      </div>
-                      <div class="modal-footer">
-                        <button type="button" class="btn btn-secondary" data-dismiss="modal">Cerrar</button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
                 <?php endforeach; ?>
               </tbody>
               <tfoot>
@@ -306,6 +268,75 @@ $conductores = consultar([], "SELECT DISTINCT u.idUsuario, u.nombre FROM usuario
                 </tr>
               </tfoot>
             </table>
+            <?php foreach ($ventas as $venta): 
+              $idVenta = $venta['idVentaConductor'];
+              $fecha = date('d/m/Y H:i', strtotime($venta['fecha']));
+              $vehiculoTexto = trim((string)($venta['patente'] ?? ''));
+              $vehiculoDesc = trim((string)($venta['vehiculoDesc'] ?? ''));
+              $vehiculo = htmlspecialchars(trim($vehiculoTexto . ($vehiculoDesc !== '' ? ' - ' . $vehiculoDesc : '')) ?: 'Vehículo sin referencia');
+              $conductor = htmlspecialchars($venta['conductorNombre'] ?? 'Sin asignar');
+              $cliente = htmlspecialchars($venta['cliente'] ?? 'Cliente directo');
+              $total = number_format($venta['total'], 2, '.', ',');
+              $nota = htmlspecialchars($venta['nota'] ?? '');
+              $detalle = $venta['detalle'] ?? [];
+            ?>
+            <div class="modal fade" id="detalleModal<?=$idVenta?>" tabindex="-1" role="dialog">
+              <div class="modal-dialog modal-lg" role="document">
+                <div class="modal-content">
+                  <div class="modal-header">
+                    <h5 class="modal-title"><i class="fas fa-shopping-bag"></i> Detalle de Venta #<?=$idVenta?></h5>
+                    <button type="button" class="close" data-dismiss="modal">
+                      <span>&times;</span>
+                    </button>
+                  </div>
+                  <div class="modal-body">
+                    <div class="mb-3">
+                      <strong>Vehículo:</strong> <?=$vehiculo?><br>
+                      <strong>Chofer:</strong> <?=$conductor?><br>
+                      <strong>Cliente:</strong> <?=$cliente?><br>
+                      <strong>Fecha:</strong> <?=$fecha?>
+                    </div>
+                    <table class="table table-sm table-bordered">
+                      <thead>
+                        <tr class="bg-light">
+                          <th>Código</th>
+                          <th>Producto</th>
+                          <th>Cantidad</th>
+                          <th>Precio Unit.</th>
+                          <th>Subtotal</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <?php foreach ($detalle as $item): ?>
+                        <tr>
+                          <td><?=htmlspecialchars($item['productoCodigo'] ?? '')?></td>
+                          <td><?=htmlspecialchars($item['productoNombre'] ?? '')?></td>
+                          <td><?=number_format($item['cantidad'], 2)?></td>
+                          <td>$<?=number_format($item['precio'], 2, '.', ',')?></td>
+                          <td class="text-right"><strong>$<?=number_format($item['subtotal'], 2, '.', ',')?></strong></td>
+                        </tr>
+                        <?php endforeach; ?>
+                      </tbody>
+                      <tfoot>
+                        <tr class="bg-light">
+                          <td colspan="4" class="text-right"><strong>TOTAL:</strong></td>
+                          <td class="text-right"><strong>$<?=$total?></strong></td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                    <?php if ($nota): ?>
+                    <div class="alert alert-info">
+                      <strong>Nota:</strong> <?=$nota?>
+                    </div>
+                    <?php endif; ?>
+                  </div>
+                  <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-dismiss="modal">Cerrar</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <?php endforeach; ?>
             <?php else: ?>
             <div class="alert alert-warning">
               <i class="fas fa-info-circle"></i> No se encontraron ventas en el período seleccionado

@@ -358,12 +358,19 @@ async function verDetalle(ventaId) {
     const v = data.data;
     const activos = Array.isArray(v.activos) ? v.activos : [];
     const anulados = Array.isArray(v.anulados) ? v.anulados : [];
+    const pagos    = Array.isArray(v.pagos) ? v.pagos : [];
     const nro = Number(v.numero_venta || 0) > 0 ? `N° ${v.numero_venta}` : (v.venta_id || '-');
 
     document.getElementById('modalDetalleTitle').textContent = `Carrito cerrado ${nro} · #${v.codigo_vendedor_cierre || '-'} ${v.vendedor_cierre || ''}`;
 
-    const tabla = (rows, mostrarAnulado) => {
-      if (!rows.length) return '<div class="text-muted">Sin items</div>';
+    const todosItems = [
+      ...activos.map(r => ({ ...r, _anulado: false })),
+      ...anulados.map(r => ({ ...r, _anulado: true }))
+    ];
+    const hayAnulados = anulados.length > 0;
+
+    const tablaItems = () => {
+      if (!todosItems.length) return '<div class="text-muted">Sin items</div>';
       return `
         <div class="table-responsive">
           <table class="table table-sm table-bordered">
@@ -373,17 +380,25 @@ async function verDetalle(ventaId) {
                 <th>Producto</th>
                 <th>Cantidad</th>
                 <th>Subtotal</th>
-                ${mostrarAnulado ? '<th>Anulado por</th><th>Fecha anulación</th>' : ''}
+                ${hayAnulados ? '<th>Anulado por</th>' : ''}
               </tr>
             </thead>
             <tbody>
-              ${rows.map(r => `
+              ${todosItems.map(r => r._anulado ? `
+                <tr style="opacity:0.5;background:#f8f8f8;">
+                  <td style="text-decoration:line-through;color:#999;">${r.codigo_producto || '-'}</td>
+                  <td style="text-decoration:line-through;color:#999;">${r.nombre || '-'}</td>
+                  <td style="text-decoration:line-through;color:#999;">${qty(r.cantidad || 0)}</td>
+                  <td style="text-decoration:line-through;color:#999;">${money(r.subtotal || 0)}</td>
+                  ${hayAnulados ? `<td style="color:#999;font-size:11px;">${r.anulado_por_nombre || '-'}</td>` : ''}
+                </tr>
+              ` : `
                 <tr>
                   <td>${r.codigo_producto || '-'}</td>
                   <td>${r.nombre || '-'}</td>
                   <td>${qty(r.cantidad || 0)}</td>
                   <td>${money(r.subtotal || 0)}</td>
-                  ${mostrarAnulado ? `<td>${r.anulado_por_nombre || '-'}</td><td>${r.anulado_at || '-'}</td>` : ''}
+                  ${hayAnulados ? '<td>-</td>' : ''}
                 </tr>
               `).join('')}
             </tbody>
@@ -394,10 +409,25 @@ async function verDetalle(ventaId) {
 
     document.getElementById('modalDetalleBody').innerHTML = `
       <div class="mb-2 text-muted">Fecha: ${v.created_at || '-'} · Total: <strong>${money(v.total || 0)}</strong> · Items: ${qty0(v.items_count || 0)}</div>
-      <h6>Items vendidos</h6>
-      ${tabla(activos, false)}
-      <h6 class="mt-3">Items anulados</h6>
-      ${tabla(anulados, true)}
+      ${pagos.length ? `
+        <h6>Forma de pago</h6>
+        <div class="table-responsive mb-3">
+          <table class="table table-sm table-bordered">
+            <thead><tr><th>Método</th><th class="text-right">Monto</th>${pagos.some(p => p.referencia) ? '<th>Referencia</th>' : ''}</tr></thead>
+            <tbody>
+              ${pagos.map(p => `
+                <tr>
+                  <td><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${p.color_metodo};margin-right:6px;"></span>${p.nombre_metodo}</td>
+                  <td class="text-right"><strong>${money(p.monto)}</strong></td>
+                  ${pagos.some(pp => pp.referencia) ? `<td>${p.referencia || '-'}</td>` : ''}
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      ` : ''}
+      <h6>Items</h6>
+      ${tablaItems()}
     `;
 
     $('#modalDetalleVenta').modal('show');

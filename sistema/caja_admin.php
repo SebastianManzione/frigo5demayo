@@ -16,8 +16,24 @@ $msgErr = '';
 
 function fmtA($v) { return '$' . number_format((float)$v, 2, ',', '.'); }
 
+function labelTipoMovimientoCajaAdmin($tipo) {
+  $tipo = trim((string)$tipo);
+  if ($tipo === 'tirada_buzon') {
+    return 'Tirada buzón';
+  }
+  if ($tipo === 'ingreso') {
+    return 'Ingreso';
+  }
+  if ($tipo === 'egreso') {
+    return 'Egreso';
+  }
+  return ucfirst($tipo !== '' ? $tipo : 'Movimiento');
+}
+
 // ─── Asegurar estructura de tablas ────────────────────────────────────────────
 try {
+  asegurarColumnasDetalleCtaCte();
+
     // tabla de pagos a proveedores
     $pdo->exec("CREATE TABLE IF NOT EXISTS pagos_proveedores (
         idPago         INT(11) NOT NULL AUTO_INCREMENT,
@@ -180,18 +196,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $msgErr === '') {
     if ($accion === 'aprobar_mov') {
         $idMov = (int)($_POST['id_movimiento'] ?? 0);
         $obs   = trim((string)($_POST['obs_control'] ?? ''));
+      $tipoMov = trim((string)($_POST['tipo_movimiento'] ?? ''));
         $stTA  = $pdo->prepare("SELECT id_turno_caja FROM balmanz_caja_turnos WHERE estado='abierto' AND id_cajero=:id AND COALESCE(tipo_turno,'cajero')='admin_buzon' ORDER BY opened_at DESC LIMIT 1");
         $stTA->execute([':id' => $idAdmin]);
         $ta = $stTA->fetch();
         if (!$ta) {
-            $msgErr = 'Abrí la caja antes de aprobar tiradas.';
+        $msgErr = 'Abrí la caja antes de aprobar movimientos pendientes.';
         } elseif ($idMov <= 0) {
             $msgErr = 'Movimiento inválido.';
+      } elseif (!in_array($tipoMov, ['tirada_buzon', 'ingreso', 'egreso'], true)) {
+        $msgErr = 'Tipo de movimiento inválido.';
         } else {
             $idTA = (int)$ta['id_turno_caja'];
-            $st = $pdo->prepare("UPDATE balmanz_movimientos_caja SET estado='confirmado', id_admin_control=:idA, id_turno_admin_control=:idTA, observacion_control=:obs, controlado_at=NOW() WHERE id_movimiento=:idM AND estado='pendiente' AND tipo='tirada_buzon'");
-            $st->execute([':idA' => $idAdmin, ':idTA' => $idTA, ':obs' => $obs, ':idM' => $idMov]);
-            $msgOk = $st->rowCount() > 0 ? 'Tirada aprobada.' : 'No se pudo aprobar (ya controlada).';
+        $st = $pdo->prepare("UPDATE balmanz_movimientos_caja SET estado='confirmado', id_admin_control=:idA, id_turno_admin_control=:idTA, observacion_control=:obs, controlado_at=NOW() WHERE id_movimiento=:idM AND estado='pendiente' AND tipo=:tipo");
+        $st->execute([':idA' => $idAdmin, ':idTA' => $idTA, ':obs' => $obs, ':idM' => $idMov, ':tipo' => $tipoMov]);
+        $msgOk = $st->rowCount() > 0 ? (labelTipoMovimientoCajaAdmin($tipoMov) . ' aprobado.') : 'No se pudo aprobar (ya controlado).';
         }
     }
 
@@ -199,12 +218,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $msgErr === '') {
     if ($accion === 'rechazar_mov') {
         $idMov = (int)($_POST['id_movimiento'] ?? 0);
         $obs   = trim((string)($_POST['obs_control'] ?? ''));
+      $tipoMov = trim((string)($_POST['tipo_movimiento'] ?? ''));
         if ($idMov <= 0 || $obs === '') {
             $msgErr = 'Para rechazar, completá la observación.';
+      } elseif (!in_array($tipoMov, ['tirada_buzon', 'ingreso', 'egreso'], true)) {
+        $msgErr = 'Tipo de movimiento inválido.';
         } else {
-            $st = $pdo->prepare("UPDATE balmanz_movimientos_caja SET estado='rechazado', id_admin_control=:idA, id_turno_admin_control=NULL, observacion_control=:obs, controlado_at=NOW() WHERE id_movimiento=:idM AND estado='pendiente' AND tipo='tirada_buzon'");
-            $st->execute([':idA' => $idAdmin, ':obs' => $obs, ':idM' => $idMov]);
-            $msgOk = $st->rowCount() > 0 ? 'Tirada rechazada.' : 'No se pudo rechazar.';
+        $st = $pdo->prepare("UPDATE balmanz_movimientos_caja SET estado='rechazado', id_admin_control=:idA, id_turno_admin_control=NULL, observacion_control=:obs, controlado_at=NOW() WHERE id_movimiento=:idM AND estado='pendiente' AND tipo=:tipo");
+        $st->execute([':idA' => $idAdmin, ':obs' => $obs, ':idM' => $idMov, ':tipo' => $tipoMov]);
+        $msgOk = $st->rowCount() > 0 ? (labelTipoMovimientoCajaAdmin($tipoMov) . ' rechazado.') : 'No se pudo rechazar.';
         }
     }
 
@@ -272,9 +294,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $msgErr === '') {
                 $pdo->prepare("INSERT INTO cobros_clientes (idCliente, monto, concepto, metodo_pago, id_usuario, nombre_usuario, id_turno_admin) VALUES (:c,:m,:conc,:met,:u,:n,:t)")
                     ->execute([':c' => $idCli, ':m' => $monto, ':conc' => $concepto, ':met' => $metodo, ':u' => $idAdmin, ':n' => $nombreAdmin, ':t' => $idTurnoActual]);
 
+              $idCobro = (int)$pdo->lastInsertId();
+              $conceptoCta = $concepto . ' [' . $metodo . ']';
+              $referenciaCta = 'COB-' . $idCobro;
+
                 // Registrar en ctaCte: haber = cobro (el cliente paga su deuda)
-                $pdo->prepare("INSERT INTO ctacte (idCliente, debe, haber, fecha) VALUES (:c, 0, :h, NOW())")
-                    ->execute([':c' => $idCli, ':h' => $monto]);
+              $pdo->prepare("INSERT INTO ctacte (idCliente, debe, haber, fecha, concepto, origen, referencia) VALUES (:c, 0, :h, NOW(), :concepto, :origen, :referencia)")
+                ->execute([':c' => $idCli, ':h' => $monto, ':concepto' => $conceptoCta, ':origen' => 'cobro_admin', ':referencia' => $referenciaCta]);
 
                 // Actualizar saldo del cliente (reducir deuda)
                 $pdo->prepare("UPDATE clientes SET saldoCtaCte = ROUND(COALESCE(saldoCtaCte,0) - :m, 2) WHERE idCliente = :c")
@@ -418,11 +444,13 @@ try {
         $cobrosDelTurno = $stCobT->fetchAll();
     }
 
-    $stPend = $pdo->query("SELECT m.id_movimiento, m.id_turno_caja, m.numero_sobre, m.monto, m.referencia, m.descripcion, m.created_at,
-                                   COALESCE(t.nombre_cajero,'Cajero') AS nombre_cajero
+        $stPend = $pdo->query("SELECT m.id_movimiento, m.id_turno_caja, m.tipo, m.numero_sobre, m.monto, m.referencia, m.descripcion, m.created_at,
+              COALESCE(t.nombre_cajero,'Cajero') AS nombre_cajero,
+              COALESCE(mp.nombre, 'Sin método') AS metodo_nombre
                             FROM balmanz_movimientos_caja m
                             LEFT JOIN balmanz_caja_turnos t ON t.id_turno_caja = m.id_turno_caja
-                            WHERE m.estado='pendiente' AND m.tipo='tirada_buzon'
+            LEFT JOIN balmanz_metodos_pago mp ON mp.id_metodo_pago = m.id_metodo_pago
+            WHERE m.estado='pendiente' AND m.tipo IN ('tirada_buzon','ingreso','egreso')
                             ORDER BY m.created_at DESC LIMIT 250");
     $movPendientes = $stPend ? $stPend->fetchAll() : [];
 
@@ -556,7 +584,7 @@ $saldoNeto = $totTiradas['total'] + $totCobros['total'] + $totMovIngresos['total
             <ul class="nav nav-tabs" id="tabsCajaAdmin" role="tablist">
               <li class="nav-item">
                 <a class="nav-link active" id="tab-buzon-tab" data-toggle="pill" href="#tab-buzon" role="tab">
-                  <i class="fas fa-envelope-open-text text-danger"></i> Buzón
+                  <i class="fas fa-tasks text-danger"></i> Pendientes
                   <?php if (count($movPendientes) > 0): ?>
                     <span class="badge badge-danger"><?= count($movPendientes) ?></span>
                   <?php endif; ?>
@@ -587,35 +615,48 @@ $saldoNeto = $totTiradas['total'] + $totCobros['total'] + $totMovIngresos['total
           <div class="card-body">
             <div class="tab-content" id="tabsCajaAdminContent">
 
-              <!-- ── TAB BUZÓN ── -->
+              <!-- ── TAB PENDIENTES ── -->
               <div class="tab-pane fade show active" id="tab-buzon" role="tabpanel">
                 <?php if (empty($movPendientes)): ?>
-                  <div class="text-center text-muted py-4"><i class="fas fa-check-circle fa-2x text-success"></i><br>Sin tiradas pendientes.</div>
+                  <div class="text-center text-muted py-4"><i class="fas fa-check-circle fa-2x text-success"></i><br>Sin movimientos pendientes.</div>
                 <?php else: ?>
                   <div class="table-responsive">
                     <table class="table table-sm table-hover">
                       <thead class="thead-light">
-                        <tr><th>Fecha</th><th>Cajero</th><th>Turno</th><th>Sobre</th><th class="text-right">Monto</th><th>Descripción</th><th>Control</th></tr>
+                        <tr><th>Fecha</th><th>Tipo</th><th>Cajero</th><th>Turno</th><th>Ref.</th><th class="text-right">Monto</th><th>Descripción</th><th>Control</th></tr>
                       </thead>
                       <tbody>
                         <?php foreach ($movPendientes as $m): ?>
+                          <?php
+                            $tipoPend = trim((string)($m['tipo'] ?? ''));
+                            $badgeTipo = $tipoPend === 'ingreso' ? 'badge-success' : ($tipoPend === 'egreso' ? 'badge-danger' : 'badge-info');
+                            $referenciaPend = $tipoPend === 'tirada_buzon'
+                              ? ((int)($m['numero_sobre'] ?? 0) > 0 ? '#' . (int)$m['numero_sobre'] : '—')
+                              : trim((string)($m['referencia'] ?? ''));
+                            if ($referenciaPend === '') {
+                              $referenciaPend = trim((string)($m['metodo_nombre'] ?? '—'));
+                            }
+                          ?>
                           <tr>
                             <td class="text-nowrap"><?= date('d/m H:i', strtotime($m['created_at'])) ?></td>
+                            <td><span class="badge <?= $badgeTipo ?>"><?= htmlspecialchars(labelTipoMovimientoCajaAdmin($tipoPend)) ?></span></td>
                             <td><?= htmlspecialchars((string)($m['nombre_cajero'] ?? '-')) ?></td>
                             <td>#<?= (int)$m['id_turno_caja'] ?></td>
-                            <td><?= (int)($m['numero_sobre'] ?? 0) > 0 ? '#' . (int)$m['numero_sobre'] : '—' ?></td>
+                            <td><?= htmlspecialchars($referenciaPend) ?></td>
                             <td class="text-right font-weight-bold"><?= fmtA($m['monto']) ?></td>
                             <td class="text-muted small"><?= htmlspecialchars((string)($m['descripcion'] ?? $m['referencia'] ?? '—')) ?></td>
                             <td style="min-width:220px;">
                               <form method="post" class="mb-1 d-flex" style="gap:4px;">
                                 <input type="hidden" name="accion" value="aprobar_mov">
                                 <input type="hidden" name="id_movimiento" value="<?= (int)$m['id_movimiento'] ?>">
+                                <input type="hidden" name="tipo_movimiento" value="<?= htmlspecialchars($tipoPend) ?>">
                                 <input type="text" name="obs_control" class="form-control form-control-sm" placeholder="Obs. (opcional)" style="flex:1;">
                                 <button type="submit" class="btn btn-success btn-sm text-nowrap"><i class="fas fa-check"></i> OK</button>
                               </form>
                               <form method="post" class="d-flex" style="gap:4px;">
                                 <input type="hidden" name="accion" value="rechazar_mov">
                                 <input type="hidden" name="id_movimiento" value="<?= (int)$m['id_movimiento'] ?>">
+                                <input type="hidden" name="tipo_movimiento" value="<?= htmlspecialchars($tipoPend) ?>">
                                 <input type="text" name="obs_control" class="form-control form-control-sm" placeholder="Motivo (obligatorio)" style="flex:1;">
                                 <button type="submit" class="btn btn-danger btn-sm text-nowrap"><i class="fas fa-times"></i> X</button>
                               </form>
@@ -985,7 +1026,7 @@ $saldoNeto = $totTiradas['total'] + $totCobros['total'] + $totMovIngresos['total
             <div class="card card-outline card-dark">
               <div class="card-header"><h3 class="card-title"><i class="fas fa-lock-open"></i> Abrir Caja</h3></div>
               <div class="card-body">
-                <div class="alert alert-info"><i class="fas fa-info-circle"></i> No hay caja abierta. Abrí una para poder aprobar tiradas y registrar pagos, cobros y movimientos manuales.</div>
+                <div class="alert alert-info"><i class="fas fa-info-circle"></i> No hay caja abierta. Abrí una para poder aprobar movimientos pendientes y registrar pagos, cobros y movimientos manuales.</div>
                 <form method="POST">
                   <input type="hidden" name="accion" value="abrir_turno">
                   <div class="form-group">
@@ -1000,7 +1041,7 @@ $saldoNeto = $totTiradas['total'] + $totCobros['total'] + $totMovIngresos['total
         </div>
 
         <?php if (!empty($movPendientes)): ?>
-          <div class="alert alert-warning"><i class="fas fa-exclamation-triangle"></i> Hay <strong><?= count($movPendientes) ?></strong> tirada(s) pendiente(s) de aprobación. Abrí la caja para controlarlas.</div>
+          <div class="alert alert-warning"><i class="fas fa-exclamation-triangle"></i> Hay <strong><?= count($movPendientes) ?></strong> movimiento(s) pendiente(s) de aprobación. Abrí la caja para controlarlos.</div>
         <?php endif; ?>
       <?php endif; ?>
 

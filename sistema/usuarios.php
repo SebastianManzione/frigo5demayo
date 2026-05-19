@@ -1,4 +1,7 @@
 <?php  include('includes.php');
+require_once __DIR__ . '/inc/choferes_reparto.php';
+
+asegurarAsignacionChoferVehiculoSchema();
 
 
 
@@ -20,6 +23,53 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['idUsuarioRol']) && iss
 
   if (isset($rolesSistema[$rolUsuario])) {
     setRolUsuario($idUsuarioRol, $rolUsuario);
+  }
+}
+
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['idUsuarioEstado']) && isset($_POST['activoUsuario'])) {
+  setEstadoUsuario((int)$_POST['idUsuarioEstado'], (int)$_POST['activoUsuario']);
+}
+
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['idUsuarioChofer']) && array_key_exists('idVehiculoChofer', $_POST)) {
+  $idUsuarioChofer = (int)$_POST['idUsuarioChofer'];
+  $idVehiculoChofer = (int)$_POST['idVehiculoChofer'];
+  $chofer = consultar(['idUsuario' => $idUsuarioChofer], 'SELECT idUsuario, rol FROM usuario WHERE idUsuario = :idUsuario LIMIT 1');
+
+  if (!empty($chofer) && (int)$chofer[0]['rol'] === 6) {
+    require __DIR__ . '/clases/conexion.php';
+    try {
+      $pdo->beginTransaction();
+
+      $stmt = $pdo->prepare('UPDATE vehiculos SET idUsuarioChoferAsignado = NULL WHERE idUsuarioChoferAsignado = :idUsuario');
+      $stmt->execute(['idUsuario' => $idUsuarioChofer]);
+
+      if ($idVehiculoChofer > 0) {
+        $stmt = $pdo->prepare('UPDATE vehiculos SET idUsuarioChoferAsignado = NULL WHERE idVehiculo = :idVehiculo');
+        $stmt->execute(['idVehiculo' => $idVehiculoChofer]);
+
+        $stmt = $pdo->prepare('UPDATE vehiculos SET idUsuarioChoferAsignado = :idUsuario WHERE idVehiculo = :idVehiculo');
+        $stmt->execute(['idUsuario' => $idUsuarioChofer, 'idVehiculo' => $idVehiculoChofer]);
+      }
+
+      $pdo->commit();
+      alertarNew('Asignación actualizada', $idVehiculoChofer > 0 ? 'Chofer asignado al vehículo correctamente' : 'Chofer desasignado correctamente', 'success');
+    } catch (Throwable $e) {
+      if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+      }
+      alertarNew('Error', 'No se pudo guardar la asignación del chofer: ' . $e->getMessage(), 'error');
+    }
+  } else {
+    alertarNew('Error', 'Solo se pueden asignar usuarios con rol reparto', 'error');
+  }
+}
+
+$vehiculosReparto = obtenerVehiculosConChoferAsignado();
+$vehiculosPorChofer = [];
+foreach ($vehiculosReparto as $vehiculoTmp) {
+  $idChoferAsignado = (int)($vehiculoTmp['idUsuarioChoferAsignado'] ?? 0);
+  if ($idChoferAsignado > 0) {
+    $vehiculosPorChofer[$idChoferAsignado] = $vehiculoTmp;
   }
 }
 
@@ -59,11 +109,13 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['idUsuarioRol']) && iss
 
 <a class="btn btn-sm btn-success" type="submit" name="clonar" href="usuario_alta"> <i class="nav-icon fas fa-tags"></i> Nuevo</a>
 
- 
 </div>
             </div>
             <!-- /.card-header -->
             <div class="card-body">
+              <div class="alert alert-info">
+                El reparto se administra desde esta misma pantalla. Para crear un usuario de reparto, usá <strong>Nuevo</strong> y elegí el rol <strong>Reparto</strong>; la asignación a vehículo se hace desde la columna <strong>Permisos</strong>.
+              </div>
               <table id="example3" class="table table-bordered table-hover">
                 <thead>
                 <tr>
@@ -77,6 +129,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['idUsuarioRol']) && iss
                   <th>Cuit</th>
                   <th>R.Social</th>
                   <th>Rol</th>
+                  <th>Estado</th>
                   <th>Accion</th>
                   <th>Permisos</th>
                   <th>Accion</th>
@@ -99,7 +152,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['idUsuarioRol']) && iss
                     $condicionIva=getcondicionIva($value['idCondicionIva']);
                     $rolActualUsuario = (int)($value['rol'] ?? 0);
                     $nombreRol = getNombreRol($rolActualUsuario);
-                    $badgeRolClass = $rolActualUsuario === 22 ? 'badge badge-danger' : 'badge badge-info';
+                    $badgeRolClass = $rolActualUsuario === 22 ? 'badge badge-danger' : ($rolActualUsuario === 6 ? 'badge badge-success' : 'badge badge-info');
+                    $vehiculoChoferActual = $vehiculosPorChofer[$idUsuario] ?? null;
+                    $usuarioActivo = (int)($value['activo'] ?? 0) === 1;
 
 
 
@@ -126,14 +181,63 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['idUsuarioRol']) && iss
                       $rolesHtml .= "<option value=\"$rolId\" $selected>$rolNombre</option>";
                     }
 
+                    $vehiculoAsignadoHtml = '<span class="text-muted">No aplica</span>';
+                    $permisosExtraHtml = '';
+                    if ($rolActualUsuario === 6) {
+                      if ($vehiculoChoferActual) {
+                        $vehiculoAsignadoHtml = '<span class="font-weight-bold">' . htmlspecialchars($vehiculoChoferActual['patente']) . '</span>';
+                        if (!empty($vehiculoChoferActual['descripcion'])) {
+                          $vehiculoAsignadoHtml .= '<br><small class="text-muted">' . htmlspecialchars($vehiculoChoferActual['descripcion']) . '</small>';
+                        }
+                      } else {
+                        $vehiculoAsignadoHtml = '<span class="text-muted">Sin asignar</span>';
+                      }
+
+                      $optionsVehiculo = '<option value="0">Sin asignar</option>';
+                      foreach ($vehiculosReparto as $vehiculoOpcion) {
+                        $idVehiculoOpcion = (int)$vehiculoOpcion['idVehiculo'];
+                        $ocupadoPorOtro = (int)($vehiculoOpcion['idUsuarioChoferAsignado'] ?? 0) > 0 && (int)$vehiculoOpcion['idUsuarioChoferAsignado'] !== $idUsuario;
+                        $selectedVehiculo = $vehiculoChoferActual && (int)$vehiculoChoferActual['idVehiculo'] === $idVehiculoOpcion ? 'selected' : '';
+                        $disabledVehiculo = $ocupadoPorOtro ? 'disabled' : '';
+                        $labelVehiculo = htmlspecialchars($vehiculoOpcion['patente']);
+                        if (!empty($vehiculoOpcion['descripcion'])) {
+                          $labelVehiculo .= ' · ' . htmlspecialchars($vehiculoOpcion['descripcion']);
+                        }
+                        if ($ocupadoPorOtro) {
+                          $labelVehiculo .= ' (ocupado)';
+                        }
+                        $optionsVehiculo .= "<option value=\"$idVehiculoOpcion\" $selectedVehiculo $disabledVehiculo>$labelVehiculo</option>";
+                      }
+
+                      $permisosExtraHtml = <<<HTML
+              <div class="mt-2 pt-2 border-top">
+                <div class="small text-muted mb-1">Vehículo de reparto</div>
+                <form method="post">
+                  <input type="hidden" name="idUsuarioChofer" value="$idUsuario">
+                  <div class="d-flex flex-column" style="gap:6px;min-width:220px;">
+                    <select name="idVehiculoChofer" class="form-control form-control-sm">
+                      $optionsVehiculo
+                    </select>
+                    <div>
+                      <button class="btn btn-sm btn-primary" type="submit">Guardar reparto</button>
+                    </div>
+                  </div>
+                </form>
+              </div>
+    HTML;
+                    }
+
                     $formRol = <<<HTML
-            <form method="post" class="form-inline">
-              <input type="hidden" name="idUsuarioRol" value="$idUsuario">
-              <select name="rolUsuario" class="form-control form-control-sm mr-2">
-                $rolesHtml
-              </select>
-              <button class="btn btn-sm btn-warning" type="submit">Guardar rol</button>
-            </form>
+            <div style="min-width:240px;">
+              <form method="post" class="form-inline">
+                <input type="hidden" name="idUsuarioRol" value="$idUsuario">
+                <select name="rolUsuario" class="form-control form-control-sm mr-2">
+                  $rolesHtml
+                </select>
+                <button class="btn btn-sm btn-warning" type="submit">Guardar rol</button>
+              </form>
+              $permisosExtraHtml
+            </div>
     HTML;
                    ?>
                 
@@ -148,9 +252,21 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['idUsuarioRol']) && iss
                   <td><?=$value['txtCondicionIva1'];?>  </td> 
                   <td><?=$value['txtCondicionIva2'];?>  </td> 
                   <td><span class="<?=$badgeRolClass?>"><?=$nombreRol?></span></td>
+                  <td>
+                    <span class="badge badge-<?=$usuarioActivo ? 'success' : 'secondary'?>"><?=$usuarioActivo ? 'Activo' : 'Inactivo'?></span>
+                  </td>
                   <td><?=$mayorista?></td>
                   <td><?=$formRol?></td>
-                  <td><a class="btn btn-sm btn-info" href="usuario?idUsuario=<?=$idUsuario;?>" ><i class="far fa-eye"></i> Ver</a></td>
+                  <td>
+                    <form method="post" style="display:inline-block;margin-right:4px;">
+                      <input type="hidden" name="idUsuarioEstado" value="<?=$idUsuario?>">
+                      <input type="hidden" name="activoUsuario" value="<?=$usuarioActivo ? 0 : 1?>">
+                      <button class="btn btn-sm btn-<?=$usuarioActivo ? 'secondary' : 'success'?>" type="submit">
+                        <?=$usuarioActivo ? 'Desactivar' : 'Activar'?>
+                      </button>
+                    </form>
+                    <a class="btn btn-sm btn-info" href="usuario?idUsuario=<?=$idUsuario;?>" ><i class="far fa-eye"></i> Ver</a>
+                  </td>
                
                  
               

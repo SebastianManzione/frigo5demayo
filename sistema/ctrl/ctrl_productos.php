@@ -105,6 +105,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['datatable_productos'])
 
     $acciones = '<div class="btn-group btn-group-sm">'
       . '<a class="btn btn-info" href="producto?idProducto=' . $idProducto . '&volver=productos" title="Editar producto" data-toggle="tooltip"><i class="fas fa-edit"></i></a>'
+      . '<button type="button" class="btn btn-primary btn-ver-ventas-producto" data-id="' . $idProducto . '" data-nombre="' . $nombreProductoAttr . '" title="Ver ventas del producto" data-toggle="tooltip"><i class="fas fa-shopping-cart"></i></button>'
       . '<button type="button" class="btn btn-warning btn-precio-cliente" data-id="' . $idProducto . '" data-nombre="' . $nombreProductoAttr . '" title="Precios por cliente" data-toggle="tooltip"><i class="fas fa-user-tag"></i></button>'
       . '<button type="button" class="btn btn-secondary btn-precio-proveedor" data-id="' . $idProducto . '" data-nombre="' . $nombreProductoAttr . '" title="Precios por proveedor" data-toggle="tooltip"><i class="fas fa-truck"></i></button>'
       . (((int)$value['stockPieza'] === 1)

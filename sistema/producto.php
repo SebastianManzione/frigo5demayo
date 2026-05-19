@@ -359,44 +359,82 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['idProducto'])){
              </p>
 
 
-             <div >
-               
+             <div class="border rounded p-3 mb-3" style="background:#fcfcfc;">
+               <h5 class="mb-3">Precios y tramos mayoristas</h5>
+
                <label for="">Precio Minorista (Tienda Online)</label>
-             <input class="form-control" type="number" name="precio" value="<?=$producto['precio']?>" step="0.01">
-          
+               <div class="input-group mb-2">
+                 <div class="input-group-prepend"><span class="input-group-text">$</span></div>
+                 <input class="form-control" type="number" name="precio" value="<?=$producto['precio']?>" step="0.01" min="0" placeholder="0.00">
+               </div>
+
                <label for="">Precio Anterior (Tienda)</label>
-             <input class="form-control" type="number" name="precioAnterior" value="<?=$producto['precioAnterior']?>" step="0.01">
-              
+               <div class="input-group mb-2">
+                 <div class="input-group-prepend"><span class="input-group-text">$</span></div>
+                 <input class="form-control" type="number" name="precioAnterior" value="<?=$producto['precioAnterior']?>" step="0.01" min="0" placeholder="0.00">
+               </div>
+
                <label for=""><strong>Precio Oferta (Pisa todos los demás)</strong></label>
-             <input class="form-control" type="number" name="precioOferta" value="<?=isset($producto['precioOferta']) ? $producto['precioOferta'] : 0?>" step="0.01">
-             <small class="form-text text-muted mb-2">Si tiene valor, este precio se usa en lugar de minorista, mayorista o tramos.</small>
-              
-               <label for="">Precio Mayorista (Reparto/Choferes)</label>
-             <input class="form-control" type="number" name="precioMayorista" value="<?=$producto['precioMayorista']?>" step="0.01">
+               <div class="input-group mb-1">
+                 <div class="input-group-prepend"><span class="input-group-text">$</span></div>
+                 <input class="form-control" type="number" name="precioOferta" value="<?=isset($producto['precioOferta']) ? $producto['precioOferta'] : 0?>" step="0.01" min="0" placeholder="0.00">
+               </div>
+               <small class="form-text text-muted mb-2">Si tiene valor, este precio se usa en lugar de minorista, mayorista o tramos.</small>
 
-               <label for="">Unidades mayorista (tramo 1)</label>
-             <input class="form-control" type="number" name="unidadesMayorista1" value="<?=isset($producto['unidadesMayorista1']) ? $producto['unidadesMayorista1'] : 0?>" step="0.001" min="0">
+               <input type="hidden" name="precioMayorista" value="<?=$producto['precioMayorista']?>">
 
-               <label for="">Precio unitario mayorista tramo 1</label>
-             <input class="form-control" type="number" name="precioMayorista1" value="<?=isset($producto['precioMayorista1']) ? $producto['precioMayorista1'] : 0?>" step="0.01" min="0">
+               <div class="border rounded p-2 mb-2">
+                 <strong class="d-block mb-2">Tramo 1</strong>
+                 <label for="">Unidades mayorista</label>
+                 <div class="input-group mb-2">
+                   <input class="form-control" type="number" name="unidadesMayorista1" value="<?=isset($producto['unidadesMayorista1']) ? $producto['unidadesMayorista1'] : 0?>" step="0.001" min="0" placeholder="Desde cantidad">
+                   <div class="input-group-append"><span class="input-group-text">KG/UN</span></div>
+                 </div>
 
-               <label for="">Unidades mayorista (tramo 2)</label>
-             <input class="form-control" type="number" name="unidadesMayorista2" value="<?=isset($producto['unidadesMayorista2']) ? $producto['unidadesMayorista2'] : 0?>" step="0.001" min="0">
+                 <label for="">Precio unitario mayorista</label>
+                 <div class="input-group mb-1">
+                   <div class="input-group-prepend"><span class="input-group-text">$</span></div>
+                   <input class="form-control" type="number" name="precioMayorista1" value="<?=isset($producto['precioMayorista1']) ? $producto['precioMayorista1'] : 0?>" step="0.01" min="0" placeholder="Precio por unidad">
+                 </div>
+               </div>
 
-               <label for="">Precio unitario mayorista tramo 2</label>
-             <input class="form-control" type="number" name="precioMayorista2" value="<?=isset($producto['precioMayorista2']) ? $producto['precioMayorista2'] : 0?>" step="0.01" min="0">
+               <div class="border rounded p-2 mb-2">
+                 <strong class="d-block mb-2">Tramo 2</strong>
+                 <label for="">Unidades mayorista</label>
+                 <div class="input-group mb-2">
+                   <input class="form-control" type="number" name="unidadesMayorista2" value="<?=isset($producto['unidadesMayorista2']) ? $producto['unidadesMayorista2'] : 0?>" step="0.001" min="0" placeholder="Desde cantidad">
+                   <div class="input-group-append"><span class="input-group-text">KG/UN</span></div>
+                 </div>
 
-               <label for="">Unidades mayorista (tramo 3)</label>
-             <input class="form-control" type="number" name="unidadesMayorista3" value="<?=isset($producto['unidadesMayorista3']) ? $producto['unidadesMayorista3'] : 0?>" step="0.001" min="0">
+                 <label for="">Precio unitario mayorista</label>
+                 <div class="input-group mb-1">
+                   <div class="input-group-prepend"><span class="input-group-text">$</span></div>
+                   <input class="form-control" type="number" name="precioMayorista2" value="<?=isset($producto['precioMayorista2']) ? $producto['precioMayorista2'] : 0?>" step="0.01" min="0" placeholder="Precio por unidad">
+                 </div>
+               </div>
 
-               <label for="">Precio unitario mayorista tramo 3</label>
-             <input class="form-control" type="number" name="precioMayorista3" value="<?=isset($producto['precioMayorista3']) ? $producto['precioMayorista3'] : 0?>" step="0.01" min="0">
+               <div class="border rounded p-2 mb-2">
+                 <strong class="d-block mb-2">Tramo 3</strong>
+                 <label for="">Unidades mayorista</label>
+                 <div class="input-group mb-2">
+                   <input class="form-control" type="number" name="unidadesMayorista3" value="<?=isset($producto['unidadesMayorista3']) ? $producto['unidadesMayorista3'] : 0?>" step="0.001" min="0" placeholder="Desde cantidad">
+                   <div class="input-group-append"><span class="input-group-text">KG/UN</span></div>
+                 </div>
 
-               <small class="form-text text-muted mb-2">Importante: los precios de tramo son por unidad (no total de la linea). Ejemplo: tramo 2 desde 6 UN con precio unitario 4583.33.</small>
+                 <label for="">Precio unitario mayorista</label>
+                 <div class="input-group mb-1">
+                   <div class="input-group-prepend"><span class="input-group-text">$</span></div>
+                   <input class="form-control" type="number" name="precioMayorista3" value="<?=isset($producto['precioMayorista3']) ? $producto['precioMayorista3'] : 0?>" step="0.01" min="0" placeholder="Precio por unidad">
+                 </div>
+               </div>
+
+               <small class="form-text text-muted mb-2">Importante: los precios de tramo son por unidad (no total de la linea). Ejemplo: tramo 2 desde 6 KG/UN con precio unitario de $ 4583.33.</small>
 
                <label for="">Precio Costo (Base)</label>
-             <input class="form-control" type="number" name="precioCosto" value="<?= isset($producto['precioCosto']) ? $producto['precioCosto'] : 0 ?>" step="0.01">
-              
+               <div class="input-group mb-1">
+                 <div class="input-group-prepend"><span class="input-group-text">$</span></div>
+                 <input class="form-control" type="number" name="precioCosto" value="<?= isset($producto['precioCosto']) ? $producto['precioCosto'] : 0 ?>" step="0.01" min="0" placeholder="0.00">
+               </div>
               </div>
              
 <div class="row">

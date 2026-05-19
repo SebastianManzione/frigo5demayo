@@ -32,6 +32,8 @@ desktop.ini
 
 # Backups de base de datos
 *.sql
+!backups/db/
+!backups/db/*.sql
 sistema/db_daily_backup.sql
 backup_datos.json
 

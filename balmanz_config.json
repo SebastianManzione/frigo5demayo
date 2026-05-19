@@ -106,7 +106,16 @@
                     "Powered by SisteMANZ    www.sistemanz.com.ar"
                 ],
                 "tv_media_fuente": "propia"
-            }
+            },
+            "producto_precio_modos": [],
+            "destacado_ids": [
+                24,
+                63,
+                64,
+                65,
+                66
+            ],
+            "destacado_ids_configurados": true
         },
         "default": {
             "producto_ids_configurados": true,

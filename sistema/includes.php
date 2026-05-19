@@ -164,7 +164,7 @@ require($_GLOBALS['path']."/sistema/inc/header.php");
 					}
 				}
 				if (count($_paginasPermitidas) <= 2 && $rolUsuario === 5) {
-					$_paginasPermitidas = ['cajero', 'caja_reportes', 'logout', 'panel_central', 'carritos_cerrados', 'lista_precios_tv', 'tvs_admin'];
+					$_paginasPermitidas = ['cajero', 'caja_reportes', 'caja_reporte_turno', 'caja_reporte_metodo', 'logout', 'panel_central', 'carritos_cerrados', 'lista_precios_tv', 'tvs_admin'];
 				}
 				if (!in_array($archivoNorm, $_paginasPermitidas, true)) {
 					alertar('Acceso restringido', "warning");

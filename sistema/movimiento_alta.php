@@ -5,12 +5,21 @@
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['idTipoMovimiento'])){
 $idCliente=$_POST['idCliente'];
+$valor = round((float)($_POST['valor'] ?? 0), 2);
+$concepto = trim((string)($_POST['concepto'] ?? ''));
+$referencia = trim((string)($_POST['referencia'] ?? ''));
+
+asegurarColumnasDetalleCtaCte();
+
+if ($concepto === '') {
+  $concepto = ((int)($_POST['idTipoMovimiento'] ?? 0) === 1) ? 'Cargo manual' : 'Pago manual';
+}
 
 if($_POST['idTipoMovimiento']==1){
- $data=['idCliente'=>$_POST['idCliente'],'debe'=>$_POST['valor'] ];
+ $data=['idCliente'=>$_POST['idCliente'],'debe'=>$valor, 'concepto'=>$concepto, 'origen'=>'manual', 'referencia'=>$referencia];
 }
 else{
-    $data=['idCliente'=>$_POST['idCliente'],'haber'=>$_POST['valor'] ];
+    $data=['idCliente'=>$_POST['idCliente'],'haber'=>$valor, 'concepto'=>$concepto, 'origen'=>'manual', 'referencia'=>$referencia];
 }
 
 $idCliente=insertarOActualizar($data, 'ctaCte');
@@ -84,6 +93,14 @@ if(isset($_GET['idCliente'])) {
                 <div class="form-group">
                     <label for="exampleInputEmail1">Cantidad</label>
                     <input type="number" class="form-control"  step="0.01" name="valor" >
+                  </div>
+                <div class="form-group">
+                    <label for="concepto">Concepto</label>
+                    <input type="text" class="form-control" name="concepto" maxlength="500" placeholder="Ej: Ajuste manual, cobranza, nota de credito">
+                  </div>
+                <div class="form-group">
+                    <label for="referencia">Referencia</label>
+                    <input type="text" class="form-control" name="referencia" maxlength="120" placeholder="Ej: recibo 123, remito 456">
                   </div>
 
                

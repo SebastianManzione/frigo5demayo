@@ -33,7 +33,7 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
 .header button { background: var(--surface2); border: 1px solid var(--border); color: var(--text); padding: 5px 12px; border-radius: 6px; cursor: pointer; font-size: 13px; }
 .header button:hover { border-color: var(--accent); color: var(--accent); }
 
-.main { display: grid; grid-template-columns: 1fr 420px; gap: 0; overflow: hidden; }
+.main { display: grid; grid-template-columns: 1fr; gap: 0; overflow: hidden; }
 
 /* VENTAS PENDIENTES */
 .panel-ventas { overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
@@ -73,7 +73,29 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
 .venta-card .vc-estado.parcial { background: #78350f; color: #fbbf24; }
 
 /* PANEL COBRO */
-.panel-cobro { background: var(--surface); border-left: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; }
+.panel-cobro { background: var(--surface); border-left: 1px solid var(--border); display: none; flex-direction: column; overflow: hidden; }
+#cobro-modal-backdrop { display: none; position: fixed; inset: 0; z-index: 997; background: rgba(0,0,0,.6); }
+#cobro-modal-backdrop.open { display: block; }
+.panel-cobro.en-modal {
+  display: flex;
+  position: fixed;
+  top: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(860px, 96vw);
+  height: calc(100vh - 76px);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 28px 70px rgba(2, 6, 23, .62);
+  z-index: 998;
+}
+
+@media (max-height: 760px) {
+  .panel-cobro.en-modal {
+    top: 52px;
+    height: calc(100vh - 64px);
+  }
+}
 .cobro-empty { flex: 1; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px; color: var(--muted); font-size: 14px; }
 .cobro-empty svg { opacity: .3; }
 .cobro-header { padding: 12px 16px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 8px; }
@@ -237,6 +259,7 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
         </div>
       </div>
     </div>
+    <div id="cobro-modal-backdrop" onclick="cerrarCobro()"></div>
 
   </div><!-- /main -->
 </div><!-- /app -->
@@ -810,6 +833,20 @@ function renderVentas() {
 // ========================
 // PANEL DE COBRO
 // ========================
+function abrirPanelCobroComoModal() {
+  const panel = document.getElementById('panel-cobro');
+  const backdrop = document.getElementById('cobro-modal-backdrop');
+  if (panel) panel.classList.add('en-modal');
+  if (backdrop) backdrop.classList.add('open');
+}
+
+function cerrarPanelCobroComoModal() {
+  const panel = document.getElementById('panel-cobro');
+  const backdrop = document.getElementById('cobro-modal-backdrop');
+  if (panel) panel.classList.remove('en-modal');
+  if (backdrop) backdrop.classList.remove('open');
+}
+
 async function seleccionarVenta(ventaId, opciones = {}) {
     const venta = ventasPendientes.find(v => v.venta_id === ventaId);
     if (!venta) return;
@@ -832,11 +869,13 @@ function cerrarCobro() {
     document.getElementById('cobro-empty').style.display = '';
     const cc = document.getElementById('cobro-content');
     cc.style.display = 'none';
+  cerrarPanelCobroComoModal();
     renderVentas();
 }
 
 function renderCobro() {
     if (!ventaSeleccionada) return;
+  abrirPanelCobroComoModal();
     const v = ventaSeleccionada;
     document.getElementById('cobro-empty').style.display = 'none';
     const cc = document.getElementById('cobro-content');
@@ -1012,6 +1051,7 @@ async function confirmarCobro() {
         montosPago = {};
         document.getElementById('cobro-empty').style.display = '';
         document.getElementById('cobro-content').style.display = 'none';
+        cerrarPanelCobroComoModal();
         cargarVentas();
         cargarPedidosPreparados();
         cargarEstadoTurno();

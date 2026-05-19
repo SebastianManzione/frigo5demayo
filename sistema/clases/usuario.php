@@ -27,6 +27,7 @@ function getRolesSistema(){
         22 => 'Administrativo',
         10 => 'Operativo',
         5  => 'Cajero',
+        6  => 'Reparto',
     ];
 }
 
@@ -38,8 +39,8 @@ function getNombreRol($rol){
 
 function getCatalogoModulos(){
     return [
-        'cajero'              => ['label' => 'Caja / Cobro',          'icono' => 'fas fa-cash-register', 'paginas' => ['cajero']],
-        'caja_reportes'       => ['label' => 'Reportes de Caja',      'icono' => 'fas fa-chart-bar',     'paginas' => ['caja_reportes']],
+        'cajero'              => ['label' => 'Caja / Cobro',          'icono' => 'fas fa-cash-register', 'paginas' => ['cajero', 'rendicion_chofer']],
+        'caja_reportes'       => ['label' => 'Reportes de Caja',      'icono' => 'fas fa-chart-bar',     'paginas' => ['caja_reportes', 'caja_reporte_turno', 'caja_reporte_metodo']],
         'panel_central'       => ['label' => 'Panel Central',         'icono' => 'fas fa-tachometer-alt','paginas' => ['panel_central', 'index']],
         'carritos_cerrados'   => ['label' => 'Ventas Cerradas',       'icono' => 'fas fa-shopping-bag',  'paginas' => ['carritos_cerrados']],
         'pedidos_preparacion' => ['label' => 'Preparación de Pedidos','icono' => 'fas fa-clipboard-list','paginas' => ['pedidos_preparacion', 'pedidos_preparacion_cocina']],
@@ -53,7 +54,7 @@ function getCatalogoModulos(){
         'pago_proveedores'    => ['label' => 'Pago a Proveedores',    'icono' => 'fas fa-money-bill-wave','paginas' => ['pago_proveedores']],
         'caja_admin'          => ['label' => 'Caja Administrativo',    'icono' => 'fas fa-briefcase',      'paginas' => ['caja_admin', 'buzon_admin_historico']],
         'listas_precios'      => ['label' => 'Listas de Precios',      'icono' => 'fas fa-tags',           'paginas' => ['listas_precios', 'lista_precios_detalle', 'ajax_precios_cliente', 'ajax_precios_proveedor', 'productos_precios']],
-        'cobro_mayorista'     => ['label' => 'Cobro Mayorista',        'icono' => 'fas fa-hand-holding-usd','paginas' => ['cajero', 'carritos_cerrados', 'caja_reportes']],
+        'cobro_mayorista'     => ['label' => 'Cobro Mayorista',        'icono' => 'fas fa-hand-holding-usd','paginas' => ['cajero', 'rendicion_chofer', 'carritos_cerrados', 'caja_reportes', 'caja_reporte_turno', 'caja_reporte_metodo']],
         'tvs'                 => ['label' => 'TVs / Config',           'icono' => 'fas fa-tv',             'paginas' => ['tvs_admin', 'lista_precios_tv', 'config']],
     ];
 }
@@ -61,6 +62,7 @@ function getCatalogoModulos(){
 function getModulosDefault($rol){
     $defaults = [
         5  => ['cajero', 'caja_reportes', 'panel_central', 'carritos_cerrados'],
+        6  => [],
         10 => ['caja_admin', 'listas_precios', 'cobro_mayorista', 'tvs', 'clientes', 'proveedores', 'pago_proveedores'],
         22 => [], // administrador: sin restricción de módulos
     ];
@@ -460,6 +462,19 @@ function setActivo($idUsuario, $codigoRecuperacion){
  $consulta=insertarOActualizar($data,'usuario', "idUsuario", $idUsuario); //esto actualiza
 
 return $consulta;
+
+}
+
+function setEstadoUsuario($idUsuario, $activo){
+require("conexion.php");
+ $data=[
+"idUsuario"=>(int)$idUsuario, "activo"=>(int)$activo];
+
+$consulta = "UPDATE usuario SET activo=:activo WHERE idUsuario = :idUsuario ";
+$comando = $pdo->prepare($consulta);
+$comando->execute($data);
+
+return $comando->rowCount();
 
 }
 

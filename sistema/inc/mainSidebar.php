@@ -103,7 +103,7 @@ $sidebarTieneProductosPrecios = false;
 $rolUsuarioSidebar = (int)($_SESSION['login']['rol'] ?? 0);
 $esRolCajero = ($rolUsuarioSidebar === 5);
 $esRolOperativo = ($rolUsuarioSidebar === 10);
-$paginasPermitidasCajero = ['cajero', 'caja_reportes', 'panel_central', 'carritos_cerrados', 'config', 'lista_precios_tv', 'tvs_admin'];
+$paginasPermitidasCajero = ['cajero', 'caja_reportes', 'caja_reporte_turno', 'caja_reporte_metodo', 'panel_central', 'carritos_cerrados', 'config', 'lista_precios_tv', 'tvs_admin'];
 
 // Para rol 10 (Operativo) construir páginas permitidas desde módulos
 $paginasPermitidasOperativo = [];
