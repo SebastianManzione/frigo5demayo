@@ -26,20 +26,69 @@ if (!in_array($tipoFiltro, ['todos', 'venta', 'carga', 'devolucion'], true)) {
     $tipoFiltro = 'todos';
 }
 
+function organizarMovimientosVehiculoVista(array $movimientos): array {
+    $ventas = [];
+    $otros = [];
+    $resumen = [
+        'venta' => 0,
+        'carga' => 0,
+        'devolucion' => 0,
+    ];
+
+    foreach ($movimientos as $movimiento) {
+        $tipo = strtolower(trim((string)($movimiento['tipo'] ?? '')));
+        $idVentaConductor = (int)($movimiento['idVentaConductor'] ?? 0);
+
+        if ($tipo === 'venta' && $idVentaConductor > 0) {
+            if (!isset($ventas[$idVentaConductor])) {
+                $ventas[$idVentaConductor] = [
+                    'idVentaConductor' => $idVentaConductor,
+                    'fecha' => $movimiento['fecha'] ?? '',
+                    'cliente' => $movimiento['cliente'] ?? 'Cliente directo',
+                    'nombreUsuario' => $movimiento['nombreUsuario'] ?? '',
+                    'nota' => $movimiento['nota'] ?? '',
+                    'totalVenta' => (float)($movimiento['totalVenta'] ?? 0),
+                    'formaCobro' => $movimiento['formaCobro'] ?? '',
+                    'montoCobrar' => (float)($movimiento['montoCobrar'] ?? 0),
+                    'estadoEntrega' => $movimiento['estadoEntrega'] ?? '',
+                    'numeroVentaBalmanz' => (int)($movimiento['numeroVentaBalmanz'] ?? 0),
+                    'ventaIdBalmanz' => $movimiento['ventaIdBalmanz'] ?? '',
+                    'origen' => $movimiento['origen'] ?? '',
+                    'detalle' => [],
+                    'cantidadLineas' => 0,
+                    'cantidadTotal' => 0.0,
+                    'subtotalDetalle' => 0.0,
+                ];
+            }
+
+            $subtotalDetalle = (float)($movimiento['subtotal'] ?? ((float)($movimiento['cantidad'] ?? 0) * (float)($movimiento['precio'] ?? 0)));
+            $ventas[$idVentaConductor]['detalle'][] = $movimiento;
+            $ventas[$idVentaConductor]['cantidadLineas']++;
+            $ventas[$idVentaConductor]['cantidadTotal'] += (float)($movimiento['cantidad'] ?? 0);
+            $ventas[$idVentaConductor]['subtotalDetalle'] += $subtotalDetalle;
+            continue;
+        }
+
+        $otros[] = $movimiento;
+        if (isset($resumen[$tipo])) {
+            $resumen[$tipo]++;
+        }
+    }
+
+    $resumen['venta'] = count($ventas);
+
+    return [
+        'ventas' => array_values($ventas),
+        'otros' => $otros,
+        'resumen' => $resumen,
+    ];
+}
+
 // Obtener movimientos
 $movimientosTodos = getMovimientosVehiculo($idVehiculo, $fechaDesde . ' 00:00:00', $fechaHasta . ' 23:59:59');
-$resumenTipos = [
-    'venta' => 0,
-    'carga' => 0,
-    'devolucion' => 0,
-];
 
-foreach ($movimientosTodos as $movimientoResumen) {
-    $tipoResumen = strtolower((string)($movimientoResumen['tipo'] ?? ''));
-    if (isset($resumenTipos[$tipoResumen])) {
-        $resumenTipos[$tipoResumen]++;
-    }
-}
+$movimientosTodosOrganizados = organizarMovimientosVehiculoVista($movimientosTodos);
+$resumenTipos = $movimientosTodosOrganizados['resumen'];
 
 $movimientos = $movimientosTodos;
 if ($tipoFiltro !== 'todos') {
@@ -47,6 +96,12 @@ if ($tipoFiltro !== 'todos') {
         return strtolower((string)($movimiento['tipo'] ?? '')) === $tipoFiltro;
     }));
 }
+
+$movimientosOrganizados = organizarMovimientosVehiculoVista($movimientos);
+$ventasAgrupadas = $movimientosOrganizados['ventas'];
+$otrosMovimientos = $movimientosOrganizados['otros'];
+$operacionesVisibles = count($ventasAgrupadas) + count($otrosMovimientos);
+$operacionesEnRango = count($movimientosTodosOrganizados['ventas']) + count($movimientosTodosOrganizados['otros']);
 ?>
 
 <!-- Content Wrapper -->
@@ -172,84 +227,173 @@ if ($tipoFiltro !== 'todos') {
                             </h3>
                             <div class="card-tools">
                                 <span class="badge badge-info mr-1">
-                                    <?= count($movimientos) ?> visibles
+                                    <?= $operacionesVisibles ?> visibles
                                 </span>
                                 <span class="badge badge-secondary">
-                                    <?= count($movimientosTodos) ?> en rango
+                                    <?= $operacionesEnRango ?> en rango
                                 </span>
                             </div>
                         </div>
 
                         <div class="card-body">
-                            <?php if (empty($movimientos)) { ?>
+                            <?php if (empty($ventasAgrupadas) && empty($otrosMovimientos)) { ?>
                                 <div class="alert alert-warning">
                                     <i class="fas fa-info-circle"></i>
                                     No hay movimientos en el rango de fechas seleccionado.
                                 </div>
                             <?php } else { ?>
-                                <table id="tablaMovimientos" class="table table-sm table-striped table-hover">
-                                    <thead class="thead-dark">
-                                        <tr>
-                                            <th>Fecha</th>
-                                            <th>Tipo</th>
-                                            <th>Producto</th>
-                                            <th>Cantidad</th>
-                                            <th>Precio</th>
-                                            <th>Total</th>
-                                            <th>Usuario</th>
-                                            <th>Nota</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        <?php
-                                        foreach ($movimientos as $mov) {
-                                            $fecha = date('d/m/Y H:i', strtotime($mov['fecha']));
-                                            $total = $mov['cantidad'] * $mov['precio'];
-                                            $rowClass = '';
-                                            
-                                            // Colores por tipo
-                                            $tipoBadge = '';
-                                            $tipoIcono = '';
-                                            switch ($mov['tipo']) {
-                                                case 'carga':
-                                                    $tipoBadge = 'badge-success';
-                                                    $tipoIcono = 'fa-arrow-down';
-                                                    $rowClass = 'table-success';
-                                                    break;
-                                                case 'devolucion':
-                                                    $tipoBadge = 'badge-warning';
-                                                    $tipoIcono = 'fa-undo';
-                                                    $rowClass = 'table-warning';
-                                                    break;
-                                                case 'venta':
-                                                    $tipoBadge = 'badge-info';
-                                                    $tipoIcono = 'fa-shopping-cart';
-                                                    $rowClass = 'table-info';
-                                                    break;
+                                <?php if (!empty($ventasAgrupadas)) { ?>
+                                    <div class="mb-4">
+                                        <h5 class="mb-3"><i class="fas fa-receipt"></i> Ventas agrupadas</h5>
+                                        <?php foreach ($ventasAgrupadas as $venta) {
+                                            $fechaVenta = !empty($venta['fecha']) ? date('d/m/Y H:i', strtotime($venta['fecha'])) : '-';
+                                            $clienteVenta = trim((string)($venta['cliente'] ?? '')) ?: 'Cliente directo';
+                                            $notaVenta = trim((string)($venta['nota'] ?? ''));
+                                            $formaCobro = trim((string)($venta['formaCobro'] ?? ''));
+                                            $estadoEntrega = trim((string)($venta['estadoEntrega'] ?? ''));
+                                            $numeroVenta = (int)($venta['numeroVentaBalmanz'] ?? 0);
+                                            $ventaIdBalmanz = trim((string)($venta['ventaIdBalmanz'] ?? ''));
+                                            $ventaLabel = $numeroVenta > 0 ? 'Balmanz #' . $numeroVenta : ($ventaIdBalmanz !== '' ? 'Venta ' . $ventaIdBalmanz : 'Pedido #' . (int)$venta['idVentaConductor']);
+                                            $totalVenta = (float)($venta['totalVenta'] ?? 0);
+                                            if ($totalVenta <= 0) {
+                                                $totalVenta = (float)($venta['subtotalDetalle'] ?? 0);
                                             }
+                                            $montoCobrar = (float)($venta['montoCobrar'] ?? 0);
+                                            $detalleId = 'venta-detalle-' . (int)$venta['idVentaConductor'];
                                         ?>
-                                            <tr class="<?= $rowClass ?>">
-                                                <td><?= $fecha ?></td>
-                                                <td>
-                                                    <span class="badge <?= $tipoBadge ?>">
-                                                        <i class="fas <?= $tipoIcono ?>"></i>
-                                                        <?= $mov['tipo'] === 'venta' ? 'Pedido / venta' : ucfirst($mov['tipo']) ?>
-                                                    </span>
-                                                </td>
-                                                <td><?= $mov['nombreProducto'] ?></td>
-                                                <td><?= number_format($mov['cantidad'], 3) ?> kg</td>
-                                                <td>$<?= number_format($mov['precio'], 2) ?></td>
-                                                <td>$<?= number_format($total, 2) ?></td>
-                                                <td>
-                                                    <small><?= $mov['nombreUsuario'] ?? 'N/A' ?></small>
-                                                </td>
-                                                <td>
-                                                    <small><?= $mov['nota'] ?? '-' ?></small>
-                                                </td>
-                                            </tr>
+                                            <div class="card card-info card-outline shadow-sm mb-3">
+                                                <div class="card-header">
+                                                    <h3 class="card-title">
+                                                        <i class="fas fa-shopping-cart"></i> <?= htmlspecialchars($ventaLabel) ?>
+                                                    </h3>
+                                                    <div class="card-tools">
+                                                        <button type="button" class="btn btn-tool" data-card-widget="collapse">
+                                                            <i class="fas fa-minus"></i>
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                                <div class="card-body">
+                                                    <div class="row mb-3">
+                                                        <div class="col-md-4 col-12 mb-2">
+                                                            <div><strong>Cliente:</strong> <?= htmlspecialchars($clienteVenta) ?></div>
+                                                            <div><strong>Fecha:</strong> <?= $fechaVenta ?></div>
+                                                            <div><strong>Chofer:</strong> <?= htmlspecialchars(trim((string)($venta['nombreUsuario'] ?? '')) ?: 'Sin asignar') ?></div>
+                                                        </div>
+                                                        <div class="col-md-4 col-12 mb-2">
+                                                            <div><strong>Origen:</strong> <?= htmlspecialchars(trim((string)($venta['origen'] ?? '')) ?: 'reparto') ?></div>
+                                                            <div><strong>Estado:</strong> <?= htmlspecialchars($estadoEntrega !== '' ? ucfirst($estadoEntrega) : 'Pendiente') ?></div>
+                                                            <div><strong>Cobro:</strong> <?= htmlspecialchars($formaCobro === 'cuenta_corriente' ? 'Cuenta corriente' : ($formaCobro !== '' ? ucfirst($formaCobro) : 'Sin definir')) ?></div>
+                                                        </div>
+                                                        <div class="col-md-4 col-12 mb-2">
+                                                            <div><strong>Total venta:</strong> $<?= number_format($totalVenta, 2, '.', ',') ?></div>
+                                                            <div><strong>A cobrar:</strong> $<?= number_format($montoCobrar, 2, '.', ',') ?></div>
+                                                            <div><strong>Items:</strong> <?= (int)($venta['cantidadLineas'] ?? 0) ?> · <strong>Cantidad total:</strong> <?= number_format((float)($venta['cantidadTotal'] ?? 0), 3) ?></div>
+                                                        </div>
+                                                    </div>
+                                                    <?php if ($notaVenta !== '') { ?>
+                                                        <div class="alert alert-light border mb-3">
+                                                            <strong>Nota:</strong> <?= htmlspecialchars($notaVenta) ?>
+                                                        </div>
+                                                    <?php } ?>
+                                                    <div class="table-responsive">
+                                                        <table class="table table-sm table-bordered table-hover mb-0">
+                                                            <thead class="thead-light">
+                                                                <tr>
+                                                                    <th>Código</th>
+                                                                    <th>Producto</th>
+                                                                    <th class="text-right">Cantidad</th>
+                                                                    <th class="text-right">Precio</th>
+                                                                    <th class="text-right">Subtotal</th>
+                                                                </tr>
+                                                            </thead>
+                                                            <tbody>
+                                                                <?php foreach ($venta['detalle'] as $detalle) {
+                                                                    $subtotalDetalle = (float)($detalle['subtotal'] ?? ((float)($detalle['cantidad'] ?? 0) * (float)($detalle['precio'] ?? 0)));
+                                                                ?>
+                                                                    <tr id="<?= $detalleId ?>">
+                                                                        <td><?= htmlspecialchars(trim((string)($detalle['codigoProducto'] ?? ''))) ?: '-' ?></td>
+                                                                        <td><?= htmlspecialchars((string)($detalle['nombreProducto'] ?? 'Producto')) ?></td>
+                                                                        <td class="text-right"><?= number_format((float)($detalle['cantidad'] ?? 0), 3) ?></td>
+                                                                        <td class="text-right">$<?= number_format((float)($detalle['precio'] ?? 0), 2, '.', ',') ?></td>
+                                                                        <td class="text-right"><strong>$<?= number_format($subtotalDetalle, 2, '.', ',') ?></strong></td>
+                                                                    </tr>
+                                                                <?php } ?>
+                                                            </tbody>
+                                                            <tfoot>
+                                                                <tr>
+                                                                    <th colspan="4" class="text-right">Total detalle</th>
+                                                                    <th class="text-right">$<?= number_format((float)($venta['subtotalDetalle'] ?? 0), 2, '.', ',') ?></th>
+                                                                </tr>
+                                                            </tfoot>
+                                                        </table>
+                                                    </div>
+                                                </div>
+                                            </div>
                                         <?php } ?>
-                                    </tbody>
-                                </table>
+                                    </div>
+                                <?php } ?>
+
+                                <?php if (!empty($otrosMovimientos)) { ?>
+                                    <div class="table-responsive">
+                                        <h5 class="mb-3"><i class="fas fa-exchange-alt"></i> Cargas y devoluciones</h5>
+                                        <table id="tablaMovimientos" class="table table-sm table-striped table-hover">
+                                            <thead class="thead-dark">
+                                                <tr>
+                                                    <th>Fecha</th>
+                                                    <th>Tipo</th>
+                                                    <th>Producto</th>
+                                                    <th>Cantidad</th>
+                                                    <th>Precio</th>
+                                                    <th>Total</th>
+                                                    <th>Usuario</th>
+                                                    <th>Nota</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                <?php
+                                                foreach ($otrosMovimientos as $mov) {
+                                                    $fecha = date('d/m/Y H:i', strtotime($mov['fecha']));
+                                                    $total = ((float)($mov['cantidad'] ?? 0)) * ((float)($mov['precio'] ?? 0));
+                                                    $rowClass = '';
+                                                    $tipoBadge = 'badge-secondary';
+                                                    $tipoIcono = 'fa-circle';
+                                                    switch ($mov['tipo']) {
+                                                        case 'carga':
+                                                            $tipoBadge = 'badge-success';
+                                                            $tipoIcono = 'fa-arrow-down';
+                                                            $rowClass = 'table-success';
+                                                            break;
+                                                        case 'devolucion':
+                                                            $tipoBadge = 'badge-warning';
+                                                            $tipoIcono = 'fa-undo';
+                                                            $rowClass = 'table-warning';
+                                                            break;
+                                                    }
+                                                ?>
+                                                    <tr class="<?= $rowClass ?>">
+                                                        <td><?= $fecha ?></td>
+                                                        <td>
+                                                            <span class="badge <?= $tipoBadge ?>">
+                                                                <i class="fas <?= $tipoIcono ?>"></i>
+                                                                <?= ucfirst((string)$mov['tipo']) ?>
+                                                            </span>
+                                                        </td>
+                                                        <td><?= htmlspecialchars((string)($mov['nombreProducto'] ?? 'Producto')) ?></td>
+                                                        <td><?= number_format((float)($mov['cantidad'] ?? 0), 3) ?> kg</td>
+                                                        <td>$<?= number_format((float)($mov['precio'] ?? 0), 2, '.', ',') ?></td>
+                                                        <td>$<?= number_format($total, 2, '.', ',') ?></td>
+                                                        <td>
+                                                            <small><?= htmlspecialchars((string)($mov['nombreUsuario'] ?? 'N/A')) ?></small>
+                                                        </td>
+                                                        <td>
+                                                            <small><?= htmlspecialchars((string)($mov['nota'] ?? '-')) ?></small>
+                                                        </td>
+                                                    </tr>
+                                                <?php } ?>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                <?php } ?>
                             <?php } ?>
                         </div>
 
