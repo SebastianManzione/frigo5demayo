@@ -25,6 +25,33 @@ $tipoFiltro = strtolower(trim((string)($_GET['tipo'] ?? 'todos')));
 if (!in_array($tipoFiltro, ['todos', 'venta', 'carga', 'devolucion'], true)) {
     $tipoFiltro = 'todos';
 }
+$formaCobroFiltro = strtolower(trim((string)($_GET['forma_cobro'] ?? 'todos')));
+if (!in_array($formaCobroFiltro, ['todos', 'efectivo', 'cuenta_corriente'], true)) {
+    $formaCobroFiltro = 'todos';
+}
+$estadoCajaFiltro = strtolower(trim((string)($_GET['estado_caja'] ?? 'todos')));
+if (!in_array($estadoCajaFiltro, ['todos', 'pendiente_cobro', 'pendiente_rendir', 'rendido', 'sin_caja'], true)) {
+    $estadoCajaFiltro = 'todos';
+}
+
+function obtenerEstadoCajaChofer(array $venta): array {
+    $formaCobro = trim((string)($venta['formaCobro'] ?? ''));
+    $montoCobrar = (float)($venta['montoCobrar'] ?? 0);
+    $cobradoAt = trim((string)($venta['cobradoAt'] ?? ''));
+    $rendidoAt = trim((string)($venta['rendidoAt'] ?? ''));
+
+    if ($formaCobro === 'cuenta_corriente' || $montoCobrar <= 0) {
+        return ['codigo' => 'sin_caja', 'label' => 'Sin caja', 'badge' => 'badge-secondary'];
+    }
+    if ($rendidoAt !== '') {
+        return ['codigo' => 'rendido', 'label' => 'Rendido en caja', 'badge' => 'badge-success'];
+    }
+    if ($cobradoAt !== '') {
+        return ['codigo' => 'pendiente_rendir', 'label' => 'Cobrado sin rendir', 'badge' => 'badge-warning'];
+    }
+
+    return ['codigo' => 'pendiente_cobro', 'label' => 'Pendiente de cobro', 'badge' => 'badge-danger'];
+}
 
 function organizarMovimientosVehiculoVista(array $movimientos): array {
     $ventas = [];
@@ -33,6 +60,12 @@ function organizarMovimientosVehiculoVista(array $movimientos): array {
         'venta' => 0,
         'carga' => 0,
         'devolucion' => 0,
+    ];
+    $resumenCaja = [
+        'pendiente_cobro' => 0,
+        'pendiente_rendir' => 0,
+        'rendido' => 0,
+        'sin_caja' => 0,
     ];
 
     foreach ($movimientos as $movimiento) {
@@ -50,7 +83,11 @@ function organizarMovimientosVehiculoVista(array $movimientos): array {
                     'totalVenta' => (float)($movimiento['totalVenta'] ?? 0),
                     'formaCobro' => $movimiento['formaCobro'] ?? '',
                     'montoCobrar' => (float)($movimiento['montoCobrar'] ?? 0),
+                    'montoCobrado' => (float)($movimiento['montoCobrado'] ?? 0),
                     'estadoEntrega' => $movimiento['estadoEntrega'] ?? '',
+                    'entregadoAt' => $movimiento['entregadoAt'] ?? '',
+                    'cobradoAt' => $movimiento['cobradoAt'] ?? '',
+                    'rendidoAt' => $movimiento['rendidoAt'] ?? '',
                     'numeroVentaBalmanz' => (int)($movimiento['numeroVentaBalmanz'] ?? 0),
                     'ventaIdBalmanz' => $movimiento['ventaIdBalmanz'] ?? '',
                     'origen' => $movimiento['origen'] ?? '',
@@ -77,10 +114,20 @@ function organizarMovimientosVehiculoVista(array $movimientos): array {
 
     $resumen['venta'] = count($ventas);
 
+    foreach ($ventas as &$venta) {
+        $venta['estadoCaja'] = obtenerEstadoCajaChofer($venta);
+        $codigoEstadoCaja = $venta['estadoCaja']['codigo'] ?? 'sin_caja';
+        if (isset($resumenCaja[$codigoEstadoCaja])) {
+            $resumenCaja[$codigoEstadoCaja]++;
+        }
+    }
+    unset($venta);
+
     return [
         'ventas' => array_values($ventas),
         'otros' => $otros,
         'resumen' => $resumen,
+        'resumenCaja' => $resumenCaja,
     ];
 }
 
@@ -89,6 +136,7 @@ $movimientosTodos = getMovimientosVehiculo($idVehiculo, $fechaDesde . ' 00:00:00
 
 $movimientosTodosOrganizados = organizarMovimientosVehiculoVista($movimientosTodos);
 $resumenTipos = $movimientosTodosOrganizados['resumen'];
+$resumenCaja = $movimientosTodosOrganizados['resumenCaja'];
 
 $movimientos = $movimientosTodos;
 if ($tipoFiltro !== 'todos') {
@@ -98,7 +146,17 @@ if ($tipoFiltro !== 'todos') {
 }
 
 $movimientosOrganizados = organizarMovimientosVehiculoVista($movimientos);
-$ventasAgrupadas = $movimientosOrganizados['ventas'];
+$ventasAgrupadas = array_values(array_filter($movimientosOrganizados['ventas'], function ($venta) use ($formaCobroFiltro, $estadoCajaFiltro) {
+    $formaCobroVenta = strtolower(trim((string)($venta['formaCobro'] ?? '')));
+    $estadoCajaVenta = strtolower(trim((string)($venta['estadoCaja']['codigo'] ?? 'sin_caja')));
+    if ($formaCobroFiltro !== 'todos' && $formaCobroVenta !== $formaCobroFiltro) {
+        return false;
+    }
+    if ($estadoCajaFiltro !== 'todos' && $estadoCajaVenta !== $estadoCajaFiltro) {
+        return false;
+    }
+    return true;
+}));
 $otrosMovimientos = $movimientosOrganizados['otros'];
 $operacionesVisibles = count($ventasAgrupadas) + count($otrosMovimientos);
 $operacionesEnRango = count($movimientosTodosOrganizados['ventas']) + count($movimientosTodosOrganizados['otros']);
@@ -171,6 +229,26 @@ $operacionesEnRango = count($movimientosTodosOrganizados['ventas']) + count($mov
                                         <option value="devolucion" <?= $tipoFiltro === 'devolucion' ? 'selected' : '' ?>>Devoluciones</option>
                                     </select>
                                 </div>
+
+                                <div class="form-group mr-3">
+                                    <label class="mr-2">Cobro:</label>
+                                    <select name="forma_cobro" class="form-control">
+                                        <option value="todos" <?= $formaCobroFiltro === 'todos' ? 'selected' : '' ?>>Todos</option>
+                                        <option value="efectivo" <?= $formaCobroFiltro === 'efectivo' ? 'selected' : '' ?>>Efectivo</option>
+                                        <option value="cuenta_corriente" <?= $formaCobroFiltro === 'cuenta_corriente' ? 'selected' : '' ?>>Cuenta corriente</option>
+                                    </select>
+                                </div>
+
+                                <div class="form-group mr-3">
+                                    <label class="mr-2">Caja chofer:</label>
+                                    <select name="estado_caja" class="form-control">
+                                        <option value="todos" <?= $estadoCajaFiltro === 'todos' ? 'selected' : '' ?>>Todos</option>
+                                        <option value="pendiente_cobro" <?= $estadoCajaFiltro === 'pendiente_cobro' ? 'selected' : '' ?>>Pendiente de cobro</option>
+                                        <option value="pendiente_rendir" <?= $estadoCajaFiltro === 'pendiente_rendir' ? 'selected' : '' ?>>Cobrado sin rendir</option>
+                                        <option value="rendido" <?= $estadoCajaFiltro === 'rendido' ? 'selected' : '' ?>>Rendido en caja</option>
+                                        <option value="sin_caja" <?= $estadoCajaFiltro === 'sin_caja' ? 'selected' : '' ?>>Sin caja</option>
+                                    </select>
+                                </div>
                                 
                                 <button type="submit" class="btn btn-primary">
                                     <i class="fas fa-search"></i> Buscar
@@ -219,6 +297,45 @@ $operacionesEnRango = count($movimientosTodosOrganizados['ventas']) + count($mov
             </div>
 
             <div class="row">
+                <div class="col-md-3 col-6">
+                    <div class="info-box mb-3">
+                        <span class="info-box-icon bg-danger"><i class="fas fa-hand-holding-usd"></i></span>
+                        <div class="info-box-content">
+                            <span class="info-box-text">Pendiente cobro</span>
+                            <span class="info-box-number"><?= $resumenCaja['pendiente_cobro'] ?></span>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3 col-6">
+                    <div class="info-box mb-3">
+                        <span class="info-box-icon bg-warning"><i class="fas fa-cash-register"></i></span>
+                        <div class="info-box-content">
+                            <span class="info-box-text">Cobrado sin rendir</span>
+                            <span class="info-box-number"><?= $resumenCaja['pendiente_rendir'] ?></span>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3 col-6">
+                    <div class="info-box mb-3">
+                        <span class="info-box-icon bg-success"><i class="fas fa-check-circle"></i></span>
+                        <div class="info-box-content">
+                            <span class="info-box-text">Rendido en caja</span>
+                            <span class="info-box-number"><?= $resumenCaja['rendido'] ?></span>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3 col-6">
+                    <div class="info-box mb-3">
+                        <span class="info-box-icon bg-secondary"><i class="fas fa-file-invoice-dollar"></i></span>
+                        <div class="info-box-content">
+                            <span class="info-box-text">Sin caja</span>
+                            <span class="info-box-number"><?= $resumenCaja['sin_caja'] ?></span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="row">
                 <div class="col-12">
                     <div class="card card-primary card-outline">
                         <div class="card-header">
@@ -259,6 +376,8 @@ $operacionesEnRango = count($movimientosTodosOrganizados['ventas']) + count($mov
                                                 $totalVenta = (float)($venta['subtotalDetalle'] ?? 0);
                                             }
                                             $montoCobrar = (float)($venta['montoCobrar'] ?? 0);
+                                            $montoCobrado = (float)($venta['montoCobrado'] ?? 0);
+                                            $estadoCaja = $venta['estadoCaja'] ?? ['codigo' => 'sin_caja', 'label' => 'Sin caja', 'badge' => 'badge-secondary'];
                                             $detalleId = 'venta-detalle-' . (int)$venta['idVentaConductor'];
                                         ?>
                                             <div class="card card-info card-outline shadow-sm mb-3">
@@ -267,6 +386,7 @@ $operacionesEnRango = count($movimientosTodosOrganizados['ventas']) + count($mov
                                                         <i class="fas fa-shopping-cart"></i> <?= htmlspecialchars($ventaLabel) ?>
                                                     </h3>
                                                     <div class="card-tools">
+                                                        <span class="badge <?= htmlspecialchars((string)$estadoCaja['badge']) ?> mr-2"><?= htmlspecialchars((string)$estadoCaja['label']) ?></span>
                                                         <button type="button" class="btn btn-tool" data-card-widget="collapse">
                                                             <i class="fas fa-minus"></i>
                                                         </button>
@@ -287,8 +407,14 @@ $operacionesEnRango = count($movimientosTodosOrganizados['ventas']) + count($mov
                                                         <div class="col-md-4 col-12 mb-2">
                                                             <div><strong>Total venta:</strong> $<?= number_format($totalVenta, 2, '.', ',') ?></div>
                                                             <div><strong>A cobrar:</strong> $<?= number_format($montoCobrar, 2, '.', ',') ?></div>
+                                                            <div><strong>Cobrado:</strong> $<?= number_format($montoCobrado, 2, '.', ',') ?></div>
                                                             <div><strong>Items:</strong> <?= (int)($venta['cantidadLineas'] ?? 0) ?> · <strong>Cantidad total:</strong> <?= number_format((float)($venta['cantidadTotal'] ?? 0), 3) ?></div>
                                                         </div>
+                                                    </div>
+                                                    <div class="row mb-3">
+                                                        <div class="col-md-4 col-12"><strong>Entregado:</strong> <?= !empty($venta['entregadoAt']) ? date('d/m/Y H:i', strtotime((string)$venta['entregadoAt'])) : 'No' ?></div>
+                                                        <div class="col-md-4 col-12"><strong>Cobrado:</strong> <?= !empty($venta['cobradoAt']) ? date('d/m/Y H:i', strtotime((string)$venta['cobradoAt'])) : 'No' ?></div>
+                                                        <div class="col-md-4 col-12"><strong>Rendido:</strong> <?= !empty($venta['rendidoAt']) ? date('d/m/Y H:i', strtotime((string)$venta['rendidoAt'])) : 'No' ?></div>
                                                     </div>
                                                     <?php if ($notaVenta !== '') { ?>
                                                         <div class="alert alert-light border mb-3">
