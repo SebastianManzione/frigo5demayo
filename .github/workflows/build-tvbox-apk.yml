@@ -1,0 +1,41 @@
+name: Build TV Box APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'android/lista_precios_sistemanz/**'
+      - '.github/workflows/build-tvbox-apk.yml'
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: android/lista_precios_sistemanz
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Generate Gradle Wrapper
+        run: gradle wrapper --gradle-version 8.7
+
+      - name: Build Debug APK
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: lista_precios_sistemanz-debug-apk
+          path: android/lista_precios_sistemanz/app/build/outputs/apk/debug/app-debug.apk
