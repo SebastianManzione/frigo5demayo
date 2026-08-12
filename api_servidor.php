@@ -24,20 +24,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 }
 
 require_once __DIR__ . '/config_balmanz.php';
+require_once __DIR__ . '/config_db_runtime.php';
+require_once __DIR__ . '/turnero_funciones.php';
 
 // ConexiÃƒÂ³n a BD
-$host = 'localhost';
-$user = 'root';
-$pass = '';
-$db = 'frigo5demayo';
-
-$conn = new mysqli($host, $user, $pass, $db);
-if ($conn->connect_error) {
+try {
+    $conn = frigoDbRuntimeMysqli();
+} catch (Throwable $e) {
     http_response_code(500);
-    die(json_encode(['success' => false, 'error' => 'ConexiÃƒÂ³n BD fallida: ' . $conn->connect_error]));
+    die(json_encode(['success' => false, 'error' => 'ConexiÃƒÂ³n BD fallida: ' . $e->getMessage()]));
 }
-
-$conn->set_charset('utf8mb4');
 
 $action = $_GET['action'] ?? 'status';
 $response = [
@@ -1026,6 +1022,23 @@ function asegurarColumnaLimiteSaldoDeudorClientesMysqli(mysqli $conn): void {
     $verificada = true;
 }
 
+function asegurarColumnaActivoClientesMysqli(mysqli $conn): void {
+    static $verificada = false;
+    if ($verificada) {
+        return;
+    }
+
+    $res = $conn->query("SHOW COLUMNS FROM clientes LIKE 'activo'");
+    if ($res && $res->num_rows === 0) {
+        $conn->query("ALTER TABLE clientes ADD COLUMN activo TINYINT(1) NOT NULL DEFAULT 1 AFTER fechaAlta");
+    }
+    if ($res) {
+        $res->free();
+    }
+
+    $verificada = true;
+}
+
 /**
  * Asegura que la tabla ctacte_proveedores y las columnas ctaCte, saldoCtaCte,
  * limiteSaldoAcreedor existan en la tabla proveedores.
@@ -1103,6 +1116,46 @@ function asegurarMetodoCuentaCorrienteMysqli(mysqli $conn): void {
     $verificado = true;
 }
 
+function asegurarMetodoMercadoPagoMysqli(mysqli $conn): void {
+    static $verificado = false;
+    if ($verificado) {
+        return;
+    }
+
+    $res = $conn->query("SELECT id_metodo_pago, codigo, nombre, activo FROM balmanz_metodos_pago
+                        WHERE LOWER(codigo) IN ('mercadopago','mercado_pago','mp')
+                           OR LOWER(nombre) LIKE '%mercado pago%'
+                        ORDER BY id_metodo_pago ASC LIMIT 1");
+
+    if ($res && $res->num_rows > 0) {
+        $row = $res->fetch_assoc();
+        $idMetodo = (int)($row['id_metodo_pago'] ?? 0);
+        if ($idMetodo > 0) {
+            $conn->query("UPDATE balmanz_metodos_pago
+                         SET codigo = 'mercadopago',
+                             nombre = 'MercadoPago',
+                             activo = 1,
+                             requiere_referencia = 1,
+                             permite_vuelto = 0,
+                             color_hex = '#009ee3'
+                         WHERE id_metodo_pago = $idMetodo");
+            $verificado = true;
+            return;
+        }
+    }
+
+    $orden = 100;
+    $resMax = $conn->query("SELECT COALESCE(MAX(orden_visual), 0) AS max_orden FROM balmanz_metodos_pago");
+    if ($resMax && $resMax->num_rows > 0) {
+        $orden = (int)($resMax->fetch_assoc()['max_orden'] ?? 0) + 5;
+    }
+
+    $conn->query("INSERT INTO balmanz_metodos_pago (codigo, nombre, requiere_referencia, permite_vuelto, color_hex, orden_visual, activo)
+                  VALUES ('mercadopago', 'MercadoPago', 1, 0, '#009ee3', $orden, 1)");
+
+    $verificado = true;
+}
+
 function recotizarVentaPendienteBalmanz(mysqli $conn, string $ventaId, int $idCliente, string $modoVenta): array {
     $ventaIdSafe = $conn->real_escape_string(trim($ventaId));
     if ($ventaIdSafe === '') {
@@ -1137,6 +1190,25 @@ function recotizarVentaPendienteBalmanz(mysqli $conn, string $ventaId, int $idCl
                               nombre_cliente = COALESCE($nombreClienteSql, nombre_cliente),
                               modo_venta = '$modoFinalSql'
                           WHERE venta_id = '$ventaIdSafe'");
+        }
+    }
+
+    if ($idPedidoPrepVenta > 0) {
+        require_once __DIR__ . '/sistema/clases/pedidosPreparacion.php';
+        $resMetaVenta = $conn->query("SELECT id_vendedor_cierre, vendedor_cierre FROM balmanz_ventas WHERE venta_id = '$ventaIdSafe' LIMIT 1");
+        $idCajeroSync = 0;
+        $nombreCajeroSync = 'Cajero';
+        if ($resMetaVenta && $resMetaVenta->num_rows > 0) {
+            $metaVenta = $resMetaVenta->fetch_assoc();
+            $idCajeroSync = (int)($metaVenta['id_vendedor_cierre'] ?? 0);
+            $nombreCajeroSync = trim((string)($metaVenta['vendedor_cierre'] ?? 'Cajero'));
+            if ($nombreCajeroSync === '') {
+                $nombreCajeroSync = 'Cajero';
+            }
+        }
+        $sync = pedidosPrepSincronizarBalmanzVentaMysqli($conn, $ventaIdSafe, $idPedidoPrepVenta, $idCajeroSync, $nombreCajeroSync);
+        if (!empty($sync['success'])) {
+            return $sync;
         }
     }
 
@@ -1179,22 +1251,7 @@ function recotizarVentaPendienteBalmanz(mysqli $conn, string $ventaId, int $idCl
         }
 
         if (!$producto && $codigoItem !== '') {
-            $codigoEsc = $conn->real_escape_string($codigoItem);
-            $codigoNum = (int)ltrim($codigoItem, '0');
-            $whereCodigoNum = $codigoNum > 0 ? " OR p.codProd = $codigoNum" : '';
-            $prodRes = $conn->query("SELECT p.idProducto, p.precio, p.precioMayorista,
-                                     COALESCE(p.unidadesMayorista1,0) AS unidadesMayorista1,
-                                     COALESCE(p.precioMayorista1,0) AS precioMayorista1,
-                                     COALESCE(p.unidadesMayorista2,0) AS unidadesMayorista2,
-                                     COALESCE(p.precioMayorista2,0) AS precioMayorista2,
-                                     COALESCE(p.unidadesMayorista3,0) AS unidadesMayorista3,
-                                     COALESCE(p.precioMayorista3,0) AS precioMayorista3
-                                     FROM productos p
-                                     WHERE p.activo = 1 AND (LPAD(p.codProd, 3, '0') = '$codigoEsc'$whereCodigoNum OR p.cb = '$codigoEsc')
-                                     LIMIT 1");
-            if ($prodRes && $prodRes->num_rows > 0) {
-                $producto = $prodRes->fetch_assoc();
-            }
+            $producto = buscarProductoPorCodigoBalmanz($conn, $codigoItem);
         }
 
         if ($producto && !$precioManual) {
@@ -1450,7 +1507,57 @@ function guardarVentaPendienteActualizada(mysqli $conn, array $venta, array $act
     ];
 }
 
-function buscarProductoPorCodigoBalmanz(mysqli $conn, string $codigo): ?array {
+function normalizarCodigoProductoVisibleBalmanz($cb, $codProd): string {
+    // En cajero/venta directa el código visible es codProd (PLU interno), no cb.
+    return (string)max(0, (int)$codProd);
+}
+
+function sqlExpresionCodigoProductoVisibleBalmanz(string $aliasProducto = 'p'): string {
+    $p = preg_replace('/[^a-zA-Z0-9_]/', '', $aliasProducto) ?: 'p';
+    // Evitar LPAD(...,3,...) que trunca códigos > 999.
+    return "CAST($p.codProd AS CHAR)";
+}
+
+function sqlWhereProductoPorCodigoBalmanz(mysqli $conn, string $codigo, string $aliasProducto = 'p'): array {
+    $p = preg_replace('/[^a-zA-Z0-9_]/', '', $aliasProducto) ?: 'p';
+    $codigo = trim($codigo);
+    $codigoEsc = $conn->real_escape_string($codigo);
+    $codigoNum = (int)ltrim($codigo, '0');
+    $whereParts = [];
+    if ($codigoNum > 0) {
+        $whereParts[] = "$p.codProd = $codigoNum";
+    }
+    $whereParts[] = "CAST($p.codProd AS CHAR) = '$codigoEsc'";
+    // cb/barcode como respaldo (sin priorizar sobre codProd).
+    $whereParts[] = "(TRIM(COALESCE($p.cb, '')) <> '' AND (
+        TRIM($p.cb) = '$codigoEsc'
+        OR CAST(TRIM($p.cb) AS UNSIGNED) = $codigoNum
+    ))";
+    $where = implode(' OR ', $whereParts);
+    $order = "CASE
+        WHEN $p.codProd = $codigoNum THEN 0
+        WHEN CAST($p.codProd AS CHAR) = '$codigoEsc' THEN 0
+        WHEN TRIM(COALESCE($p.cb, '')) <> '' AND (
+            TRIM($p.cb) = '$codigoEsc' OR CAST(TRIM($p.cb) AS UNSIGNED) = $codigoNum
+        ) THEN 1
+        ELSE 2
+    END";
+    return ['where' => $where, 'order' => $order, 'codigo_num' => $codigoNum, 'codigo_esc' => $codigoEsc];
+}
+
+function enriquecerProductoCodigoBalmanz(array $producto): array {
+    $cb = trim((string)($producto['cb'] ?? ''));
+    $codProd = (int)($producto['codProd'] ?? 0);
+    if ($codProd <= 0 && isset($producto['codigo'])) {
+        $codProd = (int)$producto['codigo'];
+    }
+    $producto['codProd'] = $codProd;
+    $producto['cb'] = $cb;
+    $producto['codigo'] = normalizarCodigoProductoVisibleBalmanz($cb, $codProd);
+    return $producto;
+}
+
+function buscarProductoPorCodigoBalmanz(mysqli $conn, string $codigo, bool $incluirCb = false): ?array {
     $codigo = trim($codigo);
     if ($codigo === '') {
         return null;
@@ -1458,21 +1565,42 @@ function buscarProductoPorCodigoBalmanz(mysqli $conn, string $codigo): ?array {
 
     $codigoEsc = $conn->real_escape_string($codigo);
     $codigoNum = (int)ltrim($codigo, '0');
-    $whereCodigoNum = $codigoNum > 0 ? " OR p.codProd = $codigoNum" : '';
-    $res = $conn->query("SELECT p.idProducto, LPAD(p.codProd, 3, '0') AS codigo, p.nombre, p.precio, p.precioMayorista,
-                         COALESCE(p.unidadesMayorista1,0) AS unidadesMayorista1, COALESCE(p.precioMayorista1,0) AS precioMayorista1,
-                         COALESCE(p.unidadesMayorista2,0) AS unidadesMayorista2, COALESCE(p.precioMayorista2,0) AS precioMayorista2,
-                         COALESCE(p.unidadesMayorista3,0) AS unidadesMayorista3, COALESCE(p.precioMayorista3,0) AS precioMayorista3,
-                         p.stock, UPPER(COALESCE(u.simbolo, 'KG')) AS unidad
-                         FROM productos p
-                         LEFT JOIN unidades u ON u.idUnidad = p.idUnidad
-                         WHERE p.activo = 1 AND (LPAD(p.codProd, 3, '0') = '$codigoEsc'$whereCodigoNum OR p.cb = '$codigoEsc')
-                         LIMIT 1");
-    if (!$res || $res->num_rows === 0) {
-        return null;
+    $exprCodigo = sqlExpresionCodigoProductoVisibleBalmanz('p');
+    $select = "SELECT p.idProducto, p.codProd, TRIM(COALESCE(p.cb, '')) AS cb, p.activo,
+               $exprCodigo AS codigo, p.nombre, p.precio, p.precioMayorista,
+               COALESCE(p.unidadesMayorista1,0) AS unidadesMayorista1, COALESCE(p.precioMayorista1,0) AS precioMayorista1,
+               COALESCE(p.unidadesMayorista2,0) AS unidadesMayorista2, COALESCE(p.precioMayorista2,0) AS precioMayorista2,
+               COALESCE(p.unidadesMayorista3,0) AS unidadesMayorista3, COALESCE(p.precioMayorista3,0) AS precioMayorista3,
+               p.stock, UPPER(COALESCE(u.simbolo, 'KG')) AS unidad
+               FROM productos p
+               LEFT JOIN unidades u ON u.idUnidad = p.idUnidad";
+
+    // Siempre priorizar codProd activo (el código de cajero/venta directa).
+    if ($codigoNum > 0) {
+        $res = $conn->query("$select WHERE p.activo = 1 AND p.codProd = $codigoNum ORDER BY p.idProducto ASC LIMIT 1");
+        if ($res && $res->num_rows > 0) {
+            return enriquecerProductoCodigoBalmanz($res->fetch_assoc());
+        }
+    }
+    $res = $conn->query("$select WHERE p.activo = 1 AND CAST(p.codProd AS CHAR) = '$codigoEsc' ORDER BY p.idProducto ASC LIMIT 1");
+    if ($res && $res->num_rows > 0) {
+        return enriquecerProductoCodigoBalmanz($res->fetch_assoc());
     }
 
-    return $res->fetch_assoc();
+    // cb/barcode solo si se pide explícitamente (p.ej. EAN de balanza),
+    // para no confundir 260 (codProd) con 00260 (cb de otro producto).
+    if ($incluirCb) {
+        $res = $conn->query("$select WHERE p.activo = 1 AND TRIM(COALESCE(p.cb, '')) <> '' AND (
+                TRIM(p.cb) = '$codigoEsc'
+                OR LPAD(TRIM(p.cb), 5, '0') = LPAD('$codigoEsc', 5, '0')
+                OR CAST(TRIM(p.cb) AS UNSIGNED) = $codigoNum
+            ) ORDER BY p.idProducto ASC LIMIT 1");
+        if ($res && $res->num_rows > 0) {
+            return enriquecerProductoCodigoBalmanz($res->fetch_assoc());
+        }
+    }
+
+    return null;
 }
 
 function asegurarColumnaProductoTvMysqli(mysqli $conn): void {
@@ -1818,6 +1946,43 @@ function obtenerIdsDestacadosPorTv(string $tvId): array {
     return $out;
 }
 
+function obtenerEtiquetasDestacadosPorTv(string $tvId): array {
+    $tvId = normalizarTvIdPublico($tvId);
+    if ($tvId === '') {
+        return [];
+    }
+
+    $cfg = loadBalmanzConfig();
+    $tvs = is_array($cfg['tvs'] ?? null) ? $cfg['tvs'] : [];
+    $entry = $tvs[$tvId] ?? null;
+    if (!is_array($entry)) {
+        return [];
+    }
+
+    $raw = $entry['destacado_labels'] ?? [];
+    if (!is_array($raw)) {
+        return [];
+    }
+
+    $out = [];
+    foreach ($raw as $idRaw => $labelRaw) {
+        $id = (int)$idRaw;
+        if ($id <= 0) {
+            continue;
+        }
+        $label = trim((string)$labelRaw);
+        if ($label === '') {
+            continue;
+        }
+        if (mb_strlen($label, 'UTF-8') > 40) {
+            $label = mb_substr($label, 0, 40, 'UTF-8');
+        }
+        $out[(string)$id] = $label;
+    }
+
+    return $out;
+}
+
 function tvTieneDestacadosExplicitos(string $tvId): bool {
     $tvId = normalizarTvIdPublico($tvId);
     if ($tvId === '') {
@@ -1854,7 +2019,74 @@ function guardarIdsDestacadosPorTv(string $tvId, array $ids): void {
     $tvsCfg = is_array($cfgActual['tvs'] ?? null) ? $cfgActual['tvs'] : [];
     $entryActual = (isset($tvsCfg[$tvId]) && is_array($tvsCfg[$tvId])) ? $tvsCfg[$tvId] : [];
     $entryActual['destacado_ids'] = $idsFinal;
+
+    // Mantener solo etiquetas de productos que sigan marcados como destacados.
+    $labelsActuales = is_array($entryActual['destacado_labels'] ?? null) ? $entryActual['destacado_labels'] : [];
+    $labelsFiltradas = [];
+    if (!empty($labelsActuales) && !empty($idsFinal)) {
+        $idsSet = [];
+        foreach ($idsFinal as $idDest) {
+            $idsSet[(string)((int)$idDest)] = true;
+        }
+        foreach ($labelsActuales as $idRaw => $labelRaw) {
+            $id = (int)$idRaw;
+            if ($id <= 0 || empty($idsSet[(string)$id])) {
+                continue;
+            }
+            $label = trim((string)$labelRaw);
+            if ($label === '') {
+                continue;
+            }
+            if (mb_strlen($label, 'UTF-8') > 40) {
+                $label = mb_substr($label, 0, 40, 'UTF-8');
+            }
+            $labelsFiltradas[(string)$id] = $label;
+        }
+    }
+    $entryActual['destacado_labels'] = $labelsFiltradas;
+
     $entryActual['destacado_ids_configurados'] = true;
+    $tvsCfg[$tvId] = $entryActual;
+    saveBalmanzConfig(['tvs' => $tvsCfg]);
+}
+
+function guardarEtiquetasDestacadosPorTv(string $tvId, array $labels, array $idsPermitidos = []): void {
+    $tvId = normalizarTvIdPublico($tvId);
+    if ($tvId === '') {
+        return;
+    }
+
+    $idsSet = [];
+    foreach ($idsPermitidos as $idRaw) {
+        $id = (int)$idRaw;
+        if ($id > 0) {
+            $idsSet[(string)$id] = true;
+        }
+    }
+
+    $labelsLimpias = [];
+    foreach ($labels as $idRaw => $labelRaw) {
+        $id = (int)$idRaw;
+        if ($id <= 0) {
+            continue;
+        }
+        if (!empty($idsSet) && empty($idsSet[(string)$id])) {
+            continue;
+        }
+        $label = trim((string)$labelRaw);
+        if ($label === '') {
+            continue;
+        }
+        if (mb_strlen($label, 'UTF-8') > 40) {
+            $label = mb_substr($label, 0, 40, 'UTF-8');
+        }
+        $labelsLimpias[(string)$id] = $label;
+    }
+
+    $cfgActual = loadBalmanzConfig();
+    $tvsCfg = is_array($cfgActual['tvs'] ?? null) ? $cfgActual['tvs'] : [];
+    $entryActual = (isset($tvsCfg[$tvId]) && is_array($tvsCfg[$tvId])) ? $tvsCfg[$tvId] : [];
+    $entryActual['destacado_labels'] = $labelsLimpias;
     $tvsCfg[$tvId] = $entryActual;
     saveBalmanzConfig(['tvs' => $tvsCfg]);
 }
@@ -2171,8 +2403,368 @@ function obtenerSiguienteNumeroSobre(mysqli $conn): int {
 function mapearOrigenComprobantePorMetodo(string $codigoMetodo): int {
     $codigo = strtolower(trim($codigoMetodo));
     if ($codigo === 'efectivo') return 1;
-    if ($codigo === 'qr') return 2;
+    if (in_array($codigo, ['qr', 'mercadopago', 'mercado_pago', 'mp'], true)) return 2;
     return 0;
+}
+
+function existeTablaMysqli(mysqli $conn, string $tabla): bool {
+    static $cache = [];
+    $tabla = trim($tabla);
+    if ($tabla === '') {
+        return false;
+    }
+    if (array_key_exists($tabla, $cache)) {
+        return (bool)$cache[$tabla];
+    }
+    $tablaEsc = $conn->real_escape_string($tabla);
+    $res = $conn->query("SHOW TABLES LIKE '$tablaEsc'");
+    $ok = (bool)($res && $res->num_rows > 0);
+    $cache[$tabla] = $ok;
+    return $ok;
+}
+
+function normalizarReferenciaTransferencia(string $valor): string {
+    $valor = strtolower(trim($valor));
+    if ($valor === '') {
+        return '';
+    }
+    $valor = preg_replace('/[^a-z0-9]+/', '', $valor) ?? '';
+    return trim($valor);
+}
+
+function asegurarColumnasAsociacionVentaPagosMysqli(mysqli $conn): void {
+    static $ok = false;
+    if ($ok) {
+        return;
+    }
+
+    if (!existeTablaMysqli($conn, 'balmanz_venta_pagos')) {
+        $ok = true;
+        return;
+    }
+
+    $cols = obtenerColumnasTablaMysqli($conn, 'balmanz_venta_pagos');
+    if (empty($cols)) {
+        $ok = true;
+        return;
+    }
+
+    $alterMap = [
+        'id_comprobante_pago' => "ADD COLUMN id_comprobante_pago INT NULL DEFAULT NULL AFTER detalle_otro",
+        'id_transferencia_pendiente' => "ADD COLUMN id_transferencia_pendiente INT NULL DEFAULT NULL AFTER id_comprobante_pago",
+        'metadata_asociacion' => "ADD COLUMN metadata_asociacion LONGTEXT NULL AFTER id_transferencia_pendiente",
+    ];
+
+    foreach ($alterMap as $col => $sqlAlter) {
+        if (!in_array($col, $cols, true)) {
+            @$conn->query("ALTER TABLE balmanz_venta_pagos $sqlAlter");
+        }
+    }
+
+    $ok = true;
+}
+
+function obtenerIdVentaLegacyPorVentaBalmanzMysqli(mysqli $conn, string $ventaIdBalmanz): int {
+    $ventaIdBalmanz = trim($ventaIdBalmanz);
+    if ($ventaIdBalmanz === '' || !existeTablaMysqli($conn, 'ventas')) {
+        return 0;
+    }
+
+    $ventaIdEsc = $conn->real_escape_string($ventaIdBalmanz);
+    $res = $conn->query("SELECT idVenta FROM ventas WHERE codVenta = '$ventaIdEsc' LIMIT 1");
+    if (!$res || $res->num_rows === 0) {
+        return 0;
+    }
+    $row = $res->fetch_assoc();
+    return (int)($row['idVenta'] ?? 0);
+}
+
+function obtenerPagosVentaBalmanzMysqli(mysqli $conn, string $ventaIdBalmanz): array {
+    $ventaIdBalmanz = trim($ventaIdBalmanz);
+    if ($ventaIdBalmanz === '' || !existeTablaMysqli($conn, 'balmanz_venta_pagos')) {
+        return [];
+    }
+
+    $colsPagos = obtenerColumnasTablaMysqli($conn, 'balmanz_venta_pagos');
+    if (empty($colsPagos)) {
+        return [];
+    }
+
+    $selectCols = [
+        'vp.monto',
+        'vp.referencia',
+        'vp.detalle_otro',
+        'vp.estado',
+        'vp.created_at',
+        'mp.nombre AS nombre_metodo',
+        'mp.color_hex AS color_metodo',
+    ];
+    if (in_array('id_venta_pago', $colsPagos, true)) {
+        $selectCols[] = 'vp.id_venta_pago';
+    }
+    if (in_array('id_comprobante_pago', $colsPagos, true)) {
+        $selectCols[] = 'vp.id_comprobante_pago';
+    }
+    if (in_array('id_transferencia_pendiente', $colsPagos, true)) {
+        $selectCols[] = 'vp.id_transferencia_pendiente';
+    }
+
+    $ventaIdSafe = $conn->real_escape_string($ventaIdBalmanz);
+    $sqlPagos = "SELECT " . implode(', ', $selectCols) . "
+        FROM balmanz_venta_pagos vp
+        LEFT JOIN balmanz_metodos_pago mp ON mp.id_metodo_pago = vp.id_metodo_pago
+        WHERE vp.venta_id = '$ventaIdSafe'
+        ORDER BY vp.created_at ASC";
+
+    $resPagos = $conn->query($sqlPagos);
+    $pagosVenta = [];
+    while ($resPagos && ($rowPago = $resPagos->fetch_assoc())) {
+        $pagosVenta[] = [
+            'id_venta_pago' => (int)($rowPago['id_venta_pago'] ?? 0),
+            'id_comprobante_pago' => (int)($rowPago['id_comprobante_pago'] ?? 0),
+            'id_transferencia_pendiente' => (int)($rowPago['id_transferencia_pendiente'] ?? 0),
+            'nombre_metodo' => (string)($rowPago['nombre_metodo'] ?? '-'),
+            'color_metodo'  => (string)($rowPago['color_metodo'] ?? '#667EEA'),
+            'monto'         => (float)($rowPago['monto'] ?? 0),
+            'referencia'    => (string)($rowPago['referencia'] ?? ''),
+            'detalle_otro'  => (string)($rowPago['detalle_otro'] ?? ''),
+            'estado'        => (string)($rowPago['estado'] ?? ''),
+            'created_at'    => (string)($rowPago['created_at'] ?? ''),
+        ];
+    }
+
+    return $pagosVenta;
+}
+
+function obtenerAsociacionesCobroVentaMysqli(mysqli $conn, string $ventaIdBalmanz, int $idVentaLegacy = 0): array {
+    $ventaIdBalmanz = trim($ventaIdBalmanz);
+    if ($idVentaLegacy <= 0) {
+        $idVentaLegacy = obtenerIdVentaLegacyPorVentaBalmanzMysqli($conn, $ventaIdBalmanz);
+    }
+
+    $transferencias = [];
+    if ($idVentaLegacy > 0 && existeTablaMysqli($conn, 'transferencias_pendientes')) {
+        $sqlTx = "SELECT
+                id_transferencia_pendiente,
+                fuente,
+                monto,
+                moneda,
+                referencia,
+                external_id,
+                estado,
+                fecha_notificacion,
+                updated_at
+            FROM transferencias_pendientes
+            WHERE id_venta = $idVentaLegacy
+            ORDER BY COALESCE(updated_at, fecha_notificacion, created_at) DESC, id_transferencia_pendiente DESC";
+        $resTx = $conn->query($sqlTx);
+        while ($resTx && ($tx = $resTx->fetch_assoc())) {
+            $transferencias[] = [
+                'id_transferencia_pendiente' => (int)($tx['id_transferencia_pendiente'] ?? 0),
+                'fuente' => (string)($tx['fuente'] ?? ''),
+                'monto' => round((float)($tx['monto'] ?? 0), 2),
+                'moneda' => (string)($tx['moneda'] ?? 'ARS'),
+                'referencia' => (string)($tx['referencia'] ?? ''),
+                'external_id' => (string)($tx['external_id'] ?? ''),
+                'estado' => (string)($tx['estado'] ?? ''),
+                'fecha_notificacion' => (string)($tx['fecha_notificacion'] ?? ''),
+                'updated_at' => (string)($tx['updated_at'] ?? ''),
+            ];
+        }
+    }
+
+    $comprobantes = [];
+    if ($idVentaLegacy > 0 && existeTablaMysqli($conn, 'comprobantes_pago')) {
+        $colsComp = obtenerColumnasTablaMysqli($conn, 'comprobantes_pago');
+        if (!empty($colsComp) && in_array('idComprobante', $colsComp, true) && in_array('idVenta', $colsComp, true)) {
+            $selectComp = ['idComprobante', 'idVenta'];
+            foreach (['estado', 'monto', 'referenciaPago', 'observaciones', 'fechaAprobacion', 'datosMercadoPago', 'id_transferencia_pendiente'] as $optCol) {
+                if (in_array($optCol, $colsComp, true)) {
+                    $selectComp[] = $optCol;
+                }
+            }
+
+            $sqlComp = "SELECT " . implode(', ', $selectComp) . "
+                FROM comprobantes_pago
+                WHERE idVenta = $idVentaLegacy
+                ORDER BY idComprobante DESC";
+            $resComp = $conn->query($sqlComp);
+            while ($resComp && ($comp = $resComp->fetch_assoc())) {
+                $idTxComp = (int)($comp['id_transferencia_pendiente'] ?? 0);
+                $datosMpRaw = (string)($comp['datosMercadoPago'] ?? '');
+                $datosMp = $datosMpRaw !== '' ? json_decode($datosMpRaw, true) : null;
+                if ($idTxComp <= 0 && is_array($datosMp)) {
+                    $idTxComp = (int)($datosMp['id_transferencia_pendiente'] ?? 0);
+                }
+
+                $comprobantes[] = [
+                    'idComprobante' => (int)($comp['idComprobante'] ?? 0),
+                    'idVenta' => (int)($comp['idVenta'] ?? 0),
+                    'estado' => (string)($comp['estado'] ?? ''),
+                    'monto' => round((float)($comp['monto'] ?? 0), 2),
+                    'referenciaPago' => (string)($comp['referenciaPago'] ?? ''),
+                    'observaciones' => (string)($comp['observaciones'] ?? ''),
+                    'fechaAprobacion' => (string)($comp['fechaAprobacion'] ?? ''),
+                    'id_transferencia_pendiente' => $idTxComp,
+                    'datosMercadoPago' => is_array($datosMp) ? $datosMp : null,
+                ];
+            }
+        }
+    }
+
+    return [
+        'id_venta_legacy' => $idVentaLegacy,
+        'comprobantes' => $comprobantes,
+        'transferencias' => $transferencias,
+        'resumen' => [
+            'comprobantes_count' => count($comprobantes),
+            'transferencias_count' => count($transferencias),
+        ],
+    ];
+}
+
+function buscarTransferenciaPendienteParaPago(mysqli $conn, array $pago, string $codigoMetodo = ''): ?array {
+    if (!existeTablaMysqli($conn, 'transferencias_pendientes')) {
+        return null;
+    }
+
+    $idTransferencia = (int)($pago['id_transferencia_pendiente'] ?? 0);
+    $montoPago = round((float)($pago['monto'] ?? 0), 2);
+    if ($idTransferencia > 0) {
+        $resById = $conn->query("SELECT id_transferencia_pendiente, fuente, referencia, external_id, monto
+            FROM transferencias_pendientes
+            WHERE id_transferencia_pendiente = $idTransferencia
+              AND estado = 'pendiente'
+            LIMIT 1");
+        if ($resById && $resById->num_rows > 0) {
+            $rowById = $resById->fetch_assoc();
+            $montoTx = round((float)($rowById['monto'] ?? 0), 2);
+            if ($montoPago > 0 && abs($montoTx - $montoPago) > 0.01) {
+                return null;
+            }
+            return $rowById;
+        }
+        return null;
+    }
+
+    $monto = $montoPago;
+    if ($monto <= 0) {
+        return null;
+    }
+
+    $refNorm = normalizarReferenciaTransferencia((string)($pago['referencia'] ?? ''));
+    if ($refNorm === '') {
+        // Sin referencia no asociamos automáticamente para evitar falsos positivos.
+        return null;
+    }
+
+    $codigoMetodo = strtolower(trim($codigoMetodo));
+    $filtroFuente = "1=1";
+    if (in_array($codigoMetodo, ['qr', 'mercadopago', 'mercado_pago', 'mp'], true)) {
+        $filtroFuente = "fuente IN ('mercadopago', 'email', 'otro')";
+    } elseif (in_array($codigoMetodo, ['transferencia', 'transfer', 'cuenta_dni', 'cuentadni', 'banco'], true)) {
+        $filtroFuente = "fuente IN ('cuenta_dni', 'email', 'otro')";
+    }
+
+    $montoSql = number_format($monto, 2, '.', '');
+    $res = $conn->query("SELECT id_transferencia_pendiente, fuente, referencia, external_id, asunto, detalle, monto
+        FROM transferencias_pendientes
+        WHERE estado = 'pendiente'
+          AND monto IS NOT NULL
+          AND ABS(monto - $montoSql) <= 0.01
+          AND $filtroFuente
+        ORDER BY COALESCE(fecha_notificacion, created_at) DESC, id_transferencia_pendiente DESC
+        LIMIT 150");
+    if (!$res) {
+        return null;
+    }
+
+    $best = null;
+    $bestScore = -1;
+    while ($row = $res->fetch_assoc()) {
+        $refDb = normalizarReferenciaTransferencia((string)($row['referencia'] ?? ''));
+        $extDb = normalizarReferenciaTransferencia((string)($row['external_id'] ?? ''));
+        $asuntoDb = normalizarReferenciaTransferencia((string)($row['asunto'] ?? ''));
+        $detalleDb = normalizarReferenciaTransferencia((string)($row['detalle'] ?? ''));
+
+        $score = -1;
+        if ($refDb !== '' && $refDb === $refNorm) {
+            $score = 100;
+        } elseif ($extDb !== '' && $extDb === $refNorm) {
+            $score = 95;
+        } elseif ($detalleDb !== '' && strpos($detalleDb, $refNorm) !== false) {
+            $score = 80;
+        } elseif ($asuntoDb !== '' && strpos($asuntoDb, $refNorm) !== false) {
+            $score = 70;
+        }
+
+        if ($score > $bestScore) {
+            $bestScore = $score;
+            $best = $row;
+        }
+    }
+
+    if ($bestScore < 70 || !$best) {
+        return null;
+    }
+
+    return $best;
+}
+
+function vincularTransferenciaPendienteConCobro(
+    mysqli $conn,
+    int $idTransferenciaPendiente,
+    int $idVentaLegacy,
+    string $ventaIdBalmanz,
+    int $idComprobante,
+    int $idCajero,
+    string $nombreMetodo
+): bool {
+    if ($idTransferenciaPendiente <= 0 || $idVentaLegacy <= 0) {
+        return false;
+    }
+    if (!existeTablaMysqli($conn, 'transferencias_pendientes')) {
+        return false;
+    }
+
+    $obs = $conn->real_escape_string('Conciliada en cajero (venta ' . $ventaIdBalmanz . ', comprobante #' . $idComprobante . ', metodo ' . trim($nombreMetodo) . ').');
+    $idVentaSql = (int)$idVentaLegacy;
+    $idCajeroSql = max(0, (int)$idCajero);
+    $idTxSql = (int)$idTransferenciaPendiente;
+
+    $ok = $conn->query("UPDATE transferencias_pendientes
+        SET estado = 'conciliada',
+            id_venta = $idVentaSql,
+            observaciones = TRIM(CONCAT(COALESCE(observaciones, ''), CASE WHEN COALESCE(observaciones, '') = '' THEN '' ELSE ' | ' END, '$obs')),
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id_transferencia_pendiente = $idTxSql
+          AND estado = 'pendiente'");
+
+    if (!$ok || $conn->affected_rows <= 0) {
+        $ya = $conn->query("SELECT id_transferencia_pendiente FROM transferencias_pendientes WHERE id_transferencia_pendiente = $idTxSql AND estado = 'conciliada' LIMIT 1");
+        if (!$ya || $ya->num_rows === 0) {
+            return false;
+        }
+    }
+
+    if (existeTablaMysqli($conn, 'transferencias_email')) {
+        $obsEmail = $conn->real_escape_string('Confirmada desde cajero por transferencia conciliada.');
+        $conn->query("UPDATE transferencias_email te
+            INNER JOIN transferencias_pendientes tp ON tp.id_transferencia_email = te.id_transferencia_email
+            SET te.estado = 'confirmada',
+                te.observaciones = TRIM(CONCAT(COALESCE(te.observaciones, ''), CASE WHEN COALESCE(te.observaciones, '') = '' THEN '' ELSE ' | ' END, '$obsEmail')),
+                te.updated_at = CURRENT_TIMESTAMP
+            WHERE tp.id_transferencia_pendiente = $idTxSql");
+    }
+
+    if ($idCajeroSql > 0) {
+        // Marca mínima de auditoría en pendiente (si existe columna de usuario no se asume aquí).
+        $conn->query("UPDATE transferencias_pendientes
+            SET observaciones = TRIM(CONCAT(COALESCE(observaciones, ''), ' | Cajero ID: $idCajeroSql'))
+            WHERE id_transferencia_pendiente = $idTxSql");
+    }
+
+    return true;
 }
 
 function asegurarVentaLegacyDesdeBalmanz(mysqli $conn, string $ventaId): array {
@@ -2295,33 +2887,45 @@ function asegurarVentaLegacyDesdeBalmanz(mysqli $conn, string $ventaId): array {
     return ['ok' => true, 'idVenta' => $idVenta, 'created' => true];
 }
 
-function registrarComprobanteDesdePagoBalmanz(mysqli $conn, int $idVentaLegacy, string $ventaIdBalmanz, array $pago, int $idCajero): void {
-    if ($idVentaLegacy <= 0) return;
+function registrarComprobanteDesdePagoBalmanz(mysqli $conn, int $idVentaLegacy, string $ventaIdBalmanz, array $pago, int $idCajero, ?array $transferenciaMatch = null): array {
+    if ($idVentaLegacy <= 0) return ['ok' => false, 'error' => 'idVentaLegacy invalido'];
 
     $idMetodo = (int)($pago['id_metodo_pago'] ?? 0);
-    if ($idMetodo <= 0) return;
+    if ($idMetodo <= 0) return ['ok' => false, 'error' => 'idMetodo invalido'];
 
     $metRes = $conn->query("SELECT codigo, nombre FROM balmanz_metodos_pago WHERE id_metodo_pago = $idMetodo LIMIT 1");
-    if (!$metRes || $metRes->num_rows === 0) return;
+    if (!$metRes || $metRes->num_rows === 0) return ['ok' => false, 'error' => 'metodo no encontrado'];
     $met = $metRes->fetch_assoc();
     $codigoMetodo = (string)($met['codigo'] ?? 'otro');
     $nombreMetodo = (string)($met['nombre'] ?? 'MÃƒÂ©todo');
 
     $colsComp = obtenerColumnasTablaMysqli($conn, 'comprobantes_pago');
-    if (empty($colsComp)) return;
+    if (empty($colsComp)) return ['ok' => false, 'error' => 'tabla comprobantes_pago no disponible'];
 
     $monto = round((float)($pago['monto'] ?? 0), 2);
-    if ($monto <= 0) return;
+    if ($monto <= 0) return ['ok' => false, 'error' => 'monto invalido'];
 
     $origen = mapearOrigenComprobantePorMetodo($codigoMetodo);
     $ref = $conn->real_escape_string((string)($pago['referencia'] ?? ''));
     $detalleOtro = $conn->real_escape_string((string)($pago['detalle_otro'] ?? ''));
+    $idTransferenciaPendiente = (int)($transferenciaMatch['id_transferencia_pendiente'] ?? 0);
+    $fuenteTransferencia = trim((string)($transferenciaMatch['fuente'] ?? ''));
+    $obsComp = 'Cobro automÃƒÂ¡tico Balmanz: ' . $nombreMetodo;
+    if ($idTransferenciaPendiente > 0) {
+        $obsComp .= ' | Transferencia asociada #' . $idTransferenciaPendiente;
+    }
+    if ($fuenteTransferencia !== '') {
+        $obsComp .= ' (' . $fuenteTransferencia . ')';
+    }
+    $obsCompEsc = $conn->real_escape_string($obsComp);
     $datosMp = $conn->real_escape_string(json_encode([
         'venta_id_balmanz' => $ventaIdBalmanz,
         'metodo_codigo' => $codigoMetodo,
         'metodo_nombre' => $nombreMetodo,
         'referencia' => $ref,
         'detalle_otro' => $detalleOtro,
+        'id_transferencia_pendiente' => $idTransferenciaPendiente > 0 ? $idTransferenciaPendiente : null,
+        'fuente_transferencia' => $fuenteTransferencia !== '' ? $fuenteTransferencia : null,
     ], JSON_UNESCAPED_UNICODE));
 
     $insCols = [];
@@ -2338,19 +2942,40 @@ function registrarComprobanteDesdePagoBalmanz(mysqli $conn, int $idVentaLegacy, 
     $addC('estado', "'aprobado'");
     $addC('idUsuarioAprobador', $idCajero > 0 ? (string)$idCajero : 'NULL');
     $addC('fechaAprobacion', 'NOW()');
-    $addC('observaciones', "'Cobro automÃƒÂ¡tico Balmanz: $nombreMetodo'");
+    $addC('observaciones', "'$obsCompEsc'");
     $addC('idOrigenComprobante', (string)$origen);
     $addC('referenciaPago', $ref !== '' ? "'$ref'" : "'BAL-$ventaIdBalmanz'");
     $addC('monto', number_format($monto, 2, '.', ''));
     $addC('datosMercadoPago', "'$datosMp'");
 
-    if (empty($insCols)) return;
+    if (empty($insCols)) return ['ok' => false, 'error' => 'sin columnas para insertar comprobante'];
 
     $sqlComp = "INSERT INTO comprobantes_pago (" . implode(',', $insCols) . ") VALUES (" . implode(',', $insVals) . ")";
-    if (!$conn->query($sqlComp)) return;
+    if (!$conn->query($sqlComp)) return ['ok' => false, 'error' => 'insert comprobante fallido'];
 
     $idComprobante = (int)$conn->insert_id;
-    if ($idComprobante <= 0) return;
+    if ($idComprobante <= 0) return ['ok' => false, 'error' => 'idComprobante invalido'];
+
+    $transferenciaVinculada = null;
+    if ($idTransferenciaPendiente > 0) {
+        $okLink = vincularTransferenciaPendienteConCobro(
+            $conn,
+            $idTransferenciaPendiente,
+            $idVentaLegacy,
+            $ventaIdBalmanz,
+            $idComprobante,
+            $idCajero,
+            $nombreMetodo
+        );
+        if ($okLink) {
+            $transferenciaVinculada = [
+                'id_transferencia_pendiente' => $idTransferenciaPendiente,
+                'fuente' => $fuenteTransferencia,
+                'idComprobante' => $idComprobante,
+                'idVenta' => $idVentaLegacy,
+            ];
+        }
+    }
 
     // Decidir si generar factura ARCA
     $debeGenerarFactura = false;
@@ -2369,6 +2994,12 @@ function registrarComprobanteDesdePagoBalmanz(mysqli $conn, int $idVentaLegacy, 
     if ($debeGenerarFactura) {
         prepararComprobanteArcaPendiente($conn, $idVentaLegacy, $idComprobante, $monto, $codigoMetodo, $nombreMetodo, $ref);
     }
+
+    return [
+        'ok' => true,
+        'idComprobante' => $idComprobante,
+        'transferencia' => $transferenciaVinculada,
+    ];
 }
 
 function esMetodoNoEfectivoBalmanz(string $codigoMetodo): bool {
@@ -2511,6 +3142,12 @@ function obtenerVentasRecientes($conn, $limit = 8) {
         }
         $row['detalle_preview'] = $preview;
         $row['detalle_preview_restantes'] = max(0, count($activos) - count($preview));
+
+        $asociaciones = obtenerAsociacionesCobroVentaMysqli($conn, (string)($row['venta_id'] ?? ''));
+        $row['comprobantes_asociados_count'] = (int)($asociaciones['resumen']['comprobantes_count'] ?? 0);
+        $row['transferencias_asociadas_count'] = (int)($asociaciones['resumen']['transferencias_count'] ?? 0);
+        $row['comprobantes_asociados'] = array_slice((array)($asociaciones['comprobantes'] ?? []), 0, 3);
+        $row['transferencias_asociadas'] = array_slice((array)($asociaciones['transferencias'] ?? []), 0, 3);
 
         unset($row['items_json']);
         $ventas[] = $row;
@@ -2671,9 +3308,18 @@ function asegurarTablasRepartoAsignacionesMysqli(mysqli $conn): void {
     if (!in_array('ctacte_registrada_at', $colsVentasChofer, true)) {
         $alterVentasChofer[] = "ADD COLUMN ctacte_registrada_at DATETIME NULL DEFAULT NULL AFTER motivo_no_entrega";
     }
+    if (!in_array('stock_restaurado_at', $colsVentasChofer, true)) {
+        $afterStock = in_array('id_rendicion', $colsVentasChofer, true) ? 'id_rendicion' : 'ctacte_registrada_at';
+        $alterVentasChofer[] = "ADD COLUMN stock_restaurado_at DATETIME NULL DEFAULT NULL AFTER $afterStock";
+    }
+    if (!in_array('id_rendicion', $colsVentasChofer, true)) {
+        $alterVentasChofer[] = "ADD COLUMN id_rendicion INT NULL DEFAULT NULL AFTER stock_restaurado_at";
+    }
     if (!empty($alterVentasChofer)) {
         $conn->query("ALTER TABLE ventas_chofer " . implode(', ', $alterVentasChofer));
     }
+
+    asegurarTablaRendicionesChoferMysqli($conn);
 
     $colsDetalleChofer = obtenerColumnasTablaMysqli($conn, 'detalle_venta_chofer');
     $alterDetalleChofer = [];
@@ -2695,41 +3341,436 @@ function asegurarTablasRepartoAsignacionesMysqli(mysqli $conn): void {
 
 function obtenerChoferesRepartoMysqli(mysqli $conn): array {
     $choferes = [];
-    $res = $conn->query("SELECT idUsuario, nombre, celular FROM usuario WHERE activo = 1 AND rol = 6 ORDER BY nombre ASC");
+    $res = $conn->query("SELECT u.idUsuario, u.nombre, u.celular,
+            v.idVehiculo,
+            COALESCE(v.patente, '') AS patente,
+            COALESCE(v.descripcion, '') AS descripcion_vehiculo
+        FROM usuario u
+        LEFT JOIN vehiculos v ON v.idUsuarioChoferAsignado = u.idUsuario
+        WHERE u.activo = 1 AND u.rol = 6
+        ORDER BY u.nombre ASC, v.patente ASC, v.descripcion ASC");
     if ($res) {
         while ($row = $res->fetch_assoc()) {
-            $choferes[] = [
-                'idUsuario' => (int)($row['idUsuario'] ?? 0),
-                'nombre' => (string)($row['nombre'] ?? 'Chofer'),
-                'celular' => (string)($row['celular'] ?? ''),
-            ];
+            $idUsuario = (int)($row['idUsuario'] ?? 0);
+            if ($idUsuario <= 0) {
+                continue;
+            }
+            if (!isset($choferes[$idUsuario])) {
+                $choferes[$idUsuario] = [
+                    'idUsuario' => $idUsuario,
+                    'nombre' => (string)($row['nombre'] ?? 'Chofer'),
+                    'celular' => (string)($row['celular'] ?? ''),
+                    'idVehiculo' => (int)($row['idVehiculo'] ?? 0),
+                    'patente' => (string)($row['patente'] ?? ''),
+                    'descripcion_vehiculo' => (string)($row['descripcion_vehiculo'] ?? ''),
+                ];
+            }
+            if ((int)($choferes[$idUsuario]['idVehiculo'] ?? 0) <= 0 && (int)($row['idVehiculo'] ?? 0) > 0) {
+                $choferes[$idUsuario]['idVehiculo'] = (int)($row['idVehiculo'] ?? 0);
+                $choferes[$idUsuario]['patente'] = (string)($row['patente'] ?? '');
+                $choferes[$idUsuario]['descripcion_vehiculo'] = (string)($row['descripcion_vehiculo'] ?? '');
+            }
         }
     }
-    return $choferes;
+    return array_values($choferes);
+}
+
+function obtenerVehiculoAsignadoChoferMysqli(mysqli $conn, int $idChofer): ?array {
+    if ($idChofer <= 0) {
+        return null;
+    }
+
+    $res = $conn->query("SELECT idVehiculo, patente, descripcion
+        FROM vehiculos
+        WHERE idUsuarioChoferAsignado = $idChofer
+        ORDER BY patente ASC, descripcion ASC, idVehiculo ASC
+        LIMIT 1");
+    if (!$res || $res->num_rows === 0) {
+        return null;
+    }
+
+    return $res->fetch_assoc();
 }
 
 function sqlMontoPendienteRendicionReparto(string $alias = 'vc'): string {
-    return "CASE WHEN COALESCE($alias.monto_cobrado, 0) > 0 THEN $alias.monto_cobrado ELSE $alias.monto_cobrar END";
+    return "CASE
+                WHEN COALESCE($alias.forma_cobro, 'efectivo') = 'cuenta_corriente'
+                     AND COALESCE($alias.origen, 'manual') <> 'cobro_ctacte_chofer'
+                THEN COALESCE($alias.monto_cobrado, 0)
+                WHEN COALESCE($alias.monto_cobrado, 0) > 0 THEN $alias.monto_cobrado
+                ELSE COALESCE($alias.monto_cobrar, 0)
+            END";
 }
 
 function sqlMontoTotalRendicionReparto(string $alias = 'vc'): string {
     return "CASE WHEN COALESCE($alias.total, 0) > 0 THEN $alias.total ELSE " . sqlMontoPendienteRendicionReparto($alias) . " END";
 }
 
+function asegurarTablaRendicionesChoferMysqli(mysqli $conn): void {
+    static $ok = false;
+    if ($ok) {
+        return;
+    }
+
+    $conn->query("CREATE TABLE IF NOT EXISTS balmanz_rendiciones_chofer (
+        id_rendicion INT NOT NULL AUTO_INCREMENT,
+        id_turno_caja INT NOT NULL DEFAULT 0,
+        id_cajero INT NOT NULL DEFAULT 0,
+        nombre_cajero VARCHAR(180) DEFAULT NULL,
+        id_chofer INT NOT NULL DEFAULT 0,
+        nombre_chofer VARCHAR(180) DEFAULT NULL,
+        id_vehiculo INT NOT NULL DEFAULT 0,
+        patente_vehiculo VARCHAR(80) DEFAULT NULL,
+        descripcion_vehiculo VARCHAR(180) DEFAULT NULL,
+        id_movimiento_caja INT DEFAULT NULL,
+        cantidad_cobros INT NOT NULL DEFAULT 0,
+        cantidad_devoluciones INT NOT NULL DEFAULT 0,
+        monto_caja DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+        total_rendicion DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+        observacion TEXT DEFAULT NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id_rendicion),
+        KEY idx_rend_chofer (id_chofer),
+        KEY idx_rend_vehiculo (id_vehiculo),
+        KEY idx_rend_fecha (created_at),
+        KEY idx_rend_turno (id_turno_caja)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
+
+    $ok = true;
+}
+
+function obtenerHistorialRendicionesChoferMysqli(mysqli $conn, string $fechaDesde = '', string $fechaHasta = '', int $idChofer = 0, int $limit = 100): array {
+    asegurarTablasRepartoAsignacionesMysqli($conn);
+    asegurarTablaRendicionesChoferMysqli($conn);
+
+    $limit = max(1, min(300, $limit));
+    $where = ['1=1'];
+    if ($fechaDesde !== '') {
+        $where[] = "DATE(r.created_at) >= '" . $conn->real_escape_string($fechaDesde) . "'";
+    }
+    if ($fechaHasta !== '') {
+        $where[] = "DATE(r.created_at) <= '" . $conn->real_escape_string($fechaHasta) . "'";
+    }
+    if ($idChofer > 0) {
+        $where[] = 'r.id_chofer = ' . (int)$idChofer;
+    }
+    $whereSql = implode(' AND ', $where);
+
+    $items = [];
+    $res = $conn->query("SELECT r.*,
+            COALESCE(u.nombre, r.nombre_chofer, 'Chofer') AS nombre_chofer_live,
+            COALESCE(v.patente, r.patente_vehiculo, '') AS patente_live,
+            COALESCE(v.descripcion, r.descripcion_vehiculo, '') AS descripcion_live,
+            COALESCE(c.nombre, r.nombre_cajero, 'Cajero') AS nombre_cajero_live
+        FROM balmanz_rendiciones_chofer r
+        LEFT JOIN usuario u ON u.idUsuario = r.id_chofer
+        LEFT JOIN usuario c ON c.idUsuario = r.id_cajero
+        LEFT JOIN vehiculos v ON v.idVehiculo = r.id_vehiculo
+        WHERE $whereSql
+        ORDER BY r.created_at DESC, r.id_rendicion DESC
+        LIMIT $limit");
+    if ($res) {
+        while ($row = $res->fetch_assoc()) {
+            $items[] = [
+                'id_rendicion' => (int)($row['id_rendicion'] ?? 0),
+                'created_at' => (string)($row['created_at'] ?? ''),
+                'id_chofer' => (int)($row['id_chofer'] ?? 0),
+                'nombre_chofer' => (string)($row['nombre_chofer_live'] ?? $row['nombre_chofer'] ?? 'Chofer'),
+                'id_vehiculo' => (int)($row['id_vehiculo'] ?? 0),
+                'patente' => (string)($row['patente_live'] ?? $row['patente_vehiculo'] ?? ''),
+                'descripcion_vehiculo' => (string)($row['descripcion_live'] ?? $row['descripcion_vehiculo'] ?? ''),
+                'id_cajero' => (int)($row['id_cajero'] ?? 0),
+                'nombre_cajero' => (string)($row['nombre_cajero_live'] ?? $row['nombre_cajero'] ?? 'Cajero'),
+                'id_turno_caja' => (int)($row['id_turno_caja'] ?? 0),
+                'id_movimiento_caja' => (int)($row['id_movimiento_caja'] ?? 0),
+                'cantidad_cobros' => (int)($row['cantidad_cobros'] ?? 0),
+                'cantidad_devoluciones' => (int)($row['cantidad_devoluciones'] ?? 0),
+                'monto_caja' => round((float)($row['monto_caja'] ?? 0), 2),
+                'total_rendicion' => round((float)($row['total_rendicion'] ?? 0), 2),
+                'observacion' => (string)($row['observacion'] ?? ''),
+            ];
+        }
+    }
+
+    // Fallback: movimientos de caja antiguos sin fila en historial
+    if (empty($items) || ($fechaDesde === '' && $fechaHasta === '' && $idChofer <= 0 && count($items) < 20)) {
+        asegurarTablaMovimientosCajaMysqli($conn);
+        $whereMov = ["m.referencia = 'rendicion_chofer'", "m.estado = 'confirmado'"];
+        if ($fechaDesde !== '') {
+            $whereMov[] = "DATE(m.created_at) >= '" . $conn->real_escape_string($fechaDesde) . "'";
+        }
+        if ($fechaHasta !== '') {
+            $whereMov[] = "DATE(m.created_at) <= '" . $conn->real_escape_string($fechaHasta) . "'";
+        }
+        $whereMovSql = implode(' AND ', $whereMov);
+        $idsExistentes = [];
+        foreach ($items as $it) {
+            $idMov = (int)($it['id_movimiento_caja'] ?? 0);
+            if ($idMov > 0) {
+                $idsExistentes[$idMov] = true;
+            }
+        }
+        $resMov = $conn->query("SELECT m.id_movimiento, m.id_turno_caja, m.id_cajero, m.monto, m.descripcion, m.created_at,
+                COALESCE(c.nombre, 'Cajero') AS nombre_cajero
+            FROM balmanz_movimientos_caja m
+            LEFT JOIN usuario c ON c.idUsuario = m.id_cajero
+            WHERE $whereMovSql
+            ORDER BY m.created_at DESC, m.id_movimiento DESC
+            LIMIT $limit");
+        if ($resMov) {
+            while ($row = $resMov->fetch_assoc()) {
+                $idMov = (int)($row['id_movimiento'] ?? 0);
+                if ($idMov > 0 && isset($idsExistentes[$idMov])) {
+                    continue;
+                }
+                $desc = (string)($row['descripcion'] ?? '');
+                $idChoferMov = 0;
+                $nombreChoferMov = 'Chofer';
+                if (preg_match('/Rendici[oó]n chofer #(\d+)\s+([^\·]+)/u', $desc, $m)) {
+                    $idChoferMov = (int)$m[1];
+                    $nombreChoferMov = trim($m[2]);
+                }
+                if ($idChofer > 0 && $idChoferMov !== $idChofer) {
+                    continue;
+                }
+                $patente = '';
+                if (preg_match('/Veh[ií]culo\s+([^\·]+)/u', $desc, $mv)) {
+                    $patente = trim($mv[1]);
+                }
+                $items[] = [
+                    'id_rendicion' => 0,
+                    'id_movimiento_caja' => $idMov,
+                    'created_at' => (string)($row['created_at'] ?? ''),
+                    'id_chofer' => $idChoferMov,
+                    'nombre_chofer' => $nombreChoferMov,
+                    'id_vehiculo' => 0,
+                    'patente' => $patente,
+                    'descripcion_vehiculo' => '',
+                    'id_cajero' => (int)($row['id_cajero'] ?? 0),
+                    'nombre_cajero' => (string)($row['nombre_cajero'] ?? 'Cajero'),
+                    'id_turno_caja' => (int)($row['id_turno_caja'] ?? 0),
+                    'cantidad_cobros' => 0,
+                    'cantidad_devoluciones' => 0,
+                    'monto_caja' => round((float)($row['monto'] ?? 0), 2),
+                    'total_rendicion' => round((float)($row['monto'] ?? 0), 2),
+                    'observacion' => $desc,
+                    'legacy' => true,
+                ];
+            }
+        }
+        usort($items, static function ($a, $b) {
+            return strcmp((string)($b['created_at'] ?? ''), (string)($a['created_at'] ?? ''));
+        });
+        $items = array_slice($items, 0, $limit);
+    }
+
+    return $items;
+}
+
+function obtenerDetalleHistorialRendicionChoferMysqli(mysqli $conn, int $idRendicion): array {
+    asegurarTablasRepartoAsignacionesMysqli($conn);
+    asegurarTablaRendicionesChoferMysqli($conn);
+
+    if ($idRendicion <= 0) {
+        throw new Exception('Rendición inválida');
+    }
+
+    $res = $conn->query("SELECT r.*,
+            COALESCE(u.nombre, r.nombre_chofer, 'Chofer') AS nombre_chofer_live,
+            COALESCE(c.nombre, r.nombre_cajero, 'Cajero') AS nombre_cajero_live,
+            COALESCE(v.patente, r.patente_vehiculo, '') AS patente_live,
+            COALESCE(v.descripcion, r.descripcion_vehiculo, '') AS descripcion_live
+        FROM balmanz_rendiciones_chofer r
+        LEFT JOIN usuario u ON u.idUsuario = r.id_chofer
+        LEFT JOIN usuario c ON c.idUsuario = r.id_cajero
+        LEFT JOIN vehiculos v ON v.idVehiculo = r.id_vehiculo
+        WHERE r.id_rendicion = $idRendicion
+        LIMIT 1");
+    if (!$res || $res->num_rows === 0) {
+        throw new Exception('No se encontró la rendición');
+    }
+    $header = $res->fetch_assoc();
+
+    $cobros = [];
+    $devoluciones = [];
+    $idsVentas = [];
+    $resItems = $conn->query("SELECT idVentaConductor, fecha, cliente, total, forma_cobro, monto_cobrar, monto_cobrado,
+            estado_entrega, entregado_at, cobrado_at, rendido_at, devuelto_at, motivo_no_entrega,
+            numero_venta_balmanz, venta_id_balmanz, direccion_entrega, telefono_cliente, nota, origen
+        FROM ventas_chofer
+        WHERE id_rendicion = $idRendicion
+        ORDER BY COALESCE(rendido_at, cobrado_at, entregado_at, fecha) ASC, idVentaConductor ASC");
+    if ($resItems) {
+        while ($row = $resItems->fetch_assoc()) {
+            $idVenta = (int)($row['idVentaConductor'] ?? 0);
+            if ($idVenta > 0) {
+                $idsVentas[$idVenta] = $idVenta;
+            }
+            $item = [
+                'idVentaConductor' => $idVenta,
+                'fecha' => (string)($row['fecha'] ?? ''),
+                'cliente' => (string)($row['cliente'] ?? ''),
+                'total' => round((float)($row['total'] ?? 0), 2),
+                'forma_cobro' => (string)($row['forma_cobro'] ?? 'efectivo'),
+                'monto_cobrar' => round((float)($row['monto_cobrar'] ?? 0), 2),
+                'monto_cobrado' => round((float)($row['monto_cobrado'] ?? 0), 2),
+                'estado_entrega' => (string)($row['estado_entrega'] ?? ''),
+                'entregado_at' => (string)($row['entregado_at'] ?? ''),
+                'cobrado_at' => (string)($row['cobrado_at'] ?? ''),
+                'rendido_at' => (string)($row['rendido_at'] ?? ''),
+                'devuelto_at' => (string)($row['devuelto_at'] ?? ''),
+                'motivo_no_entrega' => (string)($row['motivo_no_entrega'] ?? ''),
+                'numero_venta_balmanz' => (int)($row['numero_venta_balmanz'] ?? 0),
+                'venta_id_balmanz' => (string)($row['venta_id_balmanz'] ?? ''),
+                'direccion_entrega' => (string)($row['direccion_entrega'] ?? ''),
+                'telefono_cliente' => (string)($row['telefono_cliente'] ?? ''),
+                'nota' => (string)($row['nota'] ?? ''),
+                'origen' => (string)($row['origen'] ?? ''),
+                'detalle' => [],
+            ];
+            if ((string)($row['estado_entrega'] ?? '') === 'devuelto') {
+                $devoluciones[] = $item;
+            } else {
+                $cobros[] = $item;
+            }
+        }
+    }
+
+    $detallesPorVenta = [];
+    if (!empty($idsVentas)) {
+        $idsSql = implode(',', array_map('intval', array_values($idsVentas)));
+        $resDet = $conn->query("SELECT idVentaConductor, codigo_producto, nombre_producto, cantidad, precio, subtotal
+            FROM detalle_venta_chofer
+            WHERE idVentaConductor IN ($idsSql)
+            ORDER BY idVentaConductor ASC, idDetalleVentaConductor ASC");
+        if ($resDet) {
+            while ($rowDet = $resDet->fetch_assoc()) {
+                $idVenta = (int)($rowDet['idVentaConductor'] ?? 0);
+                if ($idVenta <= 0) {
+                    continue;
+                }
+                if (!isset($detallesPorVenta[$idVenta])) {
+                    $detallesPorVenta[$idVenta] = [];
+                }
+                $detallesPorVenta[$idVenta][] = [
+                    'codigo_producto' => (string)($rowDet['codigo_producto'] ?? ''),
+                    'nombre_producto' => (string)($rowDet['nombre_producto'] ?? 'Producto'),
+                    'cantidad' => round((float)($rowDet['cantidad'] ?? 0), 3),
+                    'precio' => round((float)($rowDet['precio'] ?? 0), 2),
+                    'subtotal' => round((float)($rowDet['subtotal'] ?? 0), 2),
+                ];
+            }
+        }
+    }
+
+    $attachDetalle = static function (array $items) use ($detallesPorVenta): array {
+        foreach ($items as &$item) {
+            $idVenta = (int)($item['idVentaConductor'] ?? 0);
+            $item['detalle'] = $detallesPorVenta[$idVenta] ?? [];
+        }
+        unset($item);
+        return $items;
+    };
+    $cobros = $attachDetalle($cobros);
+    $devoluciones = $attachDetalle($devoluciones);
+
+    $totalEfectivo = 0.0;
+    $totalCtaCte = 0.0;
+    foreach ($cobros as $cobro) {
+        $monto = round((float)(((float)($cobro['monto_cobrado'] ?? 0)) > 0
+            ? ($cobro['monto_cobrado'] ?? 0)
+            : (((float)($cobro['monto_cobrar'] ?? 0)) > 0 ? ($cobro['monto_cobrar'] ?? 0) : ($cobro['total'] ?? 0))), 2);
+        if (strtolower(trim((string)($cobro['forma_cobro'] ?? 'efectivo'))) === 'cuenta_corriente') {
+            $totalCtaCte += round((float)($cobro['total'] ?? $monto), 2);
+        } else {
+            $totalEfectivo += $monto;
+        }
+    }
+
+    return [
+        'rendicion' => [
+            'id_rendicion' => (int)($header['id_rendicion'] ?? 0),
+            'created_at' => (string)($header['created_at'] ?? ''),
+            'id_chofer' => (int)($header['id_chofer'] ?? 0),
+            'nombre_chofer' => (string)($header['nombre_chofer_live'] ?? $header['nombre_chofer'] ?? 'Chofer'),
+            'id_vehiculo' => (int)($header['id_vehiculo'] ?? 0),
+            'patente' => (string)($header['patente_live'] ?? $header['patente_vehiculo'] ?? ''),
+            'descripcion_vehiculo' => (string)($header['descripcion_live'] ?? $header['descripcion_vehiculo'] ?? ''),
+            'id_cajero' => (int)($header['id_cajero'] ?? 0),
+            'nombre_cajero' => (string)($header['nombre_cajero_live'] ?? $header['nombre_cajero'] ?? 'Cajero'),
+            'id_turno_caja' => (int)($header['id_turno_caja'] ?? 0),
+            'cantidad_cobros' => (int)($header['cantidad_cobros'] ?? 0),
+            'cantidad_devoluciones' => (int)($header['cantidad_devoluciones'] ?? 0),
+            'monto_caja' => round((float)($header['monto_caja'] ?? 0), 2),
+            'total_rendicion' => round((float)($header['total_rendicion'] ?? 0), 2),
+            'total_efectivo' => round($totalEfectivo, 2),
+            'total_ctacte' => round($totalCtaCte, 2),
+            'observacion' => (string)($header['observacion'] ?? ''),
+            'id_movimiento_caja' => (int)($header['id_movimiento_caja'] ?? 0),
+        ],
+        'cobros' => $cobros,
+        'devoluciones' => $devoluciones,
+    ];
+}
+
 function sqlCondicionItemsRendicionReparto(string $alias = 'vc'): string {
-    return "COALESCE($alias.estado_entrega, 'pendiente') <> 'devuelto'
+    return "COALESCE($alias.estado_entrega, 'pendiente') NOT IN ('devuelto', 'en_caja', 'cancelado')
             AND $alias.rendido_at IS NULL
             AND COALESCE($alias.entregado_at, $alias.cobrado_at) IS NOT NULL";
 }
 
+function sqlCondicionOrigenRendicionReparto(string $alias = 'vc'): string {
+    return "COALESCE($alias.origen, 'manual') IN ('cajero_balmanz', 'cobro_ctacte_chofer')";
+}
+
 function sqlCondicionPendienteRendicionReparto(string $alias = 'vc'): string {
-    return "COALESCE($alias.estado_entrega, 'pendiente') <> 'devuelto'
+    return "COALESCE($alias.estado_entrega, 'pendiente') NOT IN ('devuelto', 'en_caja', 'cancelado')
             AND $alias.rendido_at IS NULL
-            AND COALESCE($alias.forma_cobro, 'efectivo') = 'efectivo'
             AND (
-                ($alias.cobrado_at IS NOT NULL AND COALESCE($alias.monto_cobrado, 0) > 0)
-                OR ($alias.entregado_at IS NOT NULL AND COALESCE($alias.monto_cobrar, 0) > 0)
+                (
+                    COALESCE($alias.forma_cobro, 'efectivo') = 'efectivo'
+                    AND (
+                        ($alias.cobrado_at IS NOT NULL AND COALESCE($alias.monto_cobrado, 0) > 0)
+                        OR ($alias.entregado_at IS NOT NULL AND COALESCE($alias.monto_cobrar, 0) > 0)
+                    )
+                )
+                OR (
+                    COALESCE($alias.forma_cobro, 'efectivo') = 'cuenta_corriente'
+                    AND $alias.cobrado_at IS NOT NULL
+                    AND COALESCE($alias.monto_cobrado, 0) > 0
+                )
             )";
+}
+
+function sqlVehiculoEfectivoIdReparto(string $aliasVenta = 'vc', string $aliasVehiculoFila = 'vf', string $aliasVehiculoChofer = 'va'): string {
+    return "CASE
+                WHEN COALESCE($aliasVehiculoFila.idUsuarioChoferAsignado, 0) <> $aliasVenta.idUsuarioChofer
+                 AND COALESCE($aliasVehiculoChofer.idVehiculo, 0) > 0
+                THEN $aliasVehiculoChofer.idVehiculo
+                ELSE $aliasVenta.idVehiculo
+            END";
+}
+
+function sqlVehiculoEfectivoPatenteReparto(string $aliasVenta = 'vc', string $aliasVehiculoFila = 'vf', string $aliasVehiculoChofer = 'va'): string {
+    return "CASE
+                WHEN COALESCE($aliasVehiculoFila.idUsuarioChoferAsignado, 0) <> $aliasVenta.idUsuarioChofer
+                 AND COALESCE($aliasVehiculoChofer.idVehiculo, 0) > 0
+                THEN COALESCE($aliasVehiculoChofer.patente, '')
+                ELSE COALESCE($aliasVehiculoFila.patente, '')
+            END";
+}
+
+function sqlVehiculoEfectivoDescripcionReparto(string $aliasVenta = 'vc', string $aliasVehiculoFila = 'vf', string $aliasVehiculoChofer = 'va'): string {
+    return "CASE
+                WHEN COALESCE($aliasVehiculoFila.idUsuarioChoferAsignado, 0) <> $aliasVenta.idUsuarioChofer
+                 AND COALESCE($aliasVehiculoChofer.idVehiculo, 0) > 0
+                THEN COALESCE($aliasVehiculoChofer.descripcion, '')
+                ELSE COALESCE($aliasVehiculoFila.descripcion, '')
+            END";
+}
+
+function sqlCondicionVehiculoEfectivoReparto(int $idVehiculo, string $aliasVenta = 'vc', string $aliasVehiculoFila = 'vf', string $aliasVehiculoChofer = 'va'): string {
+    return sqlVehiculoEfectivoIdReparto($aliasVenta, $aliasVehiculoFila, $aliasVehiculoChofer) . ' = ' . (int)$idVehiculo;
 }
 
 function obtenerRendicionesPendientesRepartoMysqli(mysqli $conn): array {
@@ -2740,21 +3781,25 @@ function obtenerRendicionesPendientesRepartoMysqli(mysqli $conn): array {
     $condicionPendiente = sqlCondicionPendienteRendicionReparto('vc');
     $montoPendiente = sqlMontoPendienteRendicionReparto('vc');
     $montoTotalRendicion = sqlMontoTotalRendicionReparto('vc');
+    $vehiculoEfectivoId = sqlVehiculoEfectivoIdReparto('vc', 'vf', 'va');
+    $vehiculoEfectivoPatente = sqlVehiculoEfectivoPatenteReparto('vc', 'vf', 'va');
+    $vehiculoEfectivoDescripcion = sqlVehiculoEfectivoDescripcionReparto('vc', 'vf', 'va');
     $sql = "SELECT
                 vc.idUsuarioChofer,
                 COALESCE(u.nombre, 'Chofer') AS nombre_chofer,
-                vc.idVehiculo,
-                COALESCE(v.patente, '') AS patente,
-                COALESCE(v.descripcion, '') AS descripcion,
+                $vehiculoEfectivoId AS idVehiculo,
+                $vehiculoEfectivoPatente AS patente,
+                $vehiculoEfectivoDescripcion AS descripcion,
                 SUM(CASE WHEN $condicionRendicion THEN 1 ELSE 0 END) AS cantidad_cobros,
                 COALESCE(SUM(CASE WHEN $condicionRendicion THEN $montoTotalRendicion ELSE 0 END), 0) AS total_rendicion,
                 COALESCE(SUM(CASE WHEN $condicionPendiente THEN $montoPendiente ELSE 0 END), 0) AS total_pendiente,
                 MAX(COALESCE(vc.cobrado_at, vc.entregado_at, vc.fecha)) AS ultimo_cobro_at
             FROM ventas_chofer vc
             LEFT JOIN usuario u ON u.idUsuario = vc.idUsuarioChofer
-            LEFT JOIN vehiculos v ON v.idVehiculo = vc.idVehiculo
-            WHERE COALESCE(vc.origen, 'manual') = 'cajero_balmanz'
-            GROUP BY vc.idUsuarioChofer, u.nombre, vc.idVehiculo, v.patente, v.descripcion
+            LEFT JOIN vehiculos vf ON vf.idVehiculo = vc.idVehiculo
+            LEFT JOIN vehiculos va ON va.idUsuarioChoferAsignado = vc.idUsuarioChofer
+            WHERE " . sqlCondicionOrigenRendicionReparto('vc') . "
+            GROUP BY vc.idUsuarioChofer, u.nombre, $vehiculoEfectivoId, $vehiculoEfectivoPatente, $vehiculoEfectivoDescripcion
             HAVING total_rendicion > 0
             ORDER BY nombre_chofer ASC, patente ASC, vc.idVehiculo ASC";
     $res = $conn->query($sql);
@@ -2783,29 +3828,34 @@ function obtenerPanelRendicionRepartoMysqli(mysqli $conn): array {
     $items = [];
     $condicionRendicion = sqlCondicionItemsRendicionReparto('vc');
     $condicionPendiente = sqlCondicionPendienteRendicionReparto('vc');
-        $montoPendiente = sqlMontoPendienteRendicionReparto('vc');
+    $montoPendiente = sqlMontoPendienteRendicionReparto('vc');
     $montoTotalRendicion = sqlMontoTotalRendicionReparto('vc');
+    $vehiculoEfectivoId = sqlVehiculoEfectivoIdReparto('vc', 'vf', 'va');
+    $vehiculoEfectivoPatente = sqlVehiculoEfectivoPatenteReparto('vc', 'vf', 'va');
+    $vehiculoEfectivoDescripcion = sqlVehiculoEfectivoDescripcionReparto('vc', 'vf', 'va');
     $sql = "SELECT
                 vc.idUsuarioChofer,
                 COALESCE(u.nombre, 'Chofer') AS nombre_chofer,
-                vc.idVehiculo,
-                COALESCE(v.patente, '') AS patente,
-                COALESCE(v.descripcion, '') AS descripcion,
+                $vehiculoEfectivoId AS idVehiculo,
+                $vehiculoEfectivoPatente AS patente,
+                $vehiculoEfectivoDescripcion AS descripcion,
                 SUM(CASE WHEN $condicionRendicion THEN 1 ELSE 0 END) AS cantidad_cobros,
                 COALESCE(SUM(CASE WHEN $condicionRendicion THEN $montoTotalRendicion ELSE 0 END), 0) AS total_rendicion,
                                 COALESCE(SUM(CASE WHEN $condicionPendiente THEN $montoPendiente ELSE 0 END), 0) AS total_pendiente,
-                SUM(CASE
-                      WHEN COALESCE(vc.estado_entrega, 'pendiente') = 'devuelto' THEN 0
+                    SUM(CASE
+                        WHEN COALESCE(vc.estado_entrega, 'pendiente') IN ('devuelto', 'en_caja', 'cancelado') THEN 0
                                             ELSE CASE WHEN vc.entregado_at IS NULL THEN 1 ELSE 0 END
                     END) AS pedidos_abiertos,
-                SUM(CASE WHEN COALESCE(vc.estado_entrega, 'pendiente') = 'devuelto' THEN 1 ELSE 0 END) AS devoluciones,
-                                MAX(COALESCE(vc.cobrado_at, vc.entregado_at, vc.devuelto_at, vc.fecha)) AS ultimo_movimiento_at
+                SUM(CASE WHEN COALESCE(vc.estado_entrega, 'pendiente') = 'devuelto' AND vc.rendido_at IS NULL THEN 1 ELSE 0 END) AS devoluciones,
+                SUM(CASE WHEN COALESCE(vc.estado_entrega, 'pendiente') = 'devuelto' AND vc.rendido_at IS NOT NULL AND COALESCE(vc.id_rendicion, 0) = 0 THEN 1 ELSE 0 END) AS devoluciones_cerradas,
+                                MAX(COALESCE(vc.rendido_at, vc.cobrado_at, vc.entregado_at, vc.devuelto_at, vc.fecha)) AS ultimo_movimiento_at
             FROM ventas_chofer vc
             LEFT JOIN usuario u ON u.idUsuario = vc.idUsuarioChofer
-            LEFT JOIN vehiculos v ON v.idVehiculo = vc.idVehiculo
-            WHERE COALESCE(vc.origen, 'manual') = 'cajero_balmanz'
-            GROUP BY vc.idUsuarioChofer, u.nombre, vc.idVehiculo, v.patente, v.descripcion
-            HAVING cantidad_cobros > 0 OR pedidos_abiertos > 0 OR devoluciones > 0
+            LEFT JOIN vehiculos vf ON vf.idVehiculo = vc.idVehiculo
+            LEFT JOIN vehiculos va ON va.idUsuarioChoferAsignado = vc.idUsuarioChofer
+            WHERE " . sqlCondicionOrigenRendicionReparto('vc') . "
+            GROUP BY vc.idUsuarioChofer, u.nombre, $vehiculoEfectivoId, $vehiculoEfectivoPatente, $vehiculoEfectivoDescripcion
+            HAVING cantidad_cobros > 0 OR pedidos_abiertos > 0 OR devoluciones > 0 OR devoluciones_cerradas > 0
             ORDER BY nombre_chofer ASC, patente ASC, vc.idVehiculo ASC";
     $res = $conn->query($sql);
     if ($res) {
@@ -2821,6 +3871,7 @@ function obtenerPanelRendicionRepartoMysqli(mysqli $conn): array {
                 'total_pendiente' => round((float)($row['total_pendiente'] ?? 0), 2),
                 'pedidos_abiertos' => (int)($row['pedidos_abiertos'] ?? 0),
                 'devoluciones' => (int)($row['devoluciones'] ?? 0),
+                'devoluciones_cerradas' => (int)($row['devoluciones_cerradas'] ?? 0),
                 'ultimo_movimiento_at' => (string)($row['ultimo_movimiento_at'] ?? ''),
             ];
         }
@@ -2848,6 +3899,7 @@ function obtenerDetalleRendicionChoferMysqli(mysqli $conn, int $idChofer, int $i
         $vehiculo = $vehiculoRes->fetch_assoc();
     }
 
+    $condicionVehiculoEfectivo = sqlCondicionVehiculoEfectivoReparto($idVehiculo, 'vc', 'vf', 'va');
     $baseSql = "
         SELECT
             vc.idVentaConductor,
@@ -2867,11 +3919,14 @@ function obtenerDetalleRendicionChoferMysqli(mysqli $conn, int $idChofer, int $i
             vc.monto_cobrado,
             vc.rendido_at,
             vc.devuelto_at,
-            vc.motivo_no_entrega
+            vc.motivo_no_entrega,
+            vc.origen
         FROM ventas_chofer vc
+                LEFT JOIN vehiculos vf ON vf.idVehiculo = vc.idVehiculo
+                LEFT JOIN vehiculos va ON va.idUsuarioChoferAsignado = vc.idUsuarioChofer
         WHERE vc.idUsuarioChofer = $idChofer
-          AND vc.idVehiculo = $idVehiculo
-          AND COALESCE(vc.origen, 'manual') = 'cajero_balmanz'";
+                    AND $condicionVehiculoEfectivo
+          AND " . sqlCondicionOrigenRendicionReparto('vc');
 
     $condicionRendicion = sqlCondicionItemsRendicionReparto('vc');
 
@@ -2887,7 +3942,7 @@ function obtenerDetalleRendicionChoferMysqli(mysqli $conn, int $idChofer, int $i
 
     $pedidosAbiertos = [];
     $resPend = $conn->query($baseSql . "
-          AND COALESCE(vc.estado_entrega, 'pendiente') <> 'devuelto'
+          AND COALESCE(vc.estado_entrega, 'pendiente') NOT IN ('devuelto', 'en_caja', 'cancelado')
                     AND vc.entregado_at IS NULL
         ORDER BY vc.fecha DESC, vc.idVentaConductor DESC");
     if ($resPend) {
@@ -2898,7 +3953,8 @@ function obtenerDetalleRendicionChoferMysqli(mysqli $conn, int $idChofer, int $i
 
     $devoluciones = [];
     $resDev = $conn->query($baseSql . "
-          AND COALESCE(vc.estado_entrega, 'pendiente') = 'devuelto'
+                    AND COALESCE(vc.estado_entrega, 'pendiente') = 'devuelto'
+                    AND vc.rendido_at IS NULL
         ORDER BY COALESCE(vc.devuelto_at, vc.fecha) DESC, vc.idVentaConductor DESC
         LIMIT 100");
     if ($resDev) {
@@ -2907,9 +3963,24 @@ function obtenerDetalleRendicionChoferMysqli(mysqli $conn, int $idChofer, int $i
         }
     }
 
+    // Historial del panel: solo devoluciones confirmadas de la rendición abierta (aún sin id_rendicion).
+    // Al cerrar la rendición se archivan y dejan de listarse acá.
+    $devolucionesCerradas = [];
+    $resDevCerradas = $conn->query($baseSql . "
+          AND COALESCE(vc.estado_entrega, 'pendiente') = 'devuelto'
+          AND vc.rendido_at IS NOT NULL
+          AND COALESCE(vc.id_rendicion, 0) = 0
+        ORDER BY COALESCE(vc.rendido_at, vc.devuelto_at, vc.fecha) DESC, vc.idVentaConductor DESC
+        LIMIT 100");
+    if ($resDevCerradas) {
+        while ($row = $resDevCerradas->fetch_assoc()) {
+            $devolucionesCerradas[] = $row;
+        }
+    }
+
     $detallesPorVenta = [];
     $ids = [];
-    foreach (array_merge($cobros, $pedidosAbiertos, $devoluciones) as $row) {
+    foreach (array_merge($cobros, $pedidosAbiertos, $devoluciones, $devolucionesCerradas) as $row) {
         $idVentaConductor = (int)($row['idVentaConductor'] ?? 0);
         if ($idVentaConductor > 0) {
             $ids[$idVentaConductor] = $idVentaConductor;
@@ -2937,26 +4008,37 @@ function obtenerDetalleRendicionChoferMysqli(mysqli $conn, int $idChofer, int $i
 
     $normalizarFila = function (array $row) use ($detallesPorVenta) {
         $idVentaConductor = (int)($row['idVentaConductor'] ?? 0);
+        $formaCobro = strtolower(trim((string)($row['forma_cobro'] ?? 'efectivo')));
+        $origen = strtolower(trim((string)($row['origen'] ?? 'manual')));
+        $total = round((float)($row['total'] ?? 0), 2);
+        $montoCobrado = round((float)($row['monto_cobrado'] ?? 0), 2);
+        $montoCobrar = round((float)($row['monto_cobrar'] ?? 0), 2);
+        $esCtaCteVenta = ($formaCobro === 'cuenta_corriente' && $origen !== 'cobro_ctacte_chofer');
+        $montoRendir = $esCtaCteVenta
+            ? ($montoCobrado > 0 ? $montoCobrado : 0.0)
+            : round(($montoCobrado > 0 ? $montoCobrado : $montoCobrar), 2);
         return [
             'idVentaConductor' => $idVentaConductor,
             'fecha' => (string)($row['fecha'] ?? ''),
             'venta_id_balmanz' => (string)($row['venta_id_balmanz'] ?? ''),
             'numero_venta_balmanz' => (int)($row['numero_venta_balmanz'] ?? 0),
             'cliente' => (string)($row['cliente'] ?? ''),
-            'total' => round((float)($row['total'] ?? 0), 2),
+            'total' => $total,
             'nota' => (string)($row['nota'] ?? ''),
             'direccion_entrega' => (string)($row['direccion_entrega'] ?? ''),
             'forma_cobro' => (string)($row['forma_cobro'] ?? 'efectivo'),
-            'monto_cobrar' => round((float)($row['monto_cobrar'] ?? 0), 2),
-            'total_rendicion' => round((float)((float)($row['total'] ?? 0) > 0 ? ($row['total'] ?? 0) : (((float)($row['monto_cobrado'] ?? 0)) > 0 ? ($row['monto_cobrado'] ?? 0) : ($row['monto_cobrar'] ?? 0))), 2),
+            'monto_cobrar' => $montoCobrar,
+            'total_rendicion' => $esCtaCteVenta ? $total : $montoRendir,
             'estado_entrega' => (string)($row['estado_entrega'] ?? 'pendiente'),
             'entregado_at' => (string)($row['entregado_at'] ?? ''),
             'cobrado_at' => (string)($row['cobrado_at'] ?? ''),
-            'monto_cobrado' => round((float)($row['monto_cobrado'] ?? 0), 2),
-            'monto_rendir' => round((float)(((float)($row['monto_cobrado'] ?? 0)) > 0 ? ($row['monto_cobrado'] ?? 0) : ($row['monto_cobrar'] ?? 0)), 2),
+            'monto_cobrado' => $montoCobrado,
+            'monto_rendir' => $montoRendir,
             'rendido_at' => (string)($row['rendido_at'] ?? ''),
             'devuelto_at' => (string)($row['devuelto_at'] ?? ''),
+            'cerrado_at' => (string)($row['rendido_at'] ?? ''),
             'motivo_no_entrega' => (string)($row['motivo_no_entrega'] ?? ''),
+            'origen' => (string)($row['origen'] ?? 'manual'),
             'detalle' => $detallesPorVenta[$idVentaConductor] ?? [],
         ];
     };
@@ -2964,24 +4046,34 @@ function obtenerDetalleRendicionChoferMysqli(mysqli $conn, int $idChofer, int $i
     $cobros = array_map($normalizarFila, $cobros);
     $pedidosAbiertos = array_map($normalizarFila, $pedidosAbiertos);
     $devoluciones = array_map($normalizarFila, $devoluciones);
+    $devolucionesCerradas = array_map($normalizarFila, $devolucionesCerradas);
 
     $resumenEfectivo = array_reduce($cobros, function ($carry, $item) {
-        if (strtolower(trim((string)($item['forma_cobro'] ?? 'efectivo'))) === 'cuenta_corriente') {
+        $monto = round((float)($item['monto_rendir'] ?? 0), 2);
+        if ($monto <= 0) {
             return $carry;
         }
         $carry['cantidad']++;
-        $carry['monto'] += (float)($item['monto_rendir'] ?? 0);
+        $carry['monto'] += $monto;
         return $carry;
     }, ['cantidad' => 0, 'monto' => 0.0]);
     $resumenCuentaCorriente = array_reduce($cobros, function ($carry, $item) {
         if (strtolower(trim((string)($item['forma_cobro'] ?? 'efectivo'))) !== 'cuenta_corriente') {
             return $carry;
         }
+        if (strtolower(trim((string)($item['origen'] ?? 'manual'))) === 'cobro_ctacte_chofer') {
+            return $carry;
+        }
+        $carry['cantidad']++;
+        $carry['monto'] += (float)($item['total'] ?? $item['total_rendicion'] ?? 0);
+        return $carry;
+    }, ['cantidad' => 0, 'monto' => 0.0]);
+    $resumenDevoluciones = array_reduce($devoluciones, function ($carry, $item) {
         $carry['cantidad']++;
         $carry['monto'] += (float)($item['total_rendicion'] ?? 0);
         return $carry;
     }, ['cantidad' => 0, 'monto' => 0.0]);
-    $resumenDevoluciones = array_reduce($devoluciones, function ($carry, $item) {
+    $resumenDevolucionesCerradas = array_reduce($devolucionesCerradas, function ($carry, $item) {
         $carry['cantidad']++;
         $carry['monto'] += (float)($item['total_rendicion'] ?? 0);
         return $carry;
@@ -2999,12 +4091,8 @@ function obtenerDetalleRendicionChoferMysqli(mysqli $conn, int $idChofer, int $i
         ],
         'resumen' => [
             'cantidad_cobros' => count($cobros),
-            'total_rendicion' => round(array_reduce($cobros, function ($carry, $item) {
-                return $carry + (float)($item['total_rendicion'] ?? 0);
-            }, 0.0), 2),
-            'total_pendiente' => round(array_reduce($cobros, function ($carry, $item) {
-                return $carry + (float)($item['monto_rendir'] ?? 0);
-            }, 0.0), 2),
+            'total_rendicion' => round((float)($resumenEfectivo['monto'] ?? 0), 2),
+            'total_pendiente' => round((float)($resumenEfectivo['monto'] ?? 0), 2),
             'cantidad_efectivo' => (int)($resumenEfectivo['cantidad'] ?? 0),
             'total_efectivo' => round((float)($resumenEfectivo['monto'] ?? 0), 2),
             'cantidad_ctacte' => (int)($resumenCuentaCorriente['cantidad'] ?? 0),
@@ -3012,10 +4100,13 @@ function obtenerDetalleRendicionChoferMysqli(mysqli $conn, int $idChofer, int $i
             'pedidos_abiertos' => count($pedidosAbiertos),
             'devoluciones' => count($devoluciones),
             'total_devoluciones' => round((float)($resumenDevoluciones['monto'] ?? 0), 2),
+            'devoluciones_cerradas' => count($devolucionesCerradas),
+            'total_devoluciones_cerradas' => round((float)($resumenDevolucionesCerradas['monto'] ?? 0), 2),
         ],
         'cobros_pendientes' => $cobros,
         'pedidos_abiertos' => $pedidosAbiertos,
         'devoluciones' => $devoluciones,
+        'devoluciones_cerradas' => $devolucionesCerradas,
     ];
 }
 
@@ -3033,7 +4124,18 @@ function marcarVentaChoferComoDevueltaMysqli(mysqli $conn, int $idVentaConductor
 
     $conn->begin_transaction();
     try {
-        $res = $conn->query("SELECT idVentaConductor, cliente, numero_venta_balmanz, venta_id_balmanz, cobrado_at, estado_entrega FROM ventas_chofer WHERE idVentaConductor = $idVentaConductor AND idUsuarioChofer = $idChofer AND idVehiculo = $idVehiculo LIMIT 1 FOR UPDATE");
+                $condicionVehiculoEfectivo = sqlCondicionVehiculoEfectivoReparto($idVehiculo, 'ventas_chofer', 'vf', 'va');
+                $res = $conn->query("SELECT ventas_chofer.idVentaConductor, ventas_chofer.id_cliente, ventas_chofer.cliente,
+                        ventas_chofer.numero_venta_balmanz, ventas_chofer.venta_id_balmanz, ventas_chofer.forma_cobro,
+                        ventas_chofer.monto_cobrar, ventas_chofer.total, ventas_chofer.cobrado_at,
+                        ventas_chofer.estado_entrega, ventas_chofer.ctacte_registrada_at, ventas_chofer.stock_restaurado_at
+                        FROM ventas_chofer
+                        LEFT JOIN vehiculos vf ON vf.idVehiculo = ventas_chofer.idVehiculo
+                        LEFT JOIN vehiculos va ON va.idUsuarioChoferAsignado = ventas_chofer.idUsuarioChofer
+                        WHERE ventas_chofer.idVentaConductor = $idVentaConductor
+                            AND ventas_chofer.idUsuarioChofer = $idChofer
+                            AND $condicionVehiculoEfectivo
+                        LIMIT 1 FOR UPDATE");
         if (!$res || $res->num_rows === 0) {
             throw new Exception('No se encontró el pedido para marcar como devolución');
         }
@@ -3045,8 +4147,60 @@ function marcarVentaChoferComoDevueltaMysqli(mysqli $conn, int $idVentaConductor
             throw new Exception('Ese pedido ya estaba marcado como devolución');
         }
 
+        $idCliente = (int)($venta['id_cliente'] ?? 0);
+        $formaCobro = trim((string)($venta['forma_cobro'] ?? 'efectivo'));
+        $montoCobrar = round((float)($venta['monto_cobrar'] ?? 0), 2);
+        if ($montoCobrar <= 0) {
+            $montoCobrar = round((float)($venta['total'] ?? 0), 2);
+        }
+        $ventaIdBalmanz = trim((string)($venta['venta_id_balmanz'] ?? ''));
+        $numeroVentaBalmanz = (int)($venta['numero_venta_balmanz'] ?? 0);
+        $ctacteRegistrada = !empty($venta['ctacte_registrada_at']);
+        $stockYaRestaurado = !empty($venta['stock_restaurado_at']);
+        $montoCtaCteRevertido = 0.0;
+        $stockRestaurado = [];
+
+        // Reverso de CC si la venta a cuenta corriente ya había cargado el debe
+        if ($ctacteRegistrada && $formaCobro === 'cuenta_corriente' && $idCliente > 0 && $montoCobrar > 0) {
+            $resClienteLock = $conn->query("SELECT idCliente, COALESCE(saldoCtaCte,0) AS saldoCtaCte FROM clientes WHERE idCliente = $idCliente LIMIT 1 FOR UPDATE");
+            if (!$resClienteLock || $resClienteLock->num_rows === 0) {
+                throw new Exception('Cliente no encontrado para revertir la cuenta corriente');
+            }
+            $montoSql = number_format($montoCobrar, 2, '.', '');
+            $conn->query("UPDATE clientes SET saldoCtaCte = ROUND(COALESCE(saldoCtaCte,0) - $montoSql, 2) WHERE idCliente = $idCliente LIMIT 1");
+            $conceptoCta = 'Devolución reparto venta #' . $numeroVentaBalmanz;
+            if ($motivo !== '') {
+                $conceptoCta .= ' - ' . $motivo;
+            }
+            registrarMovimientoCtaCteMysqli(
+                $conn,
+                $idCliente,
+                0,
+                $montoCobrar,
+                $conceptoCta,
+                'reparto_devolucion',
+                $ventaIdBalmanz !== '' ? $ventaIdBalmanz : ('DEV-' . $numeroVentaBalmanz)
+            );
+            $montoCtaCteRevertido = $montoCobrar;
+            $ctacteRegistrada = false;
+        }
+
+        if (!$stockYaRestaurado) {
+            $stockRestaurado = restaurarStockCancelacionRepartoMysqli($conn, $idVentaConductor, $ventaIdBalmanz, 0);
+            $stockYaRestaurado = true;
+        }
+
         $motivoSql = "'" . $conn->real_escape_string($motivo) . "'";
-        $conn->query("UPDATE ventas_chofer SET estado_entrega = 'devuelto', devuelto_at = NOW(), motivo_no_entrega = $motivoSql WHERE idVentaConductor = $idVentaConductor LIMIT 1");
+        $ctacteSql = $ctacteRegistrada ? 'ctacte_registrada_at' : 'NULL';
+        $stockSql = $stockYaRestaurado ? 'NOW()' : 'NULL';
+        $conn->query("UPDATE ventas_chofer
+            SET estado_entrega = 'devuelto',
+                devuelto_at = NOW(),
+                motivo_no_entrega = $motivoSql,
+                ctacte_registrada_at = $ctacteSql,
+                stock_restaurado_at = $stockSql
+            WHERE idVentaConductor = $idVentaConductor
+            LIMIT 1");
         if ($conn->affected_rows <= 0) {
             throw new Exception('No se pudo marcar la devolución');
         }
@@ -3055,10 +4209,697 @@ function marcarVentaChoferComoDevueltaMysqli(mysqli $conn, int $idVentaConductor
         return [
             'idVentaConductor' => $idVentaConductor,
             'cliente' => (string)($venta['cliente'] ?? ''),
-            'numero_venta_balmanz' => (int)($venta['numero_venta_balmanz'] ?? 0),
-            'venta_id_balmanz' => (string)($venta['venta_id_balmanz'] ?? ''),
+            'numero_venta_balmanz' => $numeroVentaBalmanz,
+            'venta_id_balmanz' => $ventaIdBalmanz,
             'motivo_no_entrega' => $motivo,
             'estado_entrega' => 'devuelto',
+            'monto_ctacte_revertido' => round($montoCtaCteRevertido, 2),
+            'stock_restaurado' => $stockRestaurado,
+        ];
+    } catch (Exception $e) {
+        $conn->rollback();
+        throw $e;
+    }
+}
+
+function cerrarDevolucionChoferMysqli(mysqli $conn, int $idVentaConductor, int $idChofer, int $idVehiculo): array {
+    asegurarTablasRepartoAsignacionesMysqli($conn);
+
+    if ($idVentaConductor <= 0 || $idChofer <= 0 || $idVehiculo <= 0) {
+        throw new Exception('Venta, chofer y vehículo son requeridos');
+    }
+
+    $conn->begin_transaction();
+    try {
+        $condicionVehiculoEfectivo = sqlCondicionVehiculoEfectivoReparto($idVehiculo, 'ventas_chofer', 'vf', 'va');
+        $res = $conn->query("SELECT ventas_chofer.idVentaConductor, ventas_chofer.id_cliente, ventas_chofer.cliente,
+                ventas_chofer.numero_venta_balmanz, ventas_chofer.venta_id_balmanz, ventas_chofer.forma_cobro,
+                ventas_chofer.monto_cobrar, ventas_chofer.total, ventas_chofer.estado_entrega,
+                ventas_chofer.rendido_at, ventas_chofer.ctacte_registrada_at, ventas_chofer.stock_restaurado_at,
+                ventas_chofer.motivo_no_entrega
+                FROM ventas_chofer
+                LEFT JOIN vehiculos vf ON vf.idVehiculo = ventas_chofer.idVehiculo
+                LEFT JOIN vehiculos va ON va.idUsuarioChoferAsignado = ventas_chofer.idUsuarioChofer
+                WHERE ventas_chofer.idVentaConductor = $idVentaConductor
+                    AND ventas_chofer.idUsuarioChofer = $idChofer
+                    AND $condicionVehiculoEfectivo
+                LIMIT 1 FOR UPDATE");
+        if (!$res || $res->num_rows === 0) {
+            throw new Exception('No se encontró la devolución para cerrar');
+        }
+        $venta = $res->fetch_assoc();
+        if ((string)($venta['estado_entrega'] ?? '') !== 'devuelto') {
+            throw new Exception('Ese pedido no está marcado como devolución');
+        }
+        if (!empty($venta['rendido_at'])) {
+            throw new Exception('Esa devolución ya fue cerrada');
+        }
+
+        // Seguridad: si quedó marcada como devolución sin revertir CC (datos previos), revertir ahora
+        $idCliente = (int)($venta['id_cliente'] ?? 0);
+        $formaCobro = trim((string)($venta['forma_cobro'] ?? 'efectivo'));
+        $montoCobrar = round((float)($venta['monto_cobrar'] ?? 0), 2);
+        if ($montoCobrar <= 0) {
+            $montoCobrar = round((float)($venta['total'] ?? 0), 2);
+        }
+        $ventaIdBalmanz = trim((string)($venta['venta_id_balmanz'] ?? ''));
+        $numeroVentaBalmanz = (int)($venta['numero_venta_balmanz'] ?? 0);
+        $ctacteRegistrada = !empty($venta['ctacte_registrada_at']);
+        $stockYaRestaurado = !empty($venta['stock_restaurado_at']);
+        $montoCtaCteRevertido = 0.0;
+        $stockRestaurado = [];
+
+        if ($ctacteRegistrada && $formaCobro === 'cuenta_corriente' && $idCliente > 0 && $montoCobrar > 0) {
+            $resClienteLock = $conn->query("SELECT idCliente, COALESCE(saldoCtaCte,0) AS saldoCtaCte FROM clientes WHERE idCliente = $idCliente LIMIT 1 FOR UPDATE");
+            if (!$resClienteLock || $resClienteLock->num_rows === 0) {
+                throw new Exception('Cliente no encontrado para revertir la cuenta corriente');
+            }
+            $montoSql = number_format($montoCobrar, 2, '.', '');
+            $conn->query("UPDATE clientes SET saldoCtaCte = ROUND(COALESCE(saldoCtaCte,0) - $montoSql, 2) WHERE idCliente = $idCliente LIMIT 1");
+            $motivo = trim((string)($venta['motivo_no_entrega'] ?? ''));
+            $conceptoCta = 'Devolución reparto venta #' . $numeroVentaBalmanz;
+            if ($motivo !== '') {
+                $conceptoCta .= ' - ' . $motivo;
+            }
+            registrarMovimientoCtaCteMysqli(
+                $conn,
+                $idCliente,
+                0,
+                $montoCobrar,
+                $conceptoCta,
+                'reparto_devolucion',
+                $ventaIdBalmanz !== '' ? $ventaIdBalmanz : ('DEV-' . $numeroVentaBalmanz)
+            );
+            $montoCtaCteRevertido = $montoCobrar;
+            $ctacteRegistrada = false;
+        }
+
+        if (!$stockYaRestaurado) {
+            $stockRestaurado = restaurarStockCancelacionRepartoMysqli($conn, $idVentaConductor, $ventaIdBalmanz, 0);
+            $stockYaRestaurado = true;
+        }
+
+        $ctacteSql = $ctacteRegistrada ? 'ctacte_registrada_at' : 'NULL';
+        $stockSql = $stockYaRestaurado ? 'COALESCE(stock_restaurado_at, NOW())' : 'NULL';
+        $conn->query("UPDATE ventas_chofer
+            SET rendido_at = NOW(),
+                ctacte_registrada_at = $ctacteSql,
+                stock_restaurado_at = $stockSql
+            WHERE idVentaConductor = $idVentaConductor
+            LIMIT 1");
+        if ($conn->affected_rows <= 0) {
+            throw new Exception('No se pudo cerrar la devolución');
+        }
+
+        $conn->commit();
+        return [
+            'idVentaConductor' => $idVentaConductor,
+            'cliente' => (string)($venta['cliente'] ?? ''),
+            'numero_venta_balmanz' => $numeroVentaBalmanz,
+            'venta_id_balmanz' => $ventaIdBalmanz,
+            'estado_entrega' => 'devuelto',
+            'cerrado_at' => date('Y-m-d H:i:s'),
+            'monto_ctacte_revertido' => round($montoCtaCteRevertido, 2),
+            'stock_restaurado' => $stockRestaurado,
+        ];
+    } catch (Exception $e) {
+        $conn->rollback();
+        throw $e;
+    }
+}
+
+function reintentarEntregaChoferMysqli(mysqli $conn, int $idVentaConductor, int $idChofer, int $idVehiculo): array {
+    asegurarTablasRepartoAsignacionesMysqli($conn);
+
+    if ($idVentaConductor <= 0 || $idChofer <= 0 || $idVehiculo <= 0) {
+        throw new Exception('Venta, chofer y vehículo son requeridos');
+    }
+
+    $conn->begin_transaction();
+    try {
+        $condicionVehiculoEfectivo = sqlCondicionVehiculoEfectivoReparto($idVehiculo, 'ventas_chofer', 'vf', 'va');
+        $res = $conn->query("SELECT ventas_chofer.idVentaConductor, ventas_chofer.id_cliente, ventas_chofer.cliente,
+                ventas_chofer.numero_venta_balmanz, ventas_chofer.venta_id_balmanz, ventas_chofer.forma_cobro,
+                ventas_chofer.monto_cobrar, ventas_chofer.total, ventas_chofer.estado_entrega,
+                ventas_chofer.cobrado_at, ventas_chofer.ctacte_registrada_at, ventas_chofer.stock_restaurado_at,
+                ventas_chofer.nota
+                FROM ventas_chofer
+                LEFT JOIN vehiculos vf ON vf.idVehiculo = ventas_chofer.idVehiculo
+                LEFT JOIN vehiculos va ON va.idUsuarioChoferAsignado = ventas_chofer.idUsuarioChofer
+                WHERE ventas_chofer.idVentaConductor = $idVentaConductor
+                    AND ventas_chofer.idUsuarioChofer = $idChofer
+                    AND $condicionVehiculoEfectivo
+                LIMIT 1 FOR UPDATE");
+        if (!$res || $res->num_rows === 0) {
+            throw new Exception('No se encontró la devolución para reintentar');
+        }
+        $venta = $res->fetch_assoc();
+        if ((string)($venta['estado_entrega'] ?? '') !== 'devuelto') {
+            throw new Exception('Ese pedido no está en devoluciones');
+        }
+        if (!empty($venta['cobrado_at'])) {
+            throw new Exception('Ese pedido ya fue cobrado; no se puede reintentar');
+        }
+
+        $idCliente = (int)($venta['id_cliente'] ?? 0);
+        $formaCobro = trim((string)($venta['forma_cobro'] ?? 'efectivo'));
+        $montoCobrar = round((float)($venta['monto_cobrar'] ?? 0), 2);
+        if ($montoCobrar <= 0) {
+            $montoCobrar = round((float)($venta['total'] ?? 0), 2);
+        }
+        $ventaIdBalmanz = trim((string)($venta['venta_id_balmanz'] ?? ''));
+        $numeroVentaBalmanz = (int)($venta['numero_venta_balmanz'] ?? 0);
+        $ctacteRegistrada = !empty($venta['ctacte_registrada_at']);
+        $stockYaRestaurado = !empty($venta['stock_restaurado_at']);
+        $montoCtaCteReimputado = 0.0;
+        $stockDescontado = [];
+
+        // Si la devolución había revertido CC, volver a imputar al reabrir la entrega
+        if (!$ctacteRegistrada && $formaCobro === 'cuenta_corriente' && $idCliente > 0 && $montoCobrar > 0) {
+            $resClienteLock = $conn->query("SELECT idCliente, ctaCte, COALESCE(saldoCtaCte,0) AS saldoCtaCte FROM clientes WHERE idCliente = $idCliente LIMIT 1 FOR UPDATE");
+            if (!$resClienteLock || $resClienteLock->num_rows === 0) {
+                throw new Exception('Cliente no encontrado para reimputar la cuenta corriente');
+            }
+            $clienteLock = $resClienteLock->fetch_assoc();
+            if ((int)($clienteLock['ctaCte'] ?? 0) !== 1) {
+                throw new Exception('El cliente no tiene cuenta corriente habilitada');
+            }
+            $montoSql = number_format($montoCobrar, 2, '.', '');
+            $conn->query("UPDATE clientes SET saldoCtaCte = ROUND(COALESCE(saldoCtaCte,0) + $montoSql, 2) WHERE idCliente = $idCliente LIMIT 1");
+            $notaBase = trim((string)($venta['nota'] ?? ''));
+            $conceptoCta = 'Reparto venta #' . $numeroVentaBalmanz . ' (reintento)';
+            if ($notaBase !== '') {
+                $conceptoCta .= ' - ' . $notaBase;
+            }
+            registrarMovimientoCtaCteMysqli(
+                $conn,
+                $idCliente,
+                $montoCobrar,
+                0,
+                $conceptoCta,
+                'reparto',
+                $ventaIdBalmanz !== '' ? $ventaIdBalmanz : ('REP-' . $numeroVentaBalmanz)
+            );
+            $ctacteRegistrada = true;
+            $montoCtaCteReimputado = $montoCobrar;
+        }
+
+        if ($stockYaRestaurado) {
+            $stockDescontado = descontarStockRepartoMysqli($conn, $idVentaConductor);
+            $stockYaRestaurado = false;
+        }
+
+        $ctacteSql = $ctacteRegistrada ? 'NOW()' : 'NULL';
+        $stockSql = $stockYaRestaurado ? 'stock_restaurado_at' : 'NULL';
+        $conn->query("UPDATE ventas_chofer
+            SET estado_entrega = 'pendiente',
+                devuelto_at = NULL,
+                motivo_no_entrega = NULL,
+                rendido_at = NULL,
+                ctacte_registrada_at = $ctacteSql,
+                stock_restaurado_at = $stockSql
+            WHERE idVentaConductor = $idVentaConductor
+            LIMIT 1");
+        if ($conn->affected_rows <= 0) {
+            throw new Exception('No se pudo reabrir la entrega');
+        }
+
+        $conn->commit();
+        return [
+            'idVentaConductor' => $idVentaConductor,
+            'cliente' => (string)($venta['cliente'] ?? ''),
+            'numero_venta_balmanz' => $numeroVentaBalmanz,
+            'venta_id_balmanz' => $ventaIdBalmanz,
+            'estado_entrega' => 'pendiente',
+            'monto_ctacte_reimputado' => round($montoCtaCteReimputado, 2),
+            'stock_descontado' => $stockDescontado,
+        ];
+    } catch (Exception $e) {
+        $conn->rollback();
+        throw $e;
+    }
+}
+
+function devolverPedidoRepartoACajeroMysqli(mysqli $conn, int $idVentaConductor, int $idChofer, int $idVehiculo, string $motivo = ''): array {
+    asegurarTablasRepartoAsignacionesMysqli($conn);
+
+    if ($idVentaConductor <= 0 || $idChofer <= 0 || $idVehiculo <= 0) {
+        throw new Exception('Venta, chofer y vehículo son requeridos');
+    }
+
+    $motivo = trim($motivo);
+    if ($motivo === '') {
+        $motivo = 'Devuelto a caja para revisar la venta';
+    }
+
+    $conn->begin_transaction();
+    try {
+        $condicionVehiculoEfectivo = sqlCondicionVehiculoEfectivoReparto($idVehiculo, 'ventas_chofer', 'vf', 'va');
+        $res = $conn->query("SELECT ventas_chofer.idVentaConductor, ventas_chofer.id_cliente, ventas_chofer.cliente, ventas_chofer.numero_venta_balmanz, ventas_chofer.venta_id_balmanz, ventas_chofer.forma_cobro, ventas_chofer.monto_cobrar, ventas_chofer.estado_entrega, ventas_chofer.cobrado_at, ventas_chofer.ctacte_registrada_at
+                FROM ventas_chofer
+                LEFT JOIN vehiculos vf ON vf.idVehiculo = ventas_chofer.idVehiculo
+                LEFT JOIN vehiculos va ON va.idUsuarioChoferAsignado = ventas_chofer.idUsuarioChofer
+                WHERE ventas_chofer.idVentaConductor = $idVentaConductor
+                    AND ventas_chofer.idUsuarioChofer = $idChofer
+                    AND $condicionVehiculoEfectivo
+                LIMIT 1 FOR UPDATE");
+        if (!$res || $res->num_rows === 0) {
+            throw new Exception('No se encontró el pedido para devolver a caja');
+        }
+
+        $venta = $res->fetch_assoc();
+        $estadoActual = (string)($venta['estado_entrega'] ?? 'pendiente');
+        $yaEnCaja = $estadoActual === 'en_caja';
+        if (!empty($venta['cobrado_at'])) {
+            throw new Exception('Ese pedido ya fue cobrado; no puede volver a caja como pendiente');
+        }
+
+        $idCliente = (int)($venta['id_cliente'] ?? 0);
+        $formaCobro = trim((string)($venta['forma_cobro'] ?? 'efectivo'));
+        $montoCobrar = round((float)($venta['monto_cobrar'] ?? 0), 2);
+        $ventaIdBalmanz = trim((string)($venta['venta_id_balmanz'] ?? ''));
+        $numeroVentaBalmanz = (int)($venta['numero_venta_balmanz'] ?? 0);
+        $ctacteRegistrada = !empty($venta['ctacte_registrada_at']);
+
+        $ventaCaja = null;
+        if ($ventaIdBalmanz !== '') {
+            $ventaCajaRes = $conn->query("SELECT venta_id, total, total_pagado, saldo_pendiente, estado_cobro FROM balmanz_ventas WHERE venta_id = '" . $conn->real_escape_string($ventaIdBalmanz) . "' LIMIT 1 FOR UPDATE");
+            if ($ventaCajaRes && $ventaCajaRes->num_rows > 0) {
+                $ventaCaja = $ventaCajaRes->fetch_assoc();
+            }
+        }
+
+        if ($ctacteRegistrada && $formaCobro === 'cuenta_corriente' && $idCliente > 0 && $montoCobrar > 0) {
+            $resClienteLock = $conn->query("SELECT idCliente, COALESCE(saldoCtaCte,0) AS saldoCtaCte FROM clientes WHERE idCliente = $idCliente LIMIT 1 FOR UPDATE");
+            if (!$resClienteLock || $resClienteLock->num_rows === 0) {
+                throw new Exception('Cliente no encontrado para revertir la cuenta corriente');
+            }
+            $montoSql = number_format($montoCobrar, 2, '.', '');
+            $conn->query("UPDATE clientes SET saldoCtaCte = ROUND(COALESCE(saldoCtaCte,0) - $montoSql, 2) WHERE idCliente = $idCliente LIMIT 1");
+            $conceptoCta = 'Reverso reparto venta #' . $numeroVentaBalmanz;
+            if ($motivo !== '') {
+                $conceptoCta .= ' - ' . $motivo;
+            }
+            registrarMovimientoCtaCteMysqli($conn, $idCliente, 0, $montoCobrar, $conceptoCta, 'reparto_retorno_caja', $ventaIdBalmanz !== '' ? $ventaIdBalmanz : ('RET-' . $numeroVentaBalmanz));
+        }
+
+        if ($ventaCaja) {
+            $montoRevertir = min(
+                round((float)($ventaCaja['total_pagado'] ?? 0), 2),
+                max(0, $montoCobrar)
+            );
+            if ($montoRevertir > 0) {
+                $pendienteReversion = $montoRevertir;
+                $resPagos = $conn->query("SELECT id_venta_pago, monto
+                    FROM balmanz_venta_pagos
+                    WHERE venta_id = '" . $conn->real_escape_string($ventaIdBalmanz) . "'
+                      AND estado = 'aplicado'
+                    ORDER BY created_at DESC, id_venta_pago DESC");
+                if ($resPagos) {
+                    while ($pendienteReversion > 0.0001 && ($pago = $resPagos->fetch_assoc())) {
+                        $idVentaPago = (int)($pago['id_venta_pago'] ?? 0);
+                        $montoPago = round((float)($pago['monto'] ?? 0), 2);
+                        if ($idVentaPago <= 0 || $montoPago <= 0) {
+                            continue;
+                        }
+                        if ($montoPago <= $pendienteReversion + 0.0001) {
+                            $conn->query("UPDATE balmanz_venta_pagos
+                                SET estado = 'anulado',
+                                    anulado_at = NOW()
+                                WHERE id_venta_pago = $idVentaPago
+                                LIMIT 1");
+                            $pendienteReversion = round($pendienteReversion - $montoPago, 2);
+                        } else {
+                            $montoRestanteSql = number_format($montoPago - $pendienteReversion, 2, '.', '');
+                            $conn->query("UPDATE balmanz_venta_pagos
+                                SET monto = $montoRestanteSql
+                                WHERE id_venta_pago = $idVentaPago
+                                LIMIT 1");
+                            $pendienteReversion = 0.0;
+                        }
+                    }
+                }
+
+                $nuevoTotalPagado = max(0, round((float)($ventaCaja['total_pagado'] ?? 0) - $montoRevertir, 2));
+                $totalVentaCaja = round((float)($ventaCaja['total'] ?? 0), 2);
+                $nuevoSaldo = max(0, round($totalVentaCaja - $nuevoTotalPagado, 2));
+                $nuevoEstado = $nuevoTotalPagado <= 0.0001 ? 'pendiente' : ($nuevoSaldo <= 0.001 ? 'pagado' : 'parcial');
+                $cobradoAtSql = $nuevoEstado === 'pagado' ? 'cobrado_at' : 'NULL';
+                $conn->query("UPDATE balmanz_ventas
+                    SET total_pagado = " . number_format($nuevoTotalPagado, 2, '.', '') . ",
+                        saldo_pendiente = " . number_format($nuevoSaldo, 2, '.', '') . ",
+                        estado_cobro = '" . $conn->real_escape_string($nuevoEstado) . "',
+                        cobrado_at = $cobradoAtSql,
+                        reservado_por_cajero_id = NULL,
+                        reservado_por_cajero_nombre = NULL,
+                        reservado_at = NULL
+                    WHERE venta_id = '" . $conn->real_escape_string($ventaIdBalmanz) . "'
+                    LIMIT 1");
+            }
+        }
+
+        if (!$yaEnCaja) {
+            $motivoSql = "'" . $conn->real_escape_string($motivo) . "'";
+            $conn->query("UPDATE ventas_chofer
+                SET estado_entrega = 'en_caja',
+                    nota = CONCAT(COALESCE(NULLIF(nota, ''), ''), CASE WHEN COALESCE(NULLIF(nota, ''), '') = '' THEN '' ELSE ' | ' END, 'Caja: ', $motivoSql),
+                    rendido_at = NOW(),
+                    ctacte_registrada_at = NULL
+                WHERE idVentaConductor = $idVentaConductor
+                LIMIT 1");
+            if ($conn->affected_rows <= 0) {
+                throw new Exception('No se pudo devolver el pedido a caja');
+            }
+        }
+
+        $conn->commit();
+        return [
+            'idVentaConductor' => $idVentaConductor,
+            'cliente' => (string)($venta['cliente'] ?? ''),
+            'numero_venta_balmanz' => $numeroVentaBalmanz,
+            'venta_id_balmanz' => $ventaIdBalmanz,
+            'estado_entrega' => 'en_caja',
+            'motivo' => $motivo,
+        ];
+    } catch (Exception $e) {
+        $conn->rollback();
+        throw $e;
+    }
+}
+
+function restaurarStockCancelacionRepartoMysqli(mysqli $conn, int $idVentaConductor, string $ventaIdBalmanz = '', int $idUsuario = 0): array {
+    $items = [];
+    $restauradoPorProducto = [];
+
+    $detRes = $conn->query("SELECT idDetalleVentaConductor, idStockVehiculo, idProducto, codigo_producto, nombre_producto, cantidad, precio
+        FROM detalle_venta_chofer
+        WHERE idVentaConductor = $idVentaConductor
+        ORDER BY idDetalleVentaConductor ASC");
+    if ($detRes) {
+        while ($det = $detRes->fetch_assoc()) {
+            $cantidad = round((float)($det['cantidad'] ?? 0), 3);
+            if ($cantidad <= 0) {
+                continue;
+            }
+
+            $idStockVehiculo = (int)($det['idStockVehiculo'] ?? 0);
+            if ($idStockVehiculo > 0) {
+                $conn->query("UPDATE stock_vehiculo
+                    SET vendido = 0, fechaVenta = NULL
+                    WHERE idStockVehiculo = $idStockVehiculo
+                    LIMIT 1");
+            }
+
+            $idProducto = (int)($det['idProducto'] ?? 0);
+            if ($idProducto <= 0) {
+                $codigoProducto = trim((string)($det['codigo_producto'] ?? ''));
+                if ($codigoProducto !== '') {
+                    $codigoEsc = $conn->real_escape_string($codigoProducto);
+                    $codigoNum = (int)ltrim($codigoProducto, '0');
+                    $whereCodigoNum = $codigoNum > 0 ? " OR codProd = $codigoNum OR idProducto = $codigoNum" : '';
+                    $prodRes = $conn->query("SELECT idProducto FROM productos
+                        WHERE LPAD(codProd, 3, '0') = '$codigoEsc'
+                           OR cb = '$codigoEsc'
+                           $whereCodigoNum
+                        LIMIT 1");
+                    if ($prodRes && $prodRes->num_rows > 0) {
+                        $idProducto = (int)($prodRes->fetch_assoc()['idProducto'] ?? 0);
+                    }
+                }
+            }
+            if ($idProducto <= 0) {
+                continue;
+            }
+
+            if (!isset($restauradoPorProducto[$idProducto])) {
+                $restauradoPorProducto[$idProducto] = [
+                    'idProducto' => $idProducto,
+                    'nombre' => (string)($det['nombre_producto'] ?? 'Producto'),
+                    'cantidad' => 0.0,
+                    'precio' => round((float)($det['precio'] ?? 0), 2),
+                ];
+            }
+            $restauradoPorProducto[$idProducto]['cantidad'] = round($restauradoPorProducto[$idProducto]['cantidad'] + $cantidad, 3);
+        }
+    }
+
+    // Si hubo salidas de mercadería por cobro completo, también las contemplamos
+    if ($ventaIdBalmanz !== '') {
+        $tablaSalidas = $conn->query("SHOW TABLES LIKE 'stock_salidas_mercaderia'");
+        if ($tablaSalidas && $tablaSalidas->num_rows > 0) {
+            $ventaEsc = $conn->real_escape_string($ventaIdBalmanz);
+            $salRes = $conn->query("SELECT idProducto, SUM(cantidad) AS cant
+                FROM stock_salidas_mercaderia
+                WHERE detalle LIKE '%$ventaEsc%'
+                GROUP BY idProducto");
+            if ($salRes) {
+                while ($sal = $salRes->fetch_assoc()) {
+                    $idProducto = (int)($sal['idProducto'] ?? 0);
+                    $cantidad = round((float)($sal['cant'] ?? 0), 3);
+                    if ($idProducto <= 0 || $cantidad <= 0) {
+                        continue;
+                    }
+                    if (!isset($restauradoPorProducto[$idProducto])) {
+                        $restauradoPorProducto[$idProducto] = [
+                            'idProducto' => $idProducto,
+                            'nombre' => 'Producto',
+                            'cantidad' => 0.0,
+                            'precio' => 0.0,
+                        ];
+                    }
+                    // Evitar sumar dos veces: si ya viene del detalle, usamos el máximo
+                    $restauradoPorProducto[$idProducto]['cantidad'] = max(
+                        round((float)$restauradoPorProducto[$idProducto]['cantidad'], 3),
+                        $cantidad
+                    );
+                }
+            }
+        }
+    }
+
+    foreach ($restauradoPorProducto as $item) {
+        $idProducto = (int)$item['idProducto'];
+        $cantidad = round((float)$item['cantidad'], 3);
+        if ($idProducto <= 0 || $cantidad <= 0) {
+            continue;
+        }
+        $cantSql = number_format($cantidad, 3, '.', '');
+        $conn->query("UPDATE productos SET stock = COALESCE(stock, 0) + $cantSql WHERE idProducto = $idProducto LIMIT 1");
+
+        $items[] = [
+            'idProducto' => $idProducto,
+            'nombre' => (string)$item['nombre'],
+            'cantidad' => $cantidad,
+        ];
+    }
+
+    return $items;
+}
+
+function descontarStockRepartoMysqli(mysqli $conn, int $idVentaConductor): array {
+    $items = [];
+    $descontadoPorProducto = [];
+
+    $detRes = $conn->query("SELECT idDetalleVentaConductor, idStockVehiculo, idProducto, codigo_producto, nombre_producto, cantidad
+        FROM detalle_venta_chofer
+        WHERE idVentaConductor = $idVentaConductor
+        ORDER BY idDetalleVentaConductor ASC");
+    if ($detRes) {
+        while ($det = $detRes->fetch_assoc()) {
+            $cantidad = round((float)($det['cantidad'] ?? 0), 3);
+            if ($cantidad <= 0) {
+                continue;
+            }
+
+            $idStockVehiculo = (int)($det['idStockVehiculo'] ?? 0);
+            if ($idStockVehiculo > 0) {
+                $conn->query("UPDATE stock_vehiculo
+                    SET vendido = 1, fechaVenta = NOW()
+                    WHERE idStockVehiculo = $idStockVehiculo
+                    LIMIT 1");
+            }
+
+            $idProducto = (int)($det['idProducto'] ?? 0);
+            if ($idProducto <= 0) {
+                $codigoProducto = trim((string)($det['codigo_producto'] ?? ''));
+                if ($codigoProducto !== '') {
+                    $codigoEsc = $conn->real_escape_string($codigoProducto);
+                    $codigoNum = (int)ltrim($codigoProducto, '0');
+                    $whereCodigoNum = $codigoNum > 0 ? " OR codProd = $codigoNum OR idProducto = $codigoNum" : '';
+                    $prodRes = $conn->query("SELECT idProducto FROM productos
+                        WHERE LPAD(codProd, 3, '0') = '$codigoEsc'
+                           OR cb = '$codigoEsc'
+                           $whereCodigoNum
+                        LIMIT 1");
+                    if ($prodRes && $prodRes->num_rows > 0) {
+                        $idProducto = (int)($prodRes->fetch_assoc()['idProducto'] ?? 0);
+                    }
+                }
+            }
+            if ($idProducto <= 0) {
+                continue;
+            }
+
+            if (!isset($descontadoPorProducto[$idProducto])) {
+                $descontadoPorProducto[$idProducto] = [
+                    'idProducto' => $idProducto,
+                    'nombre' => (string)($det['nombre_producto'] ?? 'Producto'),
+                    'cantidad' => 0.0,
+                ];
+            }
+            $descontadoPorProducto[$idProducto]['cantidad'] = round($descontadoPorProducto[$idProducto]['cantidad'] + $cantidad, 3);
+        }
+    }
+
+    foreach ($descontadoPorProducto as $item) {
+        $idProducto = (int)$item['idProducto'];
+        $cantidad = round((float)$item['cantidad'], 3);
+        if ($idProducto <= 0 || $cantidad <= 0) {
+            continue;
+        }
+        $cantSql = number_format($cantidad, 3, '.', '');
+        $conn->query("UPDATE productos SET stock = COALESCE(stock, 0) - $cantSql WHERE idProducto = $idProducto LIMIT 1");
+        $items[] = [
+            'idProducto' => $idProducto,
+            'nombre' => (string)$item['nombre'],
+            'cantidad' => $cantidad,
+        ];
+    }
+
+    return $items;
+}
+
+function cancelarPedidoRepartoMysqli(mysqli $conn, int $idVentaConductor, int $idChofer, int $idVehiculo, string $motivo = '', int $idUsuario = 0): array {
+    asegurarTablasRepartoAsignacionesMysqli($conn);
+
+    if ($idVentaConductor <= 0 || $idChofer <= 0 || $idVehiculo <= 0) {
+        throw new Exception('Venta, chofer y vehículo son requeridos');
+    }
+
+    $motivo = trim($motivo);
+    if ($motivo === '') {
+        throw new Exception('Ingresá el motivo de la cancelación');
+    }
+
+    $conn->begin_transaction();
+    try {
+        $condicionVehiculoEfectivo = sqlCondicionVehiculoEfectivoReparto($idVehiculo, 'ventas_chofer', 'vf', 'va');
+        $res = $conn->query("SELECT ventas_chofer.idVentaConductor, ventas_chofer.id_cliente, ventas_chofer.cliente,
+                ventas_chofer.numero_venta_balmanz, ventas_chofer.venta_id_balmanz, ventas_chofer.forma_cobro,
+                ventas_chofer.monto_cobrar, ventas_chofer.total, ventas_chofer.estado_entrega, ventas_chofer.cobrado_at,
+                ventas_chofer.entregado_at, ventas_chofer.ctacte_registrada_at
+            FROM ventas_chofer
+            LEFT JOIN vehiculos vf ON vf.idVehiculo = ventas_chofer.idVehiculo
+            LEFT JOIN vehiculos va ON va.idUsuarioChoferAsignado = ventas_chofer.idUsuarioChofer
+            WHERE ventas_chofer.idVentaConductor = $idVentaConductor
+                AND ventas_chofer.idUsuarioChofer = $idChofer
+                AND $condicionVehiculoEfectivo
+            LIMIT 1 FOR UPDATE");
+        if (!$res || $res->num_rows === 0) {
+            throw new Exception('No se encontró el pedido para cancelar');
+        }
+
+        $venta = $res->fetch_assoc();
+        $estadoActual = trim((string)($venta['estado_entrega'] ?? 'pendiente'));
+        if ($estadoActual === 'cancelado') {
+            throw new Exception('Ese pedido ya estaba cancelado');
+        }
+        if ($estadoActual === 'en_caja') {
+            throw new Exception('Ese pedido ya volvió a caja; cancelalo desde pendientes de caja');
+        }
+        if (!empty($venta['cobrado_at'])) {
+            throw new Exception('Ese pedido ya fue cobrado; no se puede cancelar');
+        }
+        if (!empty($venta['entregado_at'])) {
+            throw new Exception('Ese pedido ya fue entregado; no se puede cancelar');
+        }
+
+        $idCliente = (int)($venta['id_cliente'] ?? 0);
+        $formaCobro = trim((string)($venta['forma_cobro'] ?? 'efectivo'));
+        $montoCobrar = round((float)($venta['monto_cobrar'] ?? 0), 2);
+        if ($montoCobrar <= 0) {
+            $montoCobrar = round((float)($venta['total'] ?? 0), 2);
+        }
+        $ventaIdBalmanz = trim((string)($venta['venta_id_balmanz'] ?? ''));
+        $numeroVentaBalmanz = (int)($venta['numero_venta_balmanz'] ?? 0);
+        $ctacteRegistrada = !empty($venta['ctacte_registrada_at']);
+        $montoCtaCteRevertido = 0.0;
+
+        if ($ctacteRegistrada && $formaCobro === 'cuenta_corriente' && $idCliente > 0 && $montoCobrar > 0) {
+            $resClienteLock = $conn->query("SELECT idCliente, COALESCE(saldoCtaCte,0) AS saldoCtaCte FROM clientes WHERE idCliente = $idCliente LIMIT 1 FOR UPDATE");
+            if (!$resClienteLock || $resClienteLock->num_rows === 0) {
+                throw new Exception('Cliente no encontrado para revertir la cuenta corriente');
+            }
+            $montoSql = number_format($montoCobrar, 2, '.', '');
+            $conn->query("UPDATE clientes SET saldoCtaCte = ROUND(COALESCE(saldoCtaCte,0) - $montoSql, 2) WHERE idCliente = $idCliente LIMIT 1");
+            $conceptoCta = 'Cancelación reparto venta #' . $numeroVentaBalmanz;
+            if ($motivo !== '') {
+                $conceptoCta .= ' - ' . $motivo;
+            }
+            registrarMovimientoCtaCteMysqli(
+                $conn,
+                $idCliente,
+                0,
+                $montoCobrar,
+                $conceptoCta,
+                'reparto_cancelacion',
+                $ventaIdBalmanz !== '' ? $ventaIdBalmanz : ('CAN-' . $numeroVentaBalmanz)
+            );
+            $montoCtaCteRevertido = $montoCobrar;
+        }
+
+        if ($ventaIdBalmanz !== '') {
+            $ventaEsc = $conn->real_escape_string($ventaIdBalmanz);
+            $ventaCajaRes = $conn->query("SELECT venta_id, total, total_pagado, saldo_pendiente, estado_cobro
+                FROM balmanz_ventas WHERE venta_id = '$ventaEsc' LIMIT 1 FOR UPDATE");
+            if ($ventaCajaRes && $ventaCajaRes->num_rows > 0) {
+                $ventaCaja = $ventaCajaRes->fetch_assoc();
+                $estadoCobro = trim((string)($ventaCaja['estado_cobro'] ?? ''));
+                if ($estadoCobro !== 'cancelado') {
+                    $conn->query("UPDATE balmanz_venta_pagos
+                        SET estado = 'anulado', anulado_at = NOW()
+                        WHERE venta_id = '$ventaEsc' AND estado = 'aplicado'");
+                    $conn->query("UPDATE balmanz_ventas
+                        SET estado_cobro = 'cancelado',
+                            total_pagado = 0,
+                            saldo_pendiente = 0,
+                            cobrado_at = NULL,
+                            reservado_por_cajero_id = NULL,
+                            reservado_por_cajero_nombre = NULL,
+                            reservado_at = NULL
+                        WHERE venta_id = '$ventaEsc'
+                        LIMIT 1");
+                }
+            }
+        }
+
+        $stockRestaurado = restaurarStockCancelacionRepartoMysqli($conn, $idVentaConductor, $ventaIdBalmanz, $idUsuario);
+
+        $motivoSql = "'" . $conn->real_escape_string($motivo) . "'";
+        $conn->query("UPDATE ventas_chofer
+            SET estado_entrega = 'cancelado',
+                motivo_no_entrega = $motivoSql,
+                nota = CONCAT(COALESCE(NULLIF(nota, ''), ''), CASE WHEN COALESCE(NULLIF(nota, ''), '') = '' THEN '' ELSE ' | ' END, 'Cancelado: ', $motivoSql),
+                rendido_at = NOW(),
+                ctacte_registrada_at = NULL,
+                stock_restaurado_at = NOW(),
+                devuelto_at = COALESCE(devuelto_at, NOW())
+            WHERE idVentaConductor = $idVentaConductor
+            LIMIT 1");
+        if ($conn->affected_rows <= 0) {
+            throw new Exception('No se pudo cancelar el pedido');
+        }
+
+        $conn->commit();
+        return [
+            'idVentaConductor' => $idVentaConductor,
+            'cliente' => (string)($venta['cliente'] ?? ''),
+            'numero_venta_balmanz' => $numeroVentaBalmanz,
+            'venta_id_balmanz' => $ventaIdBalmanz,
+            'estado_entrega' => 'cancelado',
+            'motivo' => $motivo,
+            'monto_ctacte_revertido' => round($montoCtaCteRevertido, 2),
+            'stock_restaurado' => $stockRestaurado,
         ];
     } catch (Exception $e) {
         $conn->rollback();
@@ -3075,7 +4916,15 @@ function marcarCobroChoferDesdeRendicionMysqli(mysqli $conn, int $idVentaConduct
 
     $conn->begin_transaction();
     try {
-        $res = $conn->query("SELECT idVentaConductor, cliente, numero_venta_balmanz, venta_id_balmanz, forma_cobro, monto_cobrar, entregado_at, cobrado_at, estado_entrega FROM ventas_chofer WHERE idVentaConductor = $idVentaConductor AND idUsuarioChofer = $idChofer AND idVehiculo = $idVehiculo LIMIT 1 FOR UPDATE");
+                $condicionVehiculoEfectivo = sqlCondicionVehiculoEfectivoReparto($idVehiculo, 'ventas_chofer', 'vf', 'va');
+                $res = $conn->query("SELECT ventas_chofer.idVentaConductor, ventas_chofer.cliente, ventas_chofer.numero_venta_balmanz, ventas_chofer.venta_id_balmanz, ventas_chofer.forma_cobro, ventas_chofer.monto_cobrar, ventas_chofer.entregado_at, ventas_chofer.cobrado_at, ventas_chofer.estado_entrega
+                        FROM ventas_chofer
+                        LEFT JOIN vehiculos vf ON vf.idVehiculo = ventas_chofer.idVehiculo
+                        LEFT JOIN vehiculos va ON va.idUsuarioChoferAsignado = ventas_chofer.idUsuarioChofer
+                        WHERE ventas_chofer.idVentaConductor = $idVentaConductor
+                            AND ventas_chofer.idUsuarioChofer = $idChofer
+                            AND $condicionVehiculoEfectivo
+                        LIMIT 1 FOR UPDATE");
         if (!$res || $res->num_rows === 0) {
             throw new Exception('No se encontró el pedido para marcar el cobro');
         }
@@ -3131,7 +4980,15 @@ function marcarEntregaChoferDesdeRendicionMysqli(mysqli $conn, int $idVentaCondu
 
     $conn->begin_transaction();
     try {
-        $res = $conn->query("SELECT idVentaConductor, cliente, numero_venta_balmanz, venta_id_balmanz, forma_cobro, monto_cobrar, entregado_at, cobrado_at, estado_entrega FROM ventas_chofer WHERE idVentaConductor = $idVentaConductor AND idUsuarioChofer = $idChofer AND idVehiculo = $idVehiculo LIMIT 1 FOR UPDATE");
+                $condicionVehiculoEfectivo = sqlCondicionVehiculoEfectivoReparto($idVehiculo, 'ventas_chofer', 'vf', 'va');
+                $res = $conn->query("SELECT ventas_chofer.idVentaConductor, ventas_chofer.cliente, ventas_chofer.numero_venta_balmanz, ventas_chofer.venta_id_balmanz, ventas_chofer.forma_cobro, ventas_chofer.monto_cobrar, ventas_chofer.entregado_at, ventas_chofer.cobrado_at, ventas_chofer.estado_entrega
+                        FROM ventas_chofer
+                        LEFT JOIN vehiculos vf ON vf.idVehiculo = ventas_chofer.idVehiculo
+                        LEFT JOIN vehiculos va ON va.idUsuarioChoferAsignado = ventas_chofer.idUsuarioChofer
+                        WHERE ventas_chofer.idVentaConductor = $idVentaConductor
+                            AND ventas_chofer.idUsuarioChofer = $idChofer
+                            AND $condicionVehiculoEfectivo
+                        LIMIT 1 FOR UPDATE");
         if (!$res || $res->num_rows === 0) {
             throw new Exception('No se encontró el pedido para marcar la entrega');
         }
@@ -3220,11 +5077,16 @@ function rendirChoferEnCajaMysqli(mysqli $conn, int $idTurnoCaja, int $idCajero,
     $conn->begin_transaction();
     try {
         $condicionRendicion = sqlCondicionItemsRendicionReparto('ventas_chofer');
+        $condicionOrigen = sqlCondicionOrigenRendicionReparto('ventas_chofer');
         $ventas = [];
-        $ventasRes = $conn->query("SELECT idVentaConductor, total, forma_cobro, monto_cobrado, monto_cobrar, cobrado_at, entregado_at
+        $condicionVehiculoEfectivo = sqlCondicionVehiculoEfectivoReparto($idVehiculo, 'ventas_chofer', 'vf', 'va');
+        $ventasRes = $conn->query("SELECT ventas_chofer.idVentaConductor, ventas_chofer.total, ventas_chofer.forma_cobro, ventas_chofer.monto_cobrado, ventas_chofer.monto_cobrar, ventas_chofer.cobrado_at, ventas_chofer.entregado_at, ventas_chofer.venta_id_balmanz, ventas_chofer.origen
             FROM ventas_chofer
-            WHERE idUsuarioChofer = $idChofer
-              AND idVehiculo = $idVehiculo
+                        LEFT JOIN vehiculos vf ON vf.idVehiculo = ventas_chofer.idVehiculo
+                        LEFT JOIN vehiculos va ON va.idUsuarioChoferAsignado = ventas_chofer.idUsuarioChofer
+                        WHERE ventas_chofer.idUsuarioChofer = $idChofer
+                            AND $condicionVehiculoEfectivo
+              AND $condicionOrigen
               AND $condicionRendicion
             ORDER BY COALESCE(cobrado_at, entregado_at, fecha) ASC, idVentaConductor ASC
             FOR UPDATE");
@@ -3234,26 +5096,86 @@ function rendirChoferEnCajaMysqli(mysqli $conn, int $idTurnoCaja, int $idCajero,
             }
         }
 
-        if (empty($ventas)) {
-            throw new Exception('Ese chofer no tiene ventas pendientes de rendición');
+        $devolucionesPendientes = [];
+        $devsRes = $conn->query("SELECT ventas_chofer.idVentaConductor, ventas_chofer.id_cliente, ventas_chofer.cliente,
+                ventas_chofer.motivo_no_entrega, ventas_chofer.total, ventas_chofer.monto_cobrar,
+                ventas_chofer.forma_cobro, ventas_chofer.venta_id_balmanz, ventas_chofer.numero_venta_balmanz,
+                ventas_chofer.ctacte_registrada_at, ventas_chofer.stock_restaurado_at
+            FROM ventas_chofer
+            LEFT JOIN vehiculos vf ON vf.idVehiculo = ventas_chofer.idVehiculo
+            LEFT JOIN vehiculos va ON va.idUsuarioChoferAsignado = ventas_chofer.idUsuarioChofer
+            WHERE ventas_chofer.idUsuarioChofer = $idChofer
+              AND $condicionVehiculoEfectivo
+              AND $condicionOrigen
+              AND COALESCE(ventas_chofer.estado_entrega, 'pendiente') = 'devuelto'
+              AND ventas_chofer.rendido_at IS NULL
+            ORDER BY COALESCE(ventas_chofer.devuelto_at, ventas_chofer.fecha) ASC, ventas_chofer.idVentaConductor ASC
+            FOR UPDATE");
+        if ($devsRes) {
+            while ($row = $devsRes->fetch_assoc()) {
+                $devolucionesPendientes[] = $row;
+            }
+        }
+
+        // Devoluciones ya confirmadas en el panel (historial abierto): se archivan al cierre y el historial se limpia.
+        $devolucionesHistorialAbiertas = [];
+        $devsHistRes = $conn->query("SELECT ventas_chofer.idVentaConductor
+            FROM ventas_chofer
+            LEFT JOIN vehiculos vf ON vf.idVehiculo = ventas_chofer.idVehiculo
+            LEFT JOIN vehiculos va ON va.idUsuarioChoferAsignado = ventas_chofer.idUsuarioChofer
+            WHERE ventas_chofer.idUsuarioChofer = $idChofer
+              AND $condicionVehiculoEfectivo
+              AND $condicionOrigen
+              AND COALESCE(ventas_chofer.estado_entrega, 'pendiente') = 'devuelto'
+              AND ventas_chofer.rendido_at IS NOT NULL
+              AND COALESCE(ventas_chofer.id_rendicion, 0) = 0
+            ORDER BY COALESCE(ventas_chofer.rendido_at, ventas_chofer.devuelto_at, ventas_chofer.fecha) ASC, ventas_chofer.idVentaConductor ASC
+            FOR UPDATE");
+        if ($devsHistRes) {
+            while ($row = $devsHistRes->fetch_assoc()) {
+                $devolucionesHistorialAbiertas[] = $row;
+            }
+        }
+
+        if (empty($ventas) && empty($devolucionesPendientes) && empty($devolucionesHistorialAbiertas)) {
+            throw new Exception('Ese chofer no tiene ventas ni devoluciones pendientes de rendición');
         }
 
         $cantidadCobros = count($ventas);
+        $idsDevolucionesHistorial = [];
+        foreach ($devolucionesHistorialAbiertas as $devHist) {
+            $idDevHist = (int)($devHist['idVentaConductor'] ?? 0);
+            if ($idDevHist > 0) {
+                $idsDevolucionesHistorial[] = $idDevHist;
+            }
+        }
+        $cantidadDevoluciones = count($devolucionesPendientes) + count($idsDevolucionesHistorial);
         $montoTotalRendicion = 0.0;
         $montoTotal = 0.0;
         $idsVentas = [];
         foreach ($ventas as $venta) {
+            $formaVenta = strtolower(trim((string)($venta['forma_cobro'] ?? 'efectivo')));
+            $origenVenta = strtolower(trim((string)($venta['origen'] ?? 'manual')));
             $totalVenta = round((float)((float)($venta['total'] ?? 0) > 0 ? ($venta['total'] ?? 0) : (((float)($venta['monto_cobrado'] ?? 0)) > 0 ? ($venta['monto_cobrado'] ?? 0) : ($venta['monto_cobrar'] ?? 0))), 2);
-            $montoVenta = round((float)(((float)($venta['monto_cobrado'] ?? 0)) > 0 ? ($venta['monto_cobrado'] ?? 0) : ($venta['monto_cobrar'] ?? 0)), 2);
-            $montoTotalRendicion += $totalVenta;
-            if (strtolower(trim((string)($venta['forma_cobro'] ?? 'efectivo'))) === 'efectivo' && $montoVenta > 0) {
+            $montoCobrado = round((float)($venta['monto_cobrado'] ?? 0), 2);
+            $montoCobrar = round((float)($venta['monto_cobrar'] ?? 0), 2);
+            if ($origenVenta === 'cobro_ctacte_chofer' || $formaVenta === 'efectivo') {
+                $montoVenta = $montoCobrado > 0 ? $montoCobrado : $montoCobrar;
+            } else {
+                // Cuenta corriente: solo el efectivo cobrado a saldo (si hubo).
+                $montoVenta = $montoCobrado > 0 ? $montoCobrado : 0.0;
+            }
+            $montoTotalRendicion += ($formaVenta === 'cuenta_corriente' && $origenVenta !== 'cobro_ctacte_chofer')
+                ? $montoVenta
+                : $totalVenta;
+            if ($montoVenta > 0) {
                 $montoTotal += $montoVenta;
             }
             $idsVentas[] = (int)($venta['idVentaConductor'] ?? 0);
         }
         $montoTotalRendicion = round($montoTotalRendicion, 2);
         $montoTotal = round($montoTotal, 2);
-        if ($montoTotalRendicion <= 0) {
+        if ($cantidadCobros > 0 && $montoTotalRendicion <= 0 && $cantidadDevoluciones <= 0) {
             throw new Exception('No hay monto pendiente para rendir');
         }
 
@@ -3266,8 +5188,13 @@ function rendirChoferEnCajaMysqli(mysqli $conn, int $idTurnoCaja, int $idCajero,
         } elseif ($vehiculoDescripcion !== '') {
             $descripcionBase .= ' · Vehículo ' . $vehiculoDescripcion;
         }
-        $descripcionBase .= ' · ' . $cantidadCobros . ' venta' . ($cantidadCobros === 1 ? '' : 's');
-        $descripcionBase .= ' · total $' . number_format($montoTotalRendicion, 2, '.', '');
+        if ($cantidadCobros > 0) {
+            $descripcionBase .= ' · ' . $cantidadCobros . ' venta' . ($cantidadCobros === 1 ? '' : 's');
+            $descripcionBase .= ' · total $' . number_format($montoTotalRendicion, 2, '.', '');
+        }
+        if ($cantidadDevoluciones > 0) {
+            $descripcionBase .= ' · ' . $cantidadDevoluciones . ' devolucion' . ($cantidadDevoluciones === 1 ? '' : 'es') . ' a historial';
+        }
         $observacion = trim($observacion);
         if ($observacion !== '') {
             $descripcionBase .= ' · ' . $observacion;
@@ -3288,25 +5215,148 @@ function rendirChoferEnCajaMysqli(mysqli $conn, int $idTurnoCaja, int $idCajero,
         }
 
         $idsVentas = array_values(array_filter(array_map('intval', $idsVentas)));
-        if (empty($idsVentas)) {
-            throw new Exception('No se encontraron ventas para marcar como rendidas');
+        if (!empty($idsVentas)) {
+            $idsVentasSql = implode(',', $idsVentas);
+            $conn->query("UPDATE ventas_chofer
+                SET rendido_at = NOW(),
+                    entregado_at = COALESCE(entregado_at, cobrado_at, NOW()),
+                    cobrado_at = CASE WHEN COALESCE(forma_cobro, 'efectivo') = 'efectivo' AND COALESCE(monto_cobrar, 0) > 0 THEN COALESCE(cobrado_at, NOW()) ELSE cobrado_at END,
+                    monto_cobrado = CASE WHEN COALESCE(forma_cobro, 'efectivo') = 'efectivo' AND COALESCE(monto_cobrar, 0) > 0 THEN CASE WHEN COALESCE(monto_cobrado, 0) > 0 THEN monto_cobrado ELSE COALESCE(monto_cobrar, 0) END ELSE monto_cobrado END,
+                    estado_entrega = 'entregado'
+                WHERE idVentaConductor IN ($idsVentasSql)");
+            if ($conn->affected_rows <= 0) {
+                throw new Exception('No se pudieron marcar los cobros como rendidos');
+            }
+
+            // Liquidar en caja las ventas Balmanz asociadas (evita que reaparezcan como pendientes).
+            foreach ($ventas as $ventaRendida) {
+                $ventaIdBal = trim((string)($ventaRendida['venta_id_balmanz'] ?? ''));
+                if ($ventaIdBal === '') {
+                    continue;
+                }
+                $formaRendida = strtolower(trim((string)($ventaRendida['forma_cobro'] ?? 'efectivo')));
+                if ($formaRendida === 'cuenta_corriente') {
+                    continue; // ya se liquidó al enviar a reparto
+                }
+                $ventaIdBalSql = "'" . $conn->real_escape_string($ventaIdBal) . "'";
+                $conn->query("UPDATE balmanz_ventas
+                    SET total_pagado = total,
+                        saldo_pendiente = 0.00,
+                        estado_cobro = 'pagado',
+                        cobrado_at = COALESCE(cobrado_at, NOW()),
+                        reservado_por_cajero_id = NULL,
+                        reservado_por_cajero_nombre = NULL,
+                        reservado_at = NULL
+                    WHERE venta_id = $ventaIdBalSql
+                      AND COALESCE(estado_cobro, 'pendiente') IN ('pendiente', 'parcial')
+                    LIMIT 1");
+            }
         }
-        $idsVentasSql = implode(',', $idsVentas);
-        $conn->query("UPDATE ventas_chofer
-            SET rendido_at = NOW(),
-                entregado_at = COALESCE(entregado_at, cobrado_at, NOW()),
-                cobrado_at = CASE WHEN COALESCE(forma_cobro, 'efectivo') = 'efectivo' AND COALESCE(monto_cobrar, 0) > 0 THEN COALESCE(cobrado_at, NOW()) ELSE cobrado_at END,
-                monto_cobrado = CASE WHEN COALESCE(forma_cobro, 'efectivo') = 'efectivo' AND COALESCE(monto_cobrar, 0) > 0 THEN CASE WHEN COALESCE(monto_cobrado, 0) > 0 THEN monto_cobrado ELSE COALESCE(monto_cobrar, 0) END ELSE monto_cobrado END,
-                estado_entrega = 'entregado'
-            WHERE idVentaConductor IN ($idsVentasSql)");
-        if ($conn->affected_rows <= 0) {
-            throw new Exception('No se pudieron marcar los cobros como rendidos');
+
+        // Historial de devoluciones: se guarda al cerrar la rendición del chofer
+        $idsDevoluciones = [];
+        foreach ($devolucionesPendientes as $dev) {
+            $idDev = (int)($dev['idVentaConductor'] ?? 0);
+            if ($idDev <= 0) {
+                continue;
+            }
+            $idsDevoluciones[] = $idDev;
+
+            // Seguridad: revertir CC si la devolución aún tenía cargo pendiente (datos previos al fix)
+            $idClienteDev = (int)($dev['id_cliente'] ?? 0);
+            $formaCobroDev = trim((string)($dev['forma_cobro'] ?? 'efectivo'));
+            $montoCobrarDev = round((float)($dev['monto_cobrar'] ?? 0), 2);
+            if ($montoCobrarDev <= 0) {
+                $montoCobrarDev = round((float)($dev['total'] ?? 0), 2);
+            }
+            $ctacteRegistradaDev = !empty($dev['ctacte_registrada_at']);
+            if ($ctacteRegistradaDev && $formaCobroDev === 'cuenta_corriente' && $idClienteDev > 0 && $montoCobrarDev > 0) {
+                $resClienteLock = $conn->query("SELECT idCliente FROM clientes WHERE idCliente = $idClienteDev LIMIT 1 FOR UPDATE");
+                if (!$resClienteLock || $resClienteLock->num_rows === 0) {
+                    throw new Exception('Cliente no encontrado para revertir la cuenta corriente de una devolución');
+                }
+                $montoSql = number_format($montoCobrarDev, 2, '.', '');
+                $conn->query("UPDATE clientes SET saldoCtaCte = ROUND(COALESCE(saldoCtaCte,0) - $montoSql, 2) WHERE idCliente = $idClienteDev LIMIT 1");
+                $numeroVentaDev = (int)($dev['numero_venta_balmanz'] ?? 0);
+                $ventaIdDev = trim((string)($dev['venta_id_balmanz'] ?? ''));
+                $motivoDev = trim((string)($dev['motivo_no_entrega'] ?? ''));
+                $conceptoCta = 'Devolución reparto venta #' . $numeroVentaDev;
+                if ($motivoDev !== '') {
+                    $conceptoCta .= ' - ' . $motivoDev;
+                }
+                registrarMovimientoCtaCteMysqli(
+                    $conn,
+                    $idClienteDev,
+                    0,
+                    $montoCobrarDev,
+                    $conceptoCta,
+                    'reparto_devolucion',
+                    $ventaIdDev !== '' ? $ventaIdDev : ('DEV-' . $numeroVentaDev)
+                );
+                $conn->query("UPDATE ventas_chofer SET ctacte_registrada_at = NULL WHERE idVentaConductor = $idDev LIMIT 1");
+            }
+
+            // Seguridad: restaurar stock si la devolución quedó abierta sin devolver mercadería
+            if (empty($dev['stock_restaurado_at'])) {
+                $ventaIdDevStock = trim((string)($dev['venta_id_balmanz'] ?? ''));
+                restaurarStockCancelacionRepartoMysqli($conn, $idDev, $ventaIdDevStock, $idCajero);
+                $conn->query("UPDATE ventas_chofer SET stock_restaurado_at = NOW() WHERE idVentaConductor = $idDev LIMIT 1");
+            }
+        }
+        if (!empty($idsDevoluciones)) {
+            $idsDevSql = implode(',', $idsDevoluciones);
+            $conn->query("UPDATE ventas_chofer
+                SET rendido_at = NOW()
+                WHERE idVentaConductor IN ($idsDevSql)
+                  AND COALESCE(estado_entrega, 'pendiente') = 'devuelto'
+                  AND rendido_at IS NULL");
+            if ($conn->affected_rows <= 0) {
+                throw new Exception('No se pudieron guardar las devoluciones en el historial');
+            }
+        }
+
+        // Archivar también las del historial abierto del panel (ya confirmadas) para limpiarlo al cierre.
+        $idsDevoluciones = array_values(array_unique(array_merge($idsDevoluciones, $idsDevolucionesHistorial)));
+        $idsDevoluciones = array_values(array_filter(array_map('intval', $idsDevoluciones)));
+
+        // Guardar cabecera de historial de rendición
+        asegurarTablaRendicionesChoferMysqli($conn);
+        $nombreCajero = 'Cajero';
+        $cajRes = $conn->query("SELECT nombre FROM usuario WHERE idUsuario = $idCajero LIMIT 1");
+        if ($cajRes && $cajRes->num_rows > 0) {
+            $nombreCajero = trim((string)($cajRes->fetch_assoc()['nombre'] ?? 'Cajero')) ?: 'Cajero';
+        }
+        $nombreCajeroSql = "'" . $conn->real_escape_string($nombreCajero) . "'";
+        $nombreChoferSql = "'" . $conn->real_escape_string($choferNombre) . "'";
+        $patenteSql = "'" . $conn->real_escape_string($vehiculoPatente) . "'";
+        $descVehSql = "'" . $conn->real_escape_string($vehiculoDescripcion) . "'";
+        $obsSql = $observacion !== '' ? ("'" . $conn->real_escape_string($observacion) . "'") : 'NULL';
+        $idMovSql = $idMovimiento > 0 ? (string)$idMovimiento : 'NULL';
+        $montoCajaSql = number_format($montoTotal, 2, '.', '');
+        $totalRendSql = number_format($montoTotalRendicion, 2, '.', '');
+        $conn->query("INSERT INTO balmanz_rendiciones_chofer
+            (id_turno_caja, id_cajero, nombre_cajero, id_chofer, nombre_chofer, id_vehiculo, patente_vehiculo, descripcion_vehiculo,
+             id_movimiento_caja, cantidad_cobros, cantidad_devoluciones, monto_caja, total_rendicion, observacion)
+            VALUES (
+             $idTurnoCaja, $idCajero, $nombreCajeroSql, $idChofer, $nombreChoferSql, $idVehiculo, $patenteSql, $descVehSql,
+             $idMovSql, $cantidadCobros, $cantidadDevoluciones, $montoCajaSql, $totalRendSql, $obsSql
+            )");
+        $idRendicion = (int)$conn->insert_id;
+        if ($idRendicion <= 0) {
+            throw new Exception('No se pudo guardar el historial de la rendición');
+        }
+
+        $idsTodos = array_values(array_unique(array_merge($idsVentas, $idsDevoluciones)));
+        if (!empty($idsTodos)) {
+            $idsTodosSql = implode(',', array_map('intval', $idsTodos));
+            $conn->query("UPDATE ventas_chofer SET id_rendicion = $idRendicion WHERE idVentaConductor IN ($idsTodosSql)");
         }
 
         $conn->commit();
 
         return [
             'id_movimiento' => $idMovimiento,
+            'id_rendicion' => $idRendicion,
             'id_chofer' => $idChofer,
             'chofer' => [
                 'idUsuario' => $idChofer,
@@ -3319,6 +5369,7 @@ function rendirChoferEnCajaMysqli(mysqli $conn, int $idTurnoCaja, int $idCajero,
                 'descripcion' => $vehiculoDescripcion,
             ],
             'cantidad_cobros' => $cantidadCobros,
+            'cantidad_devoluciones' => $cantidadDevoluciones,
             'monto' => $montoTotal,
             'monto_caja' => $montoTotal,
             'total_rendicion' => $montoTotalRendicion,
@@ -3330,15 +5381,25 @@ function rendirChoferEnCajaMysqli(mysqli $conn, int $idTurnoCaja, int $idCajero,
     }
 }
 
-function enviarVentaBalmanzARepartoMysqli(mysqli $conn, string $ventaId, int $idChofer, int $idVehiculo, string $formaCobro, string $nota = ''): array {
+function obtenerSaldoPendienteVentaBalmanz(array $venta): float {
+    $totalVenta = round((float)($venta['total'] ?? 0), 2);
+    $totalPagado = round((float)($venta['total_pagado'] ?? 0), 2);
+    $saldoPendiente = round((float)($venta['saldo_pendiente'] ?? 0), 2);
+    if ($saldoPendiente > 0.001) {
+        return $saldoPendiente;
+    }
+    return max(0.0, round($totalVenta - $totalPagado, 2));
+}
+
+function enviarVentaBalmanzARepartoMysqli(mysqli $conn, string $ventaId, int $idChofer, int $idVehiculo, string $formaCobro, string $nota = '', bool $forzarDuplicado = false): array {
     asegurarTablasRepartoAsignacionesMysqli($conn);
 
     $ventaIdSafe = $conn->real_escape_string(trim($ventaId));
     if ($ventaIdSafe === '') {
         throw new Exception('venta_id requerido');
     }
-    if ($idChofer <= 0 || $idVehiculo <= 0) {
-        throw new Exception('Chofer y vehiculo son requeridos');
+    if ($idChofer <= 0) {
+        throw new Exception('Chofer requerido');
     }
 
     $formaCobroNormalizada = strtolower(trim($formaCobro));
@@ -3346,11 +5407,14 @@ function enviarVentaBalmanzARepartoMysqli(mysqli $conn, string $ventaId, int $id
         throw new Exception('Forma de cobro invalida');
     }
 
-    $vehiculoRes = $conn->query("SELECT idVehiculo, patente, descripcion FROM vehiculos WHERE idVehiculo = $idVehiculo LIMIT 1");
-    if (!$vehiculoRes || $vehiculoRes->num_rows === 0) {
-        throw new Exception('Vehiculo no encontrado');
+    $vehiculo = obtenerVehiculoAsignadoChoferMysqli($conn, $idChofer);
+    if (!$vehiculo) {
+        throw new Exception('El chofer no tiene un vehículo asignado');
     }
-    $vehiculo = $vehiculoRes->fetch_assoc();
+    $idVehiculo = (int)($vehiculo['idVehiculo'] ?? 0);
+    if ($idVehiculo <= 0) {
+        throw new Exception('El chofer no tiene un vehículo válido asignado');
+    }
 
     $choferRes = $conn->query("SELECT idUsuario, nombre FROM usuario WHERE idUsuario = $idChofer AND activo = 1 LIMIT 1");
     if (!$choferRes || $choferRes->num_rows === 0) {
@@ -3358,33 +5422,29 @@ function enviarVentaBalmanzARepartoMysqli(mysqli $conn, string $ventaId, int $id
     }
     $chofer = $choferRes->fetch_assoc();
 
-    $ventaRes = $conn->query("SELECT id, venta_id, id_cliente, nombre_cliente, total, total_pagado, saldo_pendiente, estado_cobro, modo_venta, vendedor_cierre, codigo_vendedor_cierre, created_at, items_json FROM balmanz_ventas WHERE venta_id = '$ventaIdSafe' LIMIT 1");
-    if (!$ventaRes || $ventaRes->num_rows === 0) {
+    $clientePreRes = $conn->query("SELECT v.id_cliente FROM balmanz_ventas v WHERE v.venta_id = '$ventaIdSafe' LIMIT 1");
+    if (!$clientePreRes || $clientePreRes->num_rows === 0) {
         throw new Exception('Venta no encontrada');
     }
-    $venta = $ventaRes->fetch_assoc();
-
-    $idCliente = (int)($venta['id_cliente'] ?? 0);
-    if ($idCliente <= 0) {
+    $idClientePre = (int)($clientePreRes->fetch_assoc()['id_cliente'] ?? 0);
+    if ($idClientePre <= 0) {
         throw new Exception('La venta debe tener un cliente asignado para enviarse a reparto');
     }
 
-    $clienteRes = $conn->query("SELECT idCliente, nombre, telefono, direccion, ctaCte FROM clientes WHERE idCliente = $idCliente LIMIT 1");
+    $clienteRes = $conn->query("SELECT idCliente, nombre, telefono, direccion, ctaCte FROM clientes WHERE idCliente = $idClientePre LIMIT 1");
     if (!$clienteRes || $clienteRes->num_rows === 0) {
         throw new Exception('Cliente no encontrado');
     }
     $cliente = $clienteRes->fetch_assoc();
+    $idCliente = (int)($cliente['idCliente'] ?? 0);
 
     $direccionEntrega = trim((string)($cliente['direccion'] ?? ''));
-    if ($direccionEntrega === '') {
-        throw new Exception('El cliente no tiene direccion cargada');
-    }
 
     if ($formaCobroNormalizada === 'cuenta_corriente' && (int)($cliente['ctaCte'] ?? 0) !== 1) {
         throw new Exception('El cliente no tiene cuenta corriente habilitada');
     }
 
-    $detalleVenta = obtenerDetalleVentaBalmanzNormalizado($conn, $ventaIdSafe, $venta['items_json'] ?? '');
+    $detalleVenta = obtenerDetalleVentaBalmanzNormalizado($conn, $ventaIdSafe, '');
     $activosTicket = is_array($detalleVenta['activos'] ?? null) ? $detalleVenta['activos'] : [];
     $detalles = [];
     $detRes = $conn->query("SELECT codigo_producto, nombre, precio, cantidad, subtotal FROM balmanz_ventas_detalles WHERE venta_id = '$ventaIdSafe' ORDER BY codigo_producto ASC, nombre ASC");
@@ -3393,87 +5453,182 @@ function enviarVentaBalmanzARepartoMysqli(mysqli $conn, string $ventaId, int $id
             $detalles[] = $row;
         }
     }
-    if (empty($detalles) && !empty($activosTicket)) {
-        foreach ($activosTicket as $item) {
-            $cantidadItem = round((float)($item['cantidad'] ?? 0), 3);
-            $precioItem = round((float)($item['precio'] ?? $item['precio_unitario'] ?? 0), 2);
-            $subtotalItem = round((float)($item['subtotal'] ?? ($cantidadItem * $precioItem)), 2);
-            if ($cantidadItem <= 0) {
-                continue;
-            }
-            $detalles[] = [
-                'codigo_producto' => (string)($item['codigo_producto'] ?? $item['codigo'] ?? ''),
-                'nombre' => (string)($item['nombre'] ?? $item['producto'] ?? 'Producto'),
-                'precio' => $precioItem,
-                'cantidad' => $cantidadItem,
-                'subtotal' => $subtotalItem,
-            ];
-        }
-    }
-    if (empty($detalles)) {
-        throw new Exception('La venta no tiene detalle para enviar al reparto');
-    }
-
-    if (empty($activosTicket)) {
-        foreach ($detalles as $detalle) {
-            $activosTicket[] = [
-                'codigo_producto' => (string)($detalle['codigo_producto'] ?? ''),
-                'nombre' => (string)($detalle['nombre'] ?? 'Producto'),
-                'precio' => round((float)($detalle['precio'] ?? 0), 2),
-                'precio_unitario' => round((float)($detalle['precio'] ?? 0), 2),
-                'cantidad' => round((float)($detalle['cantidad'] ?? 0), 3),
-                'subtotal' => round((float)($detalle['subtotal'] ?? 0), 2),
-            ];
-        }
-    }
-    $anuladosTicket = is_array($detalleVenta['anulados'] ?? null) ? $detalleVenta['anulados'] : [];
-
-    $totalVenta = round((float)($venta['total'] ?? 0), 2);
-    $totalPagado = round((float)($venta['total_pagado'] ?? 0), 2);
-    $saldoPendiente = round((float)($venta['saldo_pendiente'] ?? 0), 2);
-    if ($saldoPendiente <= 0) {
-        $saldoPendiente = max(0, round($totalVenta - $totalPagado, 2));
-    }
-    $montoCobrar = $saldoPendiente;
-    $clienteEstado = obtenerEstadoCuentaClienteMysqli($conn, $idCliente);
-
-    $notaBase = trim($nota);
-    if ($notaBase === '') {
-        $notaBase = $formaCobroNormalizada === 'cuenta_corriente' ? 'Entrega a cuenta corriente' : 'Entrega con cobro en efectivo';
-    }
-
-    $existente = null;
-    $existenteRes = $conn->query("SELECT idVentaConductor, forma_cobro, ctacte_registrada_at FROM ventas_chofer WHERE venta_id_balmanz = '$ventaIdSafe' AND COALESCE(estado_entrega, 'pendiente') NOT IN ('entregado', 'devuelto') ORDER BY idVentaConductor DESC LIMIT 1");
-    if ($existenteRes && $existenteRes->num_rows > 0) {
-        $existente = $existenteRes->fetch_assoc();
-    }
-    $idVentaConductor = (int)($existente['idVentaConductor'] ?? 0);
-    $saldoCtaCteAnterior = null;
-    $saldoCtaCteNuevo = null;
-    $montoCuentaCorriente = 0.0;
-
-    $notaSql = "'" . $conn->real_escape_string($notaBase) . "'";
-    $clienteNombreSql = "'" . $conn->real_escape_string(trim((string)($cliente['nombre'] ?? $venta['nombre_cliente'] ?? 'Cliente'))) . "'";
-    $telefonoSql = "'" . $conn->real_escape_string(trim((string)($cliente['telefono'] ?? ''))) . "'";
-    $direccionSql = "'" . $conn->real_escape_string($direccionEntrega) . "'";
-    $formaSql = "'" . $conn->real_escape_string($formaCobroNormalizada) . "'";
-    $ventaIdBalmanzSql = "'" . $ventaIdSafe . "'";
-    $totalSql = number_format($totalVenta, 2, '.', '');
-    $montoCobrarSql = number_format($montoCobrar, 2, '.', '');
-    $numeroVentaBalmanz = (int)($venta['id'] ?? 0);
 
     $conn->begin_transaction();
     try {
+        $ventaRes = $conn->query("SELECT id, venta_id, id_cliente, nombre_cliente, total, total_pagado, saldo_pendiente, estado_cobro, modo_venta, vendedor_cierre, codigo_vendedor_cierre, created_at, items_json
+            FROM balmanz_ventas
+            WHERE venta_id = '$ventaIdSafe'
+            LIMIT 1
+            FOR UPDATE");
+        if (!$ventaRes || $ventaRes->num_rows === 0) {
+            throw new Exception('Venta no encontrada');
+        }
+        $venta = $ventaRes->fetch_assoc();
+
+        if (empty($detalles) && !empty($activosTicket)) {
+            foreach ($activosTicket as $item) {
+                $cantidadItem = round((float)($item['cantidad'] ?? 0), 3);
+                $precioItem = round((float)($item['precio'] ?? $item['precio_unitario'] ?? 0), 2);
+                $subtotalItem = round((float)($item['subtotal'] ?? ($cantidadItem * $precioItem)), 2);
+                if ($cantidadItem <= 0) {
+                    continue;
+                }
+                $detalles[] = [
+                    'codigo_producto' => (string)($item['codigo_producto'] ?? $item['codigo'] ?? ''),
+                    'nombre' => (string)($item['nombre'] ?? $item['producto'] ?? 'Producto'),
+                    'precio' => $precioItem,
+                    'cantidad' => $cantidadItem,
+                    'subtotal' => $subtotalItem,
+                ];
+            }
+        }
+        if (empty($detalles)) {
+            // Reintentar con items_json de la fila bloqueada
+            $detalleVenta = obtenerDetalleVentaBalmanzNormalizado($conn, $ventaIdSafe, $venta['items_json'] ?? '');
+            $activosTicket = is_array($detalleVenta['activos'] ?? null) ? $detalleVenta['activos'] : [];
+            foreach ($activosTicket as $item) {
+                $cantidadItem = round((float)($item['cantidad'] ?? 0), 3);
+                $precioItem = round((float)($item['precio'] ?? $item['precio_unitario'] ?? 0), 2);
+                $subtotalItem = round((float)($item['subtotal'] ?? ($cantidadItem * $precioItem)), 2);
+                if ($cantidadItem <= 0) {
+                    continue;
+                }
+                $detalles[] = [
+                    'codigo_producto' => (string)($item['codigo_producto'] ?? $item['codigo'] ?? ''),
+                    'nombre' => (string)($item['nombre'] ?? $item['producto'] ?? 'Producto'),
+                    'precio' => $precioItem,
+                    'cantidad' => $cantidadItem,
+                    'subtotal' => $subtotalItem,
+                ];
+            }
+        }
+        if (empty($detalles)) {
+            throw new Exception('La venta no tiene detalle para enviar al reparto');
+        }
+
+        if (empty($activosTicket)) {
+            foreach ($detalles as $detalle) {
+                $activosTicket[] = [
+                    'codigo_producto' => (string)($detalle['codigo_producto'] ?? ''),
+                    'nombre' => (string)($detalle['nombre'] ?? 'Producto'),
+                    'precio' => round((float)($detalle['precio'] ?? 0), 2),
+                    'precio_unitario' => round((float)($detalle['precio'] ?? 0), 2),
+                    'cantidad' => round((float)($detalle['cantidad'] ?? 0), 3),
+                    'subtotal' => round((float)($detalle['subtotal'] ?? 0), 2),
+                ];
+            }
+        }
+        $anuladosTicket = is_array($detalleVenta['anulados'] ?? null) ? $detalleVenta['anulados'] : [];
+
+        $totalVenta = round((float)($venta['total'] ?? 0), 2);
+        $totalPagado = round((float)($venta['total_pagado'] ?? 0), 2);
+        $saldoPendiente = obtenerSaldoPendienteVentaBalmanz($venta);
+        $montoCobrar = $saldoPendiente;
+        if ($montoCobrar <= 0.001 && $totalVenta > 0.001 && ($totalPagado + 0.001) < $totalVenta) {
+            $montoCobrar = max(0.0, round($totalVenta - $totalPagado, 2));
+        }
+        if ($formaCobroNormalizada === 'efectivo' && $montoCobrar <= 0.001 && ($totalPagado + 0.001) < $totalVenta) {
+            throw new Exception('La venta tiene saldo pendiente pero el monto a cobrar quedó en $0. Revisá el cobro en caja antes de enviar a reparto.');
+        }
+        if ($formaCobroNormalizada === 'cuenta_corriente' && $montoCobrar <= 0.001) {
+            throw new Exception('La venta no tiene saldo pendiente para cargar en cuenta corriente');
+        }
+
+        $clienteEstado = obtenerEstadoCuentaClienteMysqli($conn, $idCliente);
+
+        $notaBase = trim($nota);
+        if ($notaBase === '') {
+            $notaBase = $formaCobroNormalizada === 'cuenta_corriente' ? 'Entrega a cuenta corriente' : 'Entrega con cobro en efectivo';
+        }
+
+        $totalSql = number_format($totalVenta, 2, '.', '');
+        $montoCobrarSql = number_format($montoCobrar, 2, '.', '');
+        $numeroVentaBalmanz = (int)($venta['id'] ?? 0);
+
+        // Bloquear reenvíos: solo se puede actualizar si sigue pendiente; entregado/devuelto no se duplican.
+        $existente = null;
+        $existenteRes = $conn->query("SELECT idVentaConductor, forma_cobro, ctacte_registrada_at, estado_entrega
+            FROM ventas_chofer
+            WHERE venta_id_balmanz = '$ventaIdSafe'
+              AND COALESCE(origen, 'manual') = 'cajero_balmanz'
+              AND COALESCE(estado_entrega, 'pendiente') NOT IN ('en_caja', 'cancelado')
+            ORDER BY idVentaConductor DESC
+            LIMIT 1
+            FOR UPDATE");
+        if ($existenteRes && $existenteRes->num_rows > 0) {
+            $existente = $existenteRes->fetch_assoc();
+            $estadoExistente = trim((string)($existente['estado_entrega'] ?? 'pendiente'));
+            if ($estadoExistente !== 'pendiente') {
+                throw new Exception('Esa venta ya está en reparto (' . $estadoExistente . '). No se puede volver a enviar. Si volvió a caja, debe figurar como “en_caja”.');
+            }
+        }
+
+        // Evitar tickets gemelos: mismo cliente + mismo importe en reparto activo reciente.
+        if (!$forzarDuplicado && $idCliente > 0 && $totalVenta > 0.009) {
+            $dupRes = $conn->query("SELECT idVentaConductor, numero_venta_balmanz, fecha, estado_entrega, forma_cobro, total
+                FROM ventas_chofer
+                WHERE id_cliente = $idCliente
+                  AND venta_id_balmanz <> '$ventaIdSafe'
+                  AND ABS(COALESCE(total, 0) - $totalSql) < 0.02
+                  AND COALESCE(origen, 'manual') = 'cajero_balmanz'
+                  AND COALESCE(estado_entrega, 'pendiente') NOT IN ('en_caja', 'cancelado')
+                  AND fecha >= DATE_SUB(NOW(), INTERVAL 12 HOUR)
+                ORDER BY idVentaConductor DESC
+                LIMIT 1
+                FOR UPDATE");
+            if ($dupRes && $dupRes->num_rows > 0) {
+                $dup = $dupRes->fetch_assoc();
+                $nroDup = (int)($dup['numero_venta_balmanz'] ?? 0);
+                $labelDup = $nroDup > 0 ? ('venta N° ' . $nroDup) : ('reparto #' . (int)($dup['idVentaConductor'] ?? 0));
+                throw new Exception(
+                    'DUPLICADO_REPARTO: Ya hay un reparto activo de este cliente por $'
+                    . number_format($totalVenta, 2, '.', ',')
+                    . ' (' . $labelDup . ', '
+                    . trim((string)($dup['estado_entrega'] ?? 'pendiente'))
+                    . '). Si es otra entrega distinta, confirmá para forzar el envío.'
+                );
+            }
+        }
+
+        // Evitar doble cargo a CC si quedó una fila previa con ctacte_registrada_at
+        $ctactePreviaRes = $conn->query("SELECT idVentaConductor, ctacte_registrada_at, estado_entrega
+            FROM ventas_chofer
+            WHERE venta_id_balmanz = '$ventaIdSafe'
+              AND COALESCE(origen, 'manual') = 'cajero_balmanz'
+              AND ctacte_registrada_at IS NOT NULL
+            ORDER BY idVentaConductor DESC
+            LIMIT 1
+            FOR UPDATE");
+        $ctactePrevia = ($ctactePreviaRes && $ctactePreviaRes->num_rows > 0) ? $ctactePreviaRes->fetch_assoc() : null;
+
+        $idVentaConductor = (int)($existente['idVentaConductor'] ?? 0);
+        $saldoCtaCteAnterior = null;
+        $saldoCtaCteNuevo = null;
+        $montoCuentaCorriente = 0.0;
+        $actualizado = $idVentaConductor > 0;
+
+        $notaSql = "'" . $conn->real_escape_string($notaBase) . "'";
+        $clienteNombreSql = "'" . $conn->real_escape_string(trim((string)($cliente['nombre'] ?? $venta['nombre_cliente'] ?? 'Cliente'))) . "'";
+        $telefonoSql = "'" . $conn->real_escape_string(trim((string)($cliente['telefono'] ?? ''))) . "'";
+        $direccionSql = "'" . $conn->real_escape_string($direccionEntrega) . "'";
+        $formaSql = "'" . $conn->real_escape_string($formaCobroNormalizada) . "'";
+        $ventaIdBalmanzSql = "'" . $ventaIdSafe . "'";
+
         $ctacteYaRegistrada = false;
         if ($idVentaConductor > 0) {
-            $ventaChoferLockRes = $conn->query("SELECT idVentaConductor, forma_cobro, ctacte_registrada_at FROM ventas_chofer WHERE idVentaConductor = $idVentaConductor LIMIT 1 FOR UPDATE");
-            if (!$ventaChoferLockRes || $ventaChoferLockRes->num_rows === 0) {
-                throw new Exception('La venta enviada a reparto no se pudo bloquear para actualizar');
-            }
-            $ventaChoferLock = $ventaChoferLockRes->fetch_assoc();
-            $ctacteYaRegistrada = !empty($ventaChoferLock['ctacte_registrada_at']);
+            $ctacteYaRegistrada = !empty($existente['ctacte_registrada_at']);
             if ($ctacteYaRegistrada && $formaCobroNormalizada !== 'cuenta_corriente') {
                 throw new Exception('La venta ya fue imputada a cuenta corriente. No puede volver a enviarse como efectivo.');
+            }
+        }
+        if (!$ctacteYaRegistrada && $ctactePrevia && !empty($ctactePrevia['ctacte_registrada_at'])) {
+            $estadoCtaPrevia = trim((string)($ctactePrevia['estado_entrega'] ?? ''));
+            if (!in_array($estadoCtaPrevia, ['en_caja', 'cancelado', 'devuelto'], true)) {
+                $ctacteYaRegistrada = true;
+            }
+            if ($ctacteYaRegistrada && $formaCobroNormalizada !== 'cuenta_corriente') {
+                throw new Exception('La venta ya tiene cargo en cuenta corriente por un envío anterior. No se puede enviar como efectivo.');
             }
         }
 
@@ -3489,21 +5644,40 @@ function enviarVentaBalmanzARepartoMysqli(mysqli $conn, string $ventaId, int $id
                 }
 
                 $saldoCtaCteAnterior = round((float)($clienteLock['saldoCtaCte'] ?? 0), 2);
-                $montoCuentaCorriente = $saldoPendiente;
+                $montoCuentaCorriente = $montoCobrar;
                 if ($montoCuentaCorriente <= 0) {
                     throw new Exception('La venta no tiene saldo pendiente para cargar en cuenta corriente');
                 }
 
                 $montoCuentaCorrienteSql = number_format($montoCuentaCorriente, 2, '.', '');
-                $conn->query("UPDATE clientes SET saldoCtaCte = ROUND(COALESCE(saldoCtaCte,0) + $montoCuentaCorrienteSql, 2) WHERE idCliente = $idCliente LIMIT 1");
+                if (!$conn->query("UPDATE clientes SET saldoCtaCte = ROUND(COALESCE(saldoCtaCte,0) + $montoCuentaCorrienteSql, 2) WHERE idCliente = $idCliente LIMIT 1")) {
+                    throw new Exception('No se pudo actualizar el saldo de cuenta corriente');
+                }
                 $saldoCtaCteNuevo = round($saldoCtaCteAnterior + $montoCuentaCorriente, 2);
 
                 $conceptoCta = 'Reparto venta #' . $numeroVentaBalmanz;
                 if ($notaBase !== '') {
                     $conceptoCta .= ' - ' . $notaBase;
                 }
-                registrarMovimientoCtaCteMysqli($conn, $idCliente, $montoCuentaCorriente, 0, $conceptoCta, 'reparto', $ventaIdSafe !== '' ? $ventaIdSafe : ('REP-' . $numeroVentaBalmanz));
+                if (!registrarMovimientoCtaCteMysqli($conn, $idCliente, $montoCuentaCorriente, 0, $conceptoCta, 'reparto', $ventaIdSafe !== '' ? $ventaIdSafe : ('REP-' . $numeroVentaBalmanz))) {
+                    throw new Exception('No se pudo registrar el movimiento de cuenta corriente');
+                }
                 $ctacteYaRegistrada = true;
+
+                // La venta queda liquidada por CC: no debe reaparecer en pendientes de caja.
+                $nuevoTotalPagadoSql = number_format($totalVenta, 2, '.', '');
+                $conn->query("UPDATE balmanz_ventas
+                    SET total_pagado = $nuevoTotalPagadoSql,
+                        saldo_pendiente = 0.00,
+                        estado_cobro = 'pagado',
+                        cobrado_at = COALESCE(cobrado_at, NOW()),
+                        reservado_por_cajero_id = NULL,
+                        reservado_por_cajero_nombre = NULL,
+                        reservado_at = NULL
+                    WHERE venta_id = '$ventaIdSafe'
+                    LIMIT 1");
+                $totalPagado = $totalVenta;
+                $saldoPendiente = 0.0;
             } else {
                 $saldoCtaCteAnterior = round((float)($clienteEstado['saldoCtaCte'] ?? 0), 2);
                 $saldoCtaCteNuevo = $saldoCtaCteAnterior;
@@ -3531,13 +5705,14 @@ function enviarVentaBalmanzARepartoMysqli(mysqli $conn, string $ventaId, int $id
                 entregado_at = NULL,
                 cobrado_at = NULL,
                 monto_cobrado = 0.00,
-                rendido_at = NULL
+                rendido_at = NULL,
+                id_rendicion = NULL
                 $ctacteSqlUpdate
                 WHERE idVentaConductor = $idVentaConductor");
             $conn->query("DELETE FROM detalle_venta_chofer WHERE idVentaConductor = $idVentaConductor");
         } else {
             $ctacteSqlInsert = $ctacteYaRegistrada ? 'NOW()' : 'NULL';
-            $conn->query("INSERT INTO ventas_chofer (
+            if (!$conn->query("INSERT INTO ventas_chofer (
                 idVehiculo, idUsuarioChofer, cliente, total, nota, fecha, fechaRegistro,
                 venta_id_balmanz, numero_venta_balmanz, id_cliente, telefono_cliente,
                 direccion_entrega, forma_cobro, monto_cobrar, estado_entrega, origen, ctacte_registrada_at
@@ -3545,8 +5720,13 @@ function enviarVentaBalmanzARepartoMysqli(mysqli $conn, string $ventaId, int $id
                 $idVehiculo, $idChofer, $clienteNombreSql, $totalSql, $notaSql, NOW(), NOW(),
                 $ventaIdBalmanzSql, $numeroVentaBalmanz, $idCliente, $telefonoSql,
                 $direccionSql, $formaSql, $montoCobrarSql, 'pendiente', 'cajero_balmanz', $ctacteSqlInsert
-            )");
+            )")) {
+                throw new Exception('No se pudo crear la venta de reparto');
+            }
             $idVentaConductor = (int)$conn->insert_id;
+            if ($idVentaConductor <= 0) {
+                throw new Exception('No se pudo obtener el ID de la venta de reparto');
+            }
         }
 
         foreach ($detalles as $detalle) {
@@ -3566,11 +5746,13 @@ function enviarVentaBalmanzARepartoMysqli(mysqli $conn, string $ventaId, int $id
             $cantidadSql = number_format((float)($detalle['cantidad'] ?? 0), 3, '.', '');
             $precioSql = number_format((float)($detalle['precio'] ?? 0), 2, '.', '');
             $subtotalSql = number_format((float)($detalle['subtotal'] ?? 0), 2, '.', '');
-            $conn->query("INSERT INTO detalle_venta_chofer (
+            if (!$conn->query("INSERT INTO detalle_venta_chofer (
                 idVentaConductor, idStockVehiculo, idProducto, cantidad, precio, subtotal, codigo_producto, nombre_producto, unidad
             ) VALUES (
                 $idVentaConductor, 0, $idProducto, $cantidadSql, $precioSql, $subtotalSql, $codigoProductoSql, $nombreProductoSql, NULL
-            )");
+            )")) {
+                throw new Exception('No se pudo guardar el detalle de reparto');
+            }
         }
 
         $conn->commit();
@@ -3586,10 +5768,10 @@ function enviarVentaBalmanzARepartoMysqli(mysqli $conn, string $ventaId, int $id
         'venta_id' => $ventaId,
         'numero_venta' => $numeroVentaBalmanz,
         'modo_venta' => normalizarModoVentaServidor($venta['modo_venta'] ?? ($idCliente > 0 ? 'mayorista' : 'minorista')),
-        'estado_cobro' => (string)($venta['estado_cobro'] ?? 'pendiente'),
+        'estado_cobro' => $formaCobroNormalizada === 'cuenta_corriente' ? 'pagado' : (string)($venta['estado_cobro'] ?? 'pendiente'),
         'id_cliente' => $idCliente,
         'nombre_cliente' => trim((string)($cliente['nombre'] ?? $venta['nombre_cliente'] ?? 'Cliente')),
-        'cliente_estado_cuenta' => $clienteEstado,
+        'cliente_estado_cuenta' => obtenerEstadoCuentaClienteMysqli($conn, $idCliente),
         'vendedor_cierre' => (string)($venta['vendedor_cierre'] ?? ''),
         'codigo_vendedor_cierre' => (string)($venta['codigo_vendedor_cierre'] ?? ''),
         'created_at' => (string)($venta['created_at'] ?? date('Y-m-d H:i:s')),
@@ -3631,7 +5813,7 @@ function enviarVentaBalmanzARepartoMysqli(mysqli $conn, string $ventaId, int $id
         'saldo_cta_cte_anterior' => $saldoCtaCteAnterior,
         'saldo_cta_cte_nuevo' => $saldoCtaCteNuevo,
         'total_venta' => $totalVenta,
-        'actualizado' => $idVentaConductor > 0 && !empty($existente),
+        'actualizado' => $actualizado,
     ];
 }
 
@@ -3871,11 +6053,13 @@ try {
         case 'tv_destacados':
             $tv = resolverTvSolicitadaMysqli($conn, $_GET['tv_id'] ?? '');
             $destacadoIds = obtenerIdsDestacadosPorTv((string)$tv['id_tv']);
+            $destacadoLabels = obtenerEtiquetasDestacadosPorTv((string)$tv['id_tv']);
             $tieneDestacadosExplicitos = tvTieneDestacadosExplicitos((string)$tv['id_tv']);
             $response['success'] = true;
             $response['data'] = [
                 'tv' => $tv,
                 'destacado_ids' => $destacadoIds,
+                'destacado_labels' => $destacadoLabels,
                 'filtro' => $tieneDestacadosExplicitos ? 'tv_destacados' : 'sin_destacados',
             ];
             break;
@@ -3896,13 +6080,23 @@ try {
                 break;
             }
 
+            $destacadoLabels = $payload['destacado_labels'] ?? [];
+            if (!is_array($destacadoLabels)) {
+                $response['error'] = 'destacado_labels invÃƒÂ¡lido';
+                http_response_code(400);
+                break;
+            }
+
             guardarIdsDestacadosPorTv($tvId, $destacadoIds);
+            guardarEtiquetasDestacadosPorTv($tvId, $destacadoLabels, $destacadoIds);
             $ids = obtenerIdsDestacadosPorTv($tvId);
+            $labels = obtenerEtiquetasDestacadosPorTv($tvId);
 
             $response['success'] = true;
             $response['data'] = [
                 'tv' => resolverTvSolicitadaMysqli($conn, $tvId),
                 'destacado_ids' => $ids,
+                'destacado_labels' => $labels,
             ];
             break;
 
@@ -3920,14 +6114,20 @@ try {
             break;
 
         case 'venta_detalle':
-            $ventaId = $conn->real_escape_string(trim($_GET['venta_id'] ?? ''));
+            $ventaLookupRaw = trim((string)($_GET['venta_id'] ?? $_GET['codigo'] ?? ''));
+            $ventaId = $conn->real_escape_string($ventaLookupRaw);
             if ($ventaId === '') {
                 $response['error'] = 'venta_id requerido';
                 http_response_code(400);
                 break;
             }
 
-            $result = $conn->query("SELECT id AS numero_venta, venta_id, codigo_vendedor_cierre, vendedor_cierre, items_count, cantidad_total, total, total_pagado, saldo_pendiente, estado_cobro, id_cliente, nombre_cliente, modo_venta, items_json, created_at FROM balmanz_ventas WHERE venta_id = '$ventaId' LIMIT 1");
+            $whereVentaDetalle = "venta_id = '$ventaId'";
+            if (preg_match('/^\d+$/', $ventaLookupRaw)) {
+                $whereVentaDetalle = "(venta_id = '$ventaId' OR id = " . (int)$ventaLookupRaw . ")";
+            }
+
+            $result = $conn->query("SELECT id AS numero_venta, venta_id, codigo_vendedor_cierre, vendedor_cierre, items_count, cantidad_total, total, total_pagado, saldo_pendiente, estado_cobro, id_cliente, nombre_cliente, modo_venta, items_json, created_at FROM balmanz_ventas WHERE $whereVentaDetalle LIMIT 1");
             if (!$result || $result->num_rows === 0) {
                 $response['error'] = 'Venta no encontrada';
                 http_response_code(404);
@@ -3935,6 +6135,7 @@ try {
             }
 
             $venta = $result->fetch_assoc();
+            $ventaId = (string)($venta['venta_id'] ?? '');
             $estadoCobroVenta = strtolower(trim((string)($venta['estado_cobro'] ?? '')));
             if (in_array($estadoCobroVenta, ['pendiente', 'parcial'], true)) {
                 $recot = recotizarVentaPendienteBalmanz($conn, $ventaId, (int)($venta['id_cliente'] ?? 0), (string)($venta['modo_venta'] ?? ''));
@@ -3952,33 +6153,15 @@ try {
             $modoVentaDetalle = normalizarModoVentaServidor($venta['modo_venta'] ?? ($idClienteVenta > 0 ? 'mayorista' : 'minorista'));
             $clienteEstado = $idClienteVenta > 0 ? obtenerEstadoCuentaClienteMysqli($conn, $idClienteVenta) : null;
 
-            // Obtener pagos registrados para esta venta
-            $pagosVenta = [];
-            $ventaIdSafe = $conn->real_escape_string($ventaId);
-            $sqlPagos = "SELECT vp.monto, vp.referencia, vp.detalle_otro, vp.estado, vp.created_at,
-                                mp.nombre AS nombre_metodo, mp.color_hex AS color_metodo
-                         FROM balmanz_venta_pagos vp
-                         LEFT JOIN balmanz_metodos_pago mp ON mp.id_metodo_pago = vp.id_metodo_pago
-                         WHERE vp.venta_id = '$ventaIdSafe'
-                         ORDER BY vp.created_at ASC";
-            $resPagos = $conn->query($sqlPagos);
-            if ($resPagos) {
-                while ($rowPago = $resPagos->fetch_assoc()) {
-                    $pagosVenta[] = [
-                        'nombre_metodo' => (string)($rowPago['nombre_metodo'] ?? '-'),
-                        'color_metodo'  => (string)($rowPago['color_metodo'] ?? '#667EEA'),
-                        'monto'         => (float)($rowPago['monto'] ?? 0),
-                        'referencia'    => (string)($rowPago['referencia'] ?? ''),
-                        'detalle_otro'  => (string)($rowPago['detalle_otro'] ?? ''),
-                        'estado'        => (string)($rowPago['estado'] ?? ''),
-                    ];
-                }
-            }
+            // Obtener pagos registrados para esta venta + asociaciones de comprobantes/transferencias
+            $pagosVenta = obtenerPagosVentaBalmanzMysqli($conn, $ventaId);
+            $asociacionesCobro = obtenerAsociacionesCobroVentaMysqli($conn, $ventaId);
 
             $response['success'] = true;
             $response['data'] = [
                 'numero_venta' => (int)($venta['numero_venta'] ?? 0),
                 'venta_id' => $venta['venta_id'],
+                'idVenta' => (int)($asociacionesCobro['id_venta_legacy'] ?? 0),
                 'codigo_vendedor_cierre' => $venta['codigo_vendedor_cierre'],
                 'vendedor_cierre' => $venta['vendedor_cierre'],
                 'items_count' => (int)$venta['items_count'],
@@ -3995,6 +6178,9 @@ try {
                 'activos' => $activos,
                 'anulados' => $anulados,
                 'pagos' => $pagosVenta,
+                'comprobantes_asociados' => (array)($asociacionesCobro['comprobantes'] ?? []),
+                'transferencias_asociadas' => (array)($asociacionesCobro['transferencias'] ?? []),
+                'asociaciones_cobro' => (array)($asociacionesCobro['resumen'] ?? []),
             ];
             break;
 
@@ -4081,6 +6267,12 @@ try {
                 $row['detalle_preview'] = $preview;
                 $row['detalle_preview_restantes'] = max(0, count($activos) - count($preview));
 
+                $asociaciones = obtenerAsociacionesCobroVentaMysqli($conn, (string)($row['venta_id'] ?? ''));
+                $row['comprobantes_asociados_count'] = (int)($asociaciones['resumen']['comprobantes_count'] ?? 0);
+                $row['transferencias_asociadas_count'] = (int)($asociaciones['resumen']['transferencias_count'] ?? 0);
+                $row['comprobantes_asociados'] = array_slice((array)($asociaciones['comprobantes'] ?? []), 0, 4);
+                $row['transferencias_asociadas'] = array_slice((array)($asociaciones['transferencias'] ?? []), 0, 4);
+
                 unset($row['items_json']);
                 $rows[] = $row;
             }
@@ -4163,17 +6355,24 @@ try {
                 http_response_code(400);
                 break;
             }
-            
-            $codigoNumerico = (int)ltrim($codigo, '0');
-            $result = $conn->query("SELECT p.idProducto, LPAD(p.codProd, 3, '0') AS codigo, p.nombre, p.precio, p.precioMayorista, p.precioCosto, p.stock,
-                COALESCE(p.unidadesMayorista1,0) AS unidadesMayorista1, COALESCE(p.precioMayorista1,0) AS precioMayorista1,
-                COALESCE(p.unidadesMayorista2,0) AS unidadesMayorista2, COALESCE(p.precioMayorista2,0) AS precioMayorista2,
-                COALESCE(p.unidadesMayorista3,0) AS unidadesMayorista3, COALESCE(p.precioMayorista3,0) AS precioMayorista3,
-                UPPER(COALESCE(u.simbolo, 'KG')) AS unidad, p.activo
-                FROM productos p LEFT JOIN unidades u ON u.idUnidad = p.idUnidad
-                WHERE p.activo = 1 AND (LPAD(p.codProd, 3, '0') = '$codigo' OR p.codProd = $codigoNumerico OR p.cb = '$codigo') LIMIT 1");
-            if ($result->num_rows > 0) {
-                $producto = $result->fetch_assoc();
+
+            $incluirCb = !empty($_GET['incluir_cb']) && (string)$_GET['incluir_cb'] !== '0';
+            $producto = buscarProductoPorCodigoBalmanz($conn, (string)($_GET['codigo'] ?? ''), $incluirCb);
+            if ($producto) {
+                // Releer campos de costo/activo con el id ya resuelto (codProd primero).
+                $idProdBuscar = (int)($producto['idProducto'] ?? 0);
+                $exprCodigo = sqlExpresionCodigoProductoVisibleBalmanz('p');
+                $result = $conn->query("SELECT p.idProducto, p.codProd, TRIM(COALESCE(p.cb,'')) AS cb, $exprCodigo AS codigo,
+                    p.nombre, p.precio, p.precioMayorista, p.precioCosto, p.stock,
+                    COALESCE(p.unidadesMayorista1,0) AS unidadesMayorista1, COALESCE(p.precioMayorista1,0) AS precioMayorista1,
+                    COALESCE(p.unidadesMayorista2,0) AS unidadesMayorista2, COALESCE(p.precioMayorista2,0) AS precioMayorista2,
+                    COALESCE(p.unidadesMayorista3,0) AS unidadesMayorista3, COALESCE(p.precioMayorista3,0) AS precioMayorista3,
+                    UPPER(COALESCE(u.simbolo, 'KG')) AS unidad, p.activo
+                    FROM productos p LEFT JOIN unidades u ON u.idUnidad = p.idUnidad
+                    WHERE p.idProducto = $idProdBuscar LIMIT 1");
+                if ($result && $result->num_rows > 0) {
+                    $producto = enriquecerProductoCodigoBalmanz($result->fetch_assoc());
+                }
                 $producto['precio_minorista'] = (float)($producto['precio'] ?? 0);
                 $producto['precio_mayorista'] = (float)($producto['precioMayorista'] ?? 0);
                 $producto['modo_venta'] = $modoVenta;
@@ -4195,6 +6394,36 @@ try {
                 $response['error'] = 'Producto no encontrado';
                 http_response_code(404);
             }
+            break;
+
+        case 'debug_codigo_producto':
+            // Diagnóstico temporal: qué matchea un código por codProd vs cb.
+            $codigoDbg = trim((string)($_GET['codigo'] ?? ''));
+            if ($codigoDbg === '') {
+                $response['error'] = 'codigo requerido';
+                http_response_code(400);
+                break;
+            }
+            $codigoNumDbg = (int)ltrim($codigoDbg, '0');
+            $codigoEscDbg = $conn->real_escape_string($codigoDbg);
+            $porCodProd = [];
+            $porCb = [];
+            if ($codigoNumDbg > 0) {
+                $r1 = $conn->query("SELECT idProducto, codProd, TRIM(COALESCE(cb,'')) AS cb, nombre, activo FROM productos WHERE codProd = $codigoNumDbg ORDER BY idProducto");
+                while ($r1 && ($row = $r1->fetch_assoc())) { $porCodProd[] = $row; }
+                $r2 = $conn->query("SELECT idProducto, codProd, TRIM(COALESCE(cb,'')) AS cb, nombre, activo FROM productos WHERE TRIM(COALESCE(cb,'')) <> '' AND (TRIM(cb) = '$codigoEscDbg' OR CAST(TRIM(cb) AS UNSIGNED) = $codigoNumDbg) ORDER BY idProducto");
+                while ($r2 && ($row = $r2->fetch_assoc())) { $porCb[] = $row; }
+            }
+            $resuelto = buscarProductoPorCodigoBalmanz($conn, $codigoDbg, false);
+            $resueltoCb = buscarProductoPorCodigoBalmanz($conn, $codigoDbg, true);
+            $response['success'] = true;
+            $response['data'] = [
+                'codigo_consultado' => $codigoDbg,
+                'matches_codProd' => $porCodProd,
+                'matches_cb' => $porCb,
+                'resuelto_sin_cb' => $resuelto,
+                'resuelto_con_cb' => $resueltoCb,
+            ];
             break;
 
         // ============== OBTENER CARRITO COMPARTIDO ==============
@@ -4255,23 +6484,29 @@ try {
 
             $vendedorData = $vendedorResult->fetch_assoc();
             
-            // Buscar producto
-            $codigoEscapado = $conn->real_escape_string($codigo);
-            $codigoNumerico = (int)ltrim($codigoEscapado, '0');
-            $result = $conn->query("SELECT p.idProducto, LPAD(p.codProd, 3, '0') AS codigo, p.nombre, p.precio, p.precioMayorista, p.stock,
+            // Buscar producto (prioriza PLU/cb sobre codProd interno)
+            $producto = buscarProductoPorCodigoBalmanz($conn, (string)$codigo);
+            if (!$producto) {
+                $response['error'] = 'Producto no encontrado';
+                http_response_code(404);
+                break;
+            }
+            $exprCodigo = sqlExpresionCodigoProductoVisibleBalmanz('p');
+            $idProdCart = (int)($producto['idProducto'] ?? 0);
+            $result = $conn->query("SELECT p.idProducto, p.codProd, TRIM(COALESCE(p.cb,'')) AS cb, $exprCodigo AS codigo, p.nombre, p.precio, p.precioMayorista, p.stock,
                 COALESCE(p.unidadesMayorista1,0) AS unidadesMayorista1, COALESCE(p.precioMayorista1,0) AS precioMayorista1,
                 COALESCE(p.unidadesMayorista2,0) AS unidadesMayorista2, COALESCE(p.precioMayorista2,0) AS precioMayorista2,
                 COALESCE(p.unidadesMayorista3,0) AS unidadesMayorista3, COALESCE(p.precioMayorista3,0) AS precioMayorista3,
                 UPPER(COALESCE(u.simbolo, 'KG')) AS unidad
                 FROM productos p LEFT JOIN unidades u ON u.idUnidad = p.idUnidad
-                WHERE p.activo = 1 AND (LPAD(p.codProd, 3, '0') = '$codigoEscapado' OR p.codProd = $codigoNumerico OR p.cb = '$codigoEscapado') LIMIT 1");
-            if ($result->num_rows === 0) {
+                WHERE p.idProducto = $idProdCart LIMIT 1");
+            if (!$result || $result->num_rows === 0) {
                 $response['error'] = 'Producto no encontrado';
                 http_response_code(404);
                 break;
             }
             
-            $producto = $result->fetch_assoc();
+            $producto = enriquecerProductoCodigoBalmanz($result->fetch_assoc());
             $precioSeleccionado = obtenerPrecioProductoPorModoYCliente($conn, $producto, $modoVenta, $idCliente, $peso);
             $subtotal = $precioSeleccionado * $peso;
 
@@ -4360,12 +6595,14 @@ try {
             }
 
             asegurarColumnaLimiteSaldoDeudorClientesMysqli($conn);
+            asegurarColumnaActivoClientesMysqli($conn);
 
             $querySafe = $conn->real_escape_string($query);
+            $filtroActivo = "COALESCE(activo, 1) = 1";
             if (preg_match('/^\d+$/', $query)) {
-                $sqlCliente = "SELECT idCliente, nombre, direccion, telefono, ctaCte, saldoCtaCte, COALESCE(limiteSaldoDeudor, 0) AS limiteSaldoDeudor FROM clientes WHERE idCliente = " . (int)$query . " LIMIT 1";
+                $sqlCliente = "SELECT idCliente, nombre, direccion, telefono, ctaCte, saldoCtaCte, COALESCE(limiteSaldoDeudor, 0) AS limiteSaldoDeudor FROM clientes WHERE $filtroActivo AND idCliente = " . (int)$query . " LIMIT 1";
             } else {
-                $sqlCliente = "SELECT idCliente, nombre, direccion, telefono, ctaCte, saldoCtaCte, COALESCE(limiteSaldoDeudor, 0) AS limiteSaldoDeudor FROM clientes WHERE nombre LIKE '%$querySafe%' ORDER BY nombre ASC LIMIT 1";
+                $sqlCliente = "SELECT idCliente, nombre, direccion, telefono, ctaCte, saldoCtaCte, COALESCE(limiteSaldoDeudor, 0) AS limiteSaldoDeudor FROM clientes WHERE $filtroActivo AND nombre LIKE '%$querySafe%' ORDER BY nombre ASC LIMIT 1";
             }
 
             $resCliente = $conn->query($sqlCliente);
@@ -4382,6 +6619,7 @@ try {
             $query = trim((string)($_GET['query'] ?? ''));
             $modoVenta = normalizarModoVentaServidor($_GET['modo_venta'] ?? 'minorista');
             $idCliente = (int)($_GET['id_cliente'] ?? 0);
+            $unidadFiltro = strtoupper(trim((string)($_GET['unidad'] ?? '')));
             $limit = (int)($_GET['limit'] ?? 120);
             if ($limit <= 0) {
                 $limit = 120;
@@ -4390,25 +6628,59 @@ try {
                 $limit = 2000;
             }
 
-            if ($query === '') {
-                $sqlProductos = "SELECT p.idProducto, LPAD(p.codProd, 3, '0') AS codigo, p.nombre, p.precio, p.precioMayorista, COALESCE(p.precioCosto,0) AS precioCosto, p.stock,
+            $whereUnidad = '';
+            if ($unidadFiltro === 'KG' || $unidadFiltro === 'KGS' || $unidadFiltro === 'KILO' || $unidadFiltro === 'KILOS') {
+                $whereUnidad = " AND UPPER(COALESCE(u.simbolo, 'KG')) NOT IN ('UN','U','UND','UNIDAD')";
+            } elseif ($unidadFiltro === 'UN' || $unidadFiltro === 'U' || $unidadFiltro === 'UND' || $unidadFiltro === 'UNIDAD') {
+                $whereUnidad = " AND UPPER(COALESCE(u.simbolo, 'KG')) IN ('UN','U','UND','UNIDAD')";
+            }
+
+            $exprCodigo = sqlExpresionCodigoProductoVisibleBalmanz('p');
+            $selectBase = "SELECT p.idProducto, p.codProd, TRIM(COALESCE(p.cb,'')) AS cb, $exprCodigo AS codigo, p.nombre, p.precio, p.precioMayorista, COALESCE(p.precioCosto,0) AS precioCosto, p.stock, p.activo,
                     COALESCE(p.unidadesMayorista1,0) AS unidadesMayorista1, COALESCE(p.precioMayorista1,0) AS precioMayorista1,
                     COALESCE(p.unidadesMayorista2,0) AS unidadesMayorista2, COALESCE(p.precioMayorista2,0) AS precioMayorista2,
                     COALESCE(p.unidadesMayorista3,0) AS unidadesMayorista3, COALESCE(p.precioMayorista3,0) AS precioMayorista3,
                     UPPER(COALESCE(u.simbolo, 'KG')) AS unidad
-                    FROM productos p LEFT JOIN unidades u ON u.idUnidad = p.idUnidad WHERE p.activo = 1 ORDER BY p.nombre ASC LIMIT $limit";
+                    FROM productos p LEFT JOIN unidades u ON u.idUnidad = p.idUnidad";
+
+            if ($query === '') {
+                $sqlProductos = "$selectBase WHERE p.activo = 1$whereUnidad ORDER BY p.nombre ASC LIMIT $limit";
             } else {
                 $querySafe = $conn->real_escape_string($query);
                 $queryNum = (int)ltrim($query, '0');
-                $whereCodigo = $queryNum > 0 ? " OR p.codProd = $queryNum" : '';
-                $sqlProductos = "SELECT p.idProducto, LPAD(p.codProd, 3, '0') AS codigo, p.nombre, p.precio, p.precioMayorista, COALESCE(p.precioCosto,0) AS precioCosto, p.stock,
-                    COALESCE(p.unidadesMayorista1,0) AS unidadesMayorista1, COALESCE(p.precioMayorista1,0) AS precioMayorista1,
-                    COALESCE(p.unidadesMayorista2,0) AS unidadesMayorista2, COALESCE(p.precioMayorista2,0) AS precioMayorista2,
-                    COALESCE(p.unidadesMayorista3,0) AS unidadesMayorista3, COALESCE(p.precioMayorista3,0) AS precioMayorista3,
-                    UPPER(COALESCE(u.simbolo, 'KG')) AS unidad
-                    FROM productos p LEFT JOIN unidades u ON u.idUnidad = p.idUnidad
-                    WHERE p.activo = 1 AND (p.nombre LIKE '%$querySafe%' OR LPAD(p.codProd, 3, '0') LIKE '%$querySafe%' OR CAST(p.codProd AS CHAR) LIKE '%$querySafe%' OR p.cb LIKE '%$querySafe%'$whereCodigo)
-                    ORDER BY (CASE WHEN p.nombre LIKE '$querySafe%' THEN 0 WHEN LPAD(p.codProd, 3, '0') LIKE '$querySafe%' THEN 1 ELSE 2 END), p.nombre ASC LIMIT $limit";
+                $esQueryNumerica = preg_match('/^\d+$/', $query) === 1;
+                // En búsqueda numérica (cajero) NO matchear cb/00260 al tipear 260.
+                if ($esQueryNumerica) {
+                    $whereCodigo = $queryNum > 0 ? " OR p.codProd = $queryNum" : '';
+                    $sqlProductos = "$selectBase
+                        WHERE p.activo = 1$whereUnidad AND (
+                            CAST(p.codProd AS CHAR) LIKE '%$querySafe%'
+                            $whereCodigo
+                        )
+                        ORDER BY (
+                            CASE
+                                WHEN p.codProd = $queryNum THEN 0
+                                WHEN CAST(p.codProd AS CHAR) LIKE '$querySafe%' THEN 1
+                                ELSE 2
+                            END
+                        ), p.nombre ASC LIMIT $limit";
+                } else {
+                    $whereCodigo = $queryNum > 0 ? " OR p.codProd = $queryNum" : '';
+                    $sqlProductos = "$selectBase
+                        WHERE p.activo = 1$whereUnidad AND (
+                            p.nombre LIKE '%$querySafe%'
+                            OR CAST(p.codProd AS CHAR) LIKE '%$querySafe%'
+                            OR TRIM(COALESCE(p.cb,'')) LIKE '%$querySafe%'
+                            $whereCodigo
+                        )
+                        ORDER BY (
+                            CASE
+                                WHEN p.codProd = $queryNum THEN 0
+                                WHEN p.nombre LIKE '$querySafe%' THEN 1
+                                ELSE 2
+                            END
+                        ), p.nombre ASC LIMIT $limit";
+                }
             }
 
             $resProductos = $conn->query($sqlProductos);
@@ -4420,6 +6692,8 @@ try {
 
             $productos = [];
             while ($producto = $resProductos->fetch_assoc()) {
+                $producto = enriquecerProductoCodigoBalmanz($producto);
+                $producto['activo'] = (int)($producto['activo'] ?? 0);
                 $producto['precio_minorista'] = (float)($producto['precio'] ?? 0);
                 $producto['precio_mayorista'] = (float)($producto['precioMayorista'] ?? 0);
                 $producto['modo_venta'] = $modoVenta;
@@ -4439,15 +6713,17 @@ try {
             if ($limit > 300) { $limit = 300; }
 
             asegurarColumnaLimiteSaldoDeudorClientesMysqli($conn);
+            asegurarColumnaActivoClientesMysqli($conn);
 
+            $filtroActivo = "COALESCE(activo, 1) = 1";
             if ($query === '') {
-                $sqlClientes = "SELECT idCliente, nombre, direccion, telefono, ctaCte, saldoCtaCte, COALESCE(limiteSaldoDeudor, 0) AS limiteSaldoDeudor FROM clientes ORDER BY idCliente DESC LIMIT $limit";
+                $sqlClientes = "SELECT idCliente, nombre, direccion, telefono, ctaCte, saldoCtaCte, COALESCE(limiteSaldoDeudor, 0) AS limiteSaldoDeudor FROM clientes WHERE $filtroActivo ORDER BY idCliente DESC LIMIT $limit";
             } else {
                 $querySafe = $conn->real_escape_string($query);
                 if (preg_match('/^\d+$/', $query)) {
-                    $sqlClientes = "SELECT idCliente, nombre, direccion, telefono, ctaCte, saldoCtaCte, COALESCE(limiteSaldoDeudor, 0) AS limiteSaldoDeudor FROM clientes WHERE CAST(idCliente AS CHAR) LIKE '%$querySafe%' OR telefono LIKE '%$querySafe%' ORDER BY (CASE WHEN idCliente = " . (int)$query . " THEN 0 WHEN CAST(idCliente AS CHAR) LIKE '$querySafe%' THEN 1 ELSE 2 END), idCliente DESC LIMIT $limit";
+                    $sqlClientes = "SELECT idCliente, nombre, direccion, telefono, ctaCte, saldoCtaCte, COALESCE(limiteSaldoDeudor, 0) AS limiteSaldoDeudor FROM clientes WHERE $filtroActivo AND (CAST(idCliente AS CHAR) LIKE '%$querySafe%' OR telefono LIKE '%$querySafe%') ORDER BY (CASE WHEN idCliente = " . (int)$query . " THEN 0 WHEN CAST(idCliente AS CHAR) LIKE '$querySafe%' THEN 1 ELSE 2 END), idCliente DESC LIMIT $limit";
                 } else {
-                    $sqlClientes = "SELECT idCliente, nombre, direccion, telefono, ctaCte, saldoCtaCte, COALESCE(limiteSaldoDeudor, 0) AS limiteSaldoDeudor FROM clientes WHERE nombre LIKE '%$querySafe%' OR direccion LIKE '%$querySafe%' OR telefono LIKE '%$querySafe%' ORDER BY (CASE WHEN nombre LIKE '$querySafe%' THEN 0 ELSE 1 END), nombre ASC LIMIT $limit";
+                    $sqlClientes = "SELECT idCliente, nombre, direccion, telefono, ctaCte, saldoCtaCte, COALESCE(limiteSaldoDeudor, 0) AS limiteSaldoDeudor FROM clientes WHERE $filtroActivo AND (nombre LIKE '%$querySafe%' OR direccion LIKE '%$querySafe%' OR telefono LIKE '%$querySafe%') ORDER BY (CASE WHEN nombre LIKE '$querySafe%' THEN 0 ELSE 1 END), nombre ASC LIMIT $limit";
                 }
             }
 
@@ -4621,6 +6897,27 @@ try {
             $response['data'] = $res;
             break;
 
+        case 'ingreso_lote_reabrir':
+            require_once __DIR__ . '/sistema/clases/stockUbicaciones.php';
+            asegurarEstructuraStockUbicaciones();
+            $payload = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($payload)) $payload = [];
+            $idLoteReabrir = (int)($payload['idLote'] ?? 0);
+            if ($idLoteReabrir <= 0) {
+                $response['success'] = false;
+                $response['error'] = 'idLote requerido';
+                http_response_code(400);
+                break;
+            }
+            $res = reabrirLoteIngreso($idLoteReabrir);
+            $response['success'] = $res['exito'];
+            $response['data'] = $res;
+            if (!$response['success']) {
+                $response['error'] = $res['mensaje'] ?? 'No se pudo reabrir el lote';
+                http_response_code(409);
+            }
+            break;
+
         case 'ingreso_lotes_pendientes':
             require_once __DIR__ . '/sistema/clases/stockUbicaciones.php';
             asegurarEstructuraStockUbicaciones();
@@ -4654,6 +6951,21 @@ try {
             }
             $response['success'] = true;
             $response['data'] = ['lotes' => $listaFinal];
+            break;
+
+        case 'ingreso_lotes_historial':
+            require_once __DIR__ . '/sistema/clases/stockUbicaciones.php';
+            asegurarEstructuraStockUbicaciones();
+            $limitHist = (int)($_GET['limit'] ?? $_POST['limit'] ?? 50);
+            if ($limitHist <= 0) {
+                $payloadHist = json_decode(file_get_contents('php://input'), true);
+                if (is_array($payloadHist)) {
+                    $limitHist = (int)($payloadHist['limit'] ?? 50);
+                }
+            }
+            $listaHist = getLotesHistorialIngreso($limitHist > 0 ? $limitHist : 50);
+            $response['success'] = true;
+            $response['data'] = ['lotes' => is_array($listaHist) ? $listaHist : []];
             break;
 
         case 'reserve_ingreso_lote':
@@ -4704,6 +7016,30 @@ try {
             $response['data'] = $res ?: ['lote' => null, 'items' => [], 'totales' => ['cantidadTotal' => 0, 'totalCosto' => 0, 'cantidadItems' => 0]];
             break;
 
+        case 'ingreso_lote_guardar_correcciones':
+            require_once __DIR__ . '/sistema/clases/stockUbicaciones.php';
+            asegurarEstructuraStockUbicaciones();
+            $payloadCorr = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($payloadCorr)) $payloadCorr = [];
+            $idLoteCorr = (int)($payloadCorr['idLote'] ?? 0);
+            if ($idLoteCorr <= 0) {
+                $response['success'] = false;
+                $response['error'] = 'idLote requerido';
+                http_response_code(400);
+                break;
+            }
+            $resCorr = guardarCorreccionesLoteIngreso(
+                $idLoteCorr,
+                $payloadCorr['correcciones'] ?? ($payloadCorr['items_correccion'] ?? [])
+            );
+            $response['success'] = !empty($resCorr['exito']);
+            $response['data'] = $resCorr;
+            if (!$response['success']) {
+                $response['error'] = $resCorr['mensaje'] ?? 'No se pudieron guardar las correcciones';
+                http_response_code(409);
+            }
+            break;
+
         case 'ingreso_lote_procesar':
             require_once __DIR__ . '/sistema/clases/stockUbicaciones.php';
             asegurarEstructuraStockUbicaciones();
@@ -4729,7 +7065,8 @@ try {
                     $idProveedorLote,
                     (int)($payload['idUbicacion'] ?? 0),
                     $idUsuarioProcesa,
-                    trim($payload['observacion'] ?? '')
+                    trim($payload['observacion'] ?? ''),
+                    $payload['correcciones'] ?? ($payload['items_correccion'] ?? [])
                 );
                 $response['success'] = !empty($res['exito']);
                 $response['data'] = $res;
@@ -4820,6 +7157,124 @@ try {
                 $response['data'] = ['mensaje' => "Lote #$idLoteElim eliminado"];
             } else {
                 $response['error'] = 'No se pudo eliminar el lote (puede que ya no exista o estÃƒÂ© procesado)';
+            }
+            break;
+
+        case 'ingreso_lote_reenviar_cajero':
+            require_once __DIR__ . '/sistema/clases/stockUbicaciones.php';
+            asegurarEstructuraStockUbicaciones();
+            asegurarCtaCteProveedoresMysqli($conn);
+            $payload = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($payload)) $payload = [];
+            $idLoteReenviar = (int)($payload['idLote'] ?? 0);
+            $idAdminReenviar = (int)($payload['idUsuario'] ?? 0);
+            if ($idLoteReenviar <= 0 || $idAdminReenviar <= 0) {
+                $response['success'] = false;
+                $response['error'] = 'Parámetros inválidos';
+                http_response_code(400);
+                break;
+            }
+
+            $resRolReenvio = $conn->query("SELECT rol, COALESCE(nombre, '') AS nombre FROM usuario WHERE idUsuario = $idAdminReenviar LIMIT 1");
+            $rowRolReenvio = $resRolReenvio ? $resRolReenvio->fetch_assoc() : null;
+            if (!$rowRolReenvio || (int)($rowRolReenvio['rol'] ?? 5) === 5) {
+                $response['success'] = false;
+                $response['error'] = 'Solo un administrador puede reenviar ingresos al cajero';
+                http_response_code(403);
+                break;
+            }
+
+            try {
+                $conn->begin_transaction();
+                asegurarColumnasReservaTablaMysqli($conn, 'stock_ingreso_lotes');
+
+                $resLoteReenvio = $conn->query("SELECT idLote, estado, idProveedor, idUbicacion, COALESCE(observacion, '') AS observacion, fechaProcesado
+                    FROM stock_ingreso_lotes
+                    WHERE idLote = $idLoteReenviar
+                    LIMIT 1 FOR UPDATE");
+                $loteReenvio = $resLoteReenvio ? $resLoteReenvio->fetch_assoc() : null;
+                if (!$loteReenvio) {
+                    throw new Exception('Lote no encontrado');
+                }
+
+                if (strtolower(trim((string)($loteReenvio['estado'] ?? ''))) !== 'procesado') {
+                    throw new Exception('Solo se pueden reenviar lotes procesados');
+                }
+
+                $idProveedorLote = (int)($loteReenvio['idProveedor'] ?? 0);
+                $idUbicacionLote = (int)($loteReenvio['idUbicacion'] ?? 0);
+                $observacionLote = trim((string)($loteReenvio['observacion'] ?? ''));
+                $detalleProceso = $observacionLote !== '' ? $observacionLote : ('Lote #' . $idLoteReenviar);
+                $detalleProcesoSql = $conn->real_escape_string($detalleProceso);
+                $fechaProcesadoSql = $conn->real_escape_string((string)($loteReenvio['fechaProcesado'] ?? ''));
+
+                $movimientosCta = [];
+                $resMovCta = $conn->query("SELECT idProveedor, COALESCE(SUM(debe),0) AS debe_total, COALESCE(SUM(haber),0) AS haber_total
+                    FROM ctacte_proveedores
+                    WHERE id_lote = $idLoteReenviar
+                    GROUP BY idProveedor");
+                while ($resMovCta && ($rowMovCta = $resMovCta->fetch_assoc())) {
+                    $movimientosCta[] = $rowMovCta;
+                }
+
+                $idsIngresoEliminar = [];
+                if ($idProveedorLote > 0 && $idUbicacionLote > 0 && $fechaProcesadoSql !== '') {
+                    $resIngresos = $conn->query("SELECT idIngresoStock
+                        FROM stock_ingresos_mercaderia
+                        WHERE idProveedor = $idProveedorLote
+                          AND idUbicacion = $idUbicacionLote
+                          AND detalle = '$detalleProcesoSql'
+                          AND fechaAlta BETWEEN DATE_SUB('$fechaProcesadoSql', INTERVAL 10 MINUTE) AND DATE_ADD('$fechaProcesadoSql', INTERVAL 10 MINUTE)");
+                    while ($resIngresos && ($rowIngreso = $resIngresos->fetch_assoc())) {
+                        $idsIngresoEliminar[] = (int)($rowIngreso['idIngresoStock'] ?? 0);
+                    }
+                }
+
+                if (!empty($idsIngresoEliminar)) {
+                    $idsIngresoSql = implode(',', array_map('intval', $idsIngresoEliminar));
+                    $conn->query("DELETE FROM stock_ingresos_mercaderia WHERE idIngresoStock IN ($idsIngresoSql)");
+                }
+
+                foreach ($movimientosCta as $movCta) {
+                    $idProveedorMov = (int)($movCta['idProveedor'] ?? 0);
+                    if ($idProveedorMov <= 0) {
+                        continue;
+                    }
+                    $ajusteSaldo = round((float)($movCta['debe_total'] ?? 0) - (float)($movCta['haber_total'] ?? 0), 2);
+                    if (abs($ajusteSaldo) > 0.0001) {
+                        $ajusteSaldoSql = number_format($ajusteSaldo, 2, '.', '');
+                        $conn->query("UPDATE proveedores SET saldoCtaCte = ROUND(COALESCE(saldoCtaCte, 0) + $ajusteSaldoSql, 2) WHERE idProveedor = $idProveedorMov LIMIT 1");
+                    }
+                }
+                $conn->query("DELETE FROM ctacte_proveedores WHERE id_lote = $idLoteReenviar");
+
+                $conn->query("UPDATE stock_ingreso_lotes
+                    SET estado = 'cerrado',
+                        idProveedor = NULL,
+                        idUbicacion = NULL,
+                        observacion = NULL,
+                        fechaProcesado = NULL,
+                        reservado_por_cajero_id = NULL,
+                        reservado_por_cajero_nombre = NULL,
+                        reservado_at = NULL
+                    WHERE idLote = $idLoteReenviar LIMIT 1");
+
+                $conn->commit();
+                $response['success'] = true;
+                $response['data'] = [
+                    'mensaje' => 'Lote reenviado a revisión del cajero',
+                    'idLote' => $idLoteReenviar,
+                    'ingresos_stock_eliminados' => count($idsIngresoEliminar),
+                    'movimientos_ctacte_revertidos' => count($movimientosCta),
+                ];
+            } catch (Throwable $e) {
+                try {
+                    $conn->rollback();
+                } catch (Throwable $rollbackError) {
+                }
+                $response['success'] = false;
+                $response['error'] = 'No se pudo reenviar el ingreso al cajero: ' . $e->getMessage();
+                http_response_code(500);
             }
             break;
 
@@ -5373,6 +7828,7 @@ try {
         // ============== MÃƒâ€°TODOS DE PAGO ==============
         case 'metodos_pago':
             asegurarMetodoCuentaCorrienteMysqli($conn);
+            asegurarMetodoMercadoPagoMysqli($conn);
             $result = $conn->query("SELECT id_metodo_pago, codigo, nombre, requiere_referencia, permite_vuelto, color_hex, orden_visual FROM balmanz_metodos_pago WHERE activo = 1 ORDER BY orden_visual ASC");
             $metodos = [];
             while ($row = $result->fetch_assoc()) {
@@ -5460,6 +7916,93 @@ try {
             }
             break;
 
+        case 'reparto_cerrar_devolucion':
+            $payload = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($payload)) {
+                $payload = [];
+            }
+            try {
+                $response['success'] = true;
+                $response['data'] = cerrarDevolucionChoferMysqli(
+                    $conn,
+                    (int)($payload['id_venta_conductor'] ?? 0),
+                    (int)($payload['id_chofer'] ?? 0),
+                    (int)($payload['id_vehiculo'] ?? 0)
+                );
+            } catch (Exception $e) {
+                $response['success'] = false;
+                $response['error'] = $e->getMessage();
+                http_response_code(400);
+            }
+            break;
+
+        case 'reparto_reintentar_entrega':
+            $payload = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($payload)) {
+                $payload = [];
+            }
+            try {
+                $response['success'] = true;
+                $response['data'] = reintentarEntregaChoferMysqli(
+                    $conn,
+                    (int)($payload['id_venta_conductor'] ?? 0),
+                    (int)($payload['id_chofer'] ?? 0),
+                    (int)($payload['id_vehiculo'] ?? 0)
+                );
+            } catch (Exception $e) {
+                $response['success'] = false;
+                $response['error'] = $e->getMessage();
+                http_response_code(400);
+            }
+            break;
+
+        case 'reparto_devolver_a_caja':
+            $payload = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($payload)) {
+                $payload = [];
+            }
+            try {
+                $response['success'] = true;
+                $response['data'] = devolverPedidoRepartoACajeroMysqli(
+                    $conn,
+                    (int)($payload['id_venta_conductor'] ?? 0),
+                    (int)($payload['id_chofer'] ?? 0),
+                    (int)($payload['id_vehiculo'] ?? 0),
+                    trim((string)($payload['motivo'] ?? ''))
+                );
+            } catch (Exception $e) {
+                $response['success'] = false;
+                $response['error'] = $e->getMessage();
+                http_response_code(400);
+            }
+            break;
+
+        case 'reparto_cancelar_pedido':
+            $payload = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($payload)) {
+                $payload = [];
+            }
+            try {
+                $idUsuarioCancel = (int)($payload['id_usuario'] ?? 0);
+                if ($idUsuarioCancel <= 0 && isset($_SESSION['login']['idUsuario'])) {
+                    $idUsuarioCancel = (int)$_SESSION['login']['idUsuario'];
+                }
+                $response['success'] = true;
+                $response['data'] = cancelarPedidoRepartoMysqli(
+                    $conn,
+                    (int)($payload['id_venta_conductor'] ?? 0),
+                    (int)($payload['id_chofer'] ?? 0),
+                    (int)($payload['id_vehiculo'] ?? 0),
+                    trim((string)($payload['motivo'] ?? '')),
+                    $idUsuarioCancel
+                );
+            } catch (Exception $e) {
+                $response['success'] = false;
+                $response['error'] = $e->getMessage();
+                http_response_code(400);
+            }
+            break;
+
         case 'reparto_marcar_cobro':
             $payload = json_decode(file_get_contents('php://input'), true);
             if (!is_array($payload)) {
@@ -5513,11 +8056,18 @@ try {
                     (int)($payload['id_chofer'] ?? 0),
                     (int)($payload['id_vehiculo'] ?? 0),
                     trim((string)($payload['forma_cobro'] ?? 'efectivo')),
-                    trim((string)($payload['nota'] ?? ''))
+                    trim((string)($payload['nota'] ?? '')),
+                    !empty($payload['forzar_duplicado'])
                 );
             } catch (Exception $e) {
                 $response['success'] = false;
-                $response['error'] = $e->getMessage();
+                $msg = $e->getMessage();
+                if (strpos($msg, 'DUPLICADO_REPARTO:') === 0) {
+                    $response['error'] = trim(substr($msg, strlen('DUPLICADO_REPARTO:')));
+                    $response['error_code'] = 'duplicado_reparto';
+                } else {
+                    $response['error'] = $msg;
+                }
                 http_response_code(400);
             }
             break;
@@ -5537,6 +8087,86 @@ try {
                     (int)($payload['id_vehiculo'] ?? 0),
                     trim((string)($payload['observacion'] ?? ''))
                 );
+            } catch (Exception $e) {
+                $response['success'] = false;
+                $response['error'] = $e->getMessage();
+                http_response_code(400);
+            }
+            break;
+
+        case 'reparto_rendiciones_historial':
+            try {
+                $fechaDesde = trim((string)($_GET['fecha_desde'] ?? ''));
+                $fechaHasta = trim((string)($_GET['fecha_hasta'] ?? ''));
+                $idChoferHist = (int)($_GET['id_chofer'] ?? 0);
+                $limitHist = (int)($_GET['limit'] ?? 100);
+                $response['success'] = true;
+                $response['data'] = [
+                    'items' => obtenerHistorialRendicionesChoferMysqli($conn, $fechaDesde, $fechaHasta, $idChoferHist, $limitHist),
+                ];
+            } catch (Exception $e) {
+                $response['success'] = false;
+                $response['error'] = $e->getMessage();
+                http_response_code(400);
+            }
+            break;
+
+        case 'reparto_rendicion_historial_detalle':
+            try {
+                $idRendicion = (int)($_GET['id_rendicion'] ?? 0);
+                $idMovimientoLegacy = (int)($_GET['id_movimiento'] ?? 0);
+                if ($idRendicion > 0) {
+                    $response['success'] = true;
+                    $response['data'] = obtenerDetalleHistorialRendicionChoferMysqli($conn, $idRendicion);
+                } elseif ($idMovimientoLegacy > 0) {
+                    asegurarTablaMovimientosCajaMysqli($conn);
+                    $resMov = $conn->query("SELECT m.*, COALESCE(c.nombre, 'Cajero') AS nombre_cajero
+                        FROM balmanz_movimientos_caja m
+                        LEFT JOIN usuario c ON c.idUsuario = m.id_cajero
+                        WHERE m.id_movimiento = $idMovimientoLegacy
+                          AND m.referencia = 'rendicion_chofer'
+                        LIMIT 1");
+                    if (!$resMov || $resMov->num_rows === 0) {
+                        throw new Exception('No se encontró el movimiento de rendición');
+                    }
+                    $row = $resMov->fetch_assoc();
+                    $desc = (string)($row['descripcion'] ?? '');
+                    $idChoferMov = 0;
+                    $nombreChoferMov = 'Chofer';
+                    if (preg_match('/Rendici[oó]n chofer #(\d+)\s+([^\·]+)/u', $desc, $m)) {
+                        $idChoferMov = (int)$m[1];
+                        $nombreChoferMov = trim($m[2]);
+                    }
+                    $patente = '';
+                    if (preg_match('/Veh[ií]culo\s+([^\·]+)/u', $desc, $mv)) {
+                        $patente = trim($mv[1]);
+                    }
+                    $response['success'] = true;
+                    $response['data'] = [
+                        'rendicion' => [
+                            'id_rendicion' => 0,
+                            'created_at' => (string)($row['created_at'] ?? ''),
+                            'id_chofer' => $idChoferMov,
+                            'nombre_chofer' => $nombreChoferMov,
+                            'id_vehiculo' => 0,
+                            'patente' => $patente,
+                            'descripcion_vehiculo' => '',
+                            'id_cajero' => (int)($row['id_cajero'] ?? 0),
+                            'nombre_cajero' => (string)($row['nombre_cajero'] ?? 'Cajero'),
+                            'cantidad_cobros' => 0,
+                            'cantidad_devoluciones' => 0,
+                            'monto_caja' => round((float)($row['monto'] ?? 0), 2),
+                            'total_rendicion' => round((float)($row['monto'] ?? 0), 2),
+                            'observacion' => $desc,
+                            'id_movimiento_caja' => $idMovimientoLegacy,
+                            'legacy' => true,
+                        ],
+                        'cobros' => [],
+                        'devoluciones' => [],
+                    ];
+                } else {
+                    throw new Exception('Rendición inválida');
+                }
             } catch (Exception $e) {
                 $response['success'] = false;
                 $response['error'] = $e->getMessage();
@@ -5680,10 +8310,20 @@ try {
                 $cfs = $conn->real_escape_string($codigoFilt);
                 $whereVend = " AND (v.codigo_vendedor_cierre = '$cfs' OR CAST(v.codigo_vendedor_cierre AS UNSIGNED) = " . (int)$cfs . ")";
             }
-            $result = $conn->query("SELECT v.id AS numero_venta, v.venta_id, v.codigo_vendedor_cierre, v.vendedor_cierre, v.items_count, v.cantidad_total, v.total, v.total_pagado, v.saldo_pendiente, v.estado_cobro, v.created_at, v.id_cliente, v.nombre_cliente, v.modo_venta, v.reservado_por_cajero_id, v.reservado_por_cajero_nombre, v.reservado_at, COALESCE(vend.color_hex,'#667EEA') AS color_hex FROM balmanz_ventas v LEFT JOIN balmanz_vendedores vend ON vend.codigo = v.codigo_vendedor_cierre WHERE v.estado_cobro IN ('pendiente','parcial')$whereHoy$whereVend AND NOT EXISTS (SELECT 1 FROM ventas_chofer vc WHERE vc.venta_id_balmanz = v.venta_id AND COALESCE(vc.origen, 'manual') = 'cajero_balmanz' AND COALESCE(vc.estado_entrega, 'pendiente') NOT IN ('entregado', 'devuelto')) ORDER BY v.created_at DESC LIMIT 100");
+            $result = $conn->query("SELECT v.id AS numero_venta, v.venta_id, v.codigo_vendedor_cierre, v.vendedor_cierre, v.items_count, v.cantidad_total, v.total, v.total_pagado, v.saldo_pendiente, v.estado_cobro, v.created_at, v.id_cliente, v.nombre_cliente, v.modo_venta, v.id_pedido_prep, v.reservado_por_cajero_id, v.reservado_por_cajero_nombre, v.reservado_at, COALESCE(vend.color_hex,'#667EEA') AS color_hex FROM balmanz_ventas v LEFT JOIN balmanz_vendedores vend ON vend.codigo = v.codigo_vendedor_cierre WHERE COALESCE(NULLIF(TRIM(v.estado_cobro), ''), 'pendiente') IN ('pendiente','parcial')$whereHoy$whereVend AND NOT EXISTS (SELECT 1 FROM ventas_chofer vc WHERE vc.venta_id_balmanz = v.venta_id AND COALESCE(vc.origen, 'manual') = 'cajero_balmanz' AND COALESCE(vc.estado_entrega, 'pendiente') NOT IN ('en_caja', 'cancelado')) ORDER BY v.created_at DESC LIMIT 100");
             $ventas = [];
             while ($row = $result->fetch_assoc()) {
-                if ((float)($row['total'] ?? 0) <= 0) {
+                $idPedidoPrepRow = (int)($row['id_pedido_prep'] ?? 0);
+                if ($idPedidoPrepRow > 0) {
+                    $recot = recotizarVentaPendienteBalmanz($conn, (string)($row['venta_id'] ?? ''), (int)($row['id_cliente'] ?? 0), (string)($row['modo_venta'] ?? ''));
+                    if (!empty($recot['success'])) {
+                        $row['total'] = (float)($recot['total'] ?? 0);
+                        $row['saldo_pendiente'] = (float)($recot['saldo_pendiente'] ?? 0);
+                        $row['items_count'] = (int)($recot['items_count'] ?? ($row['items_count'] ?? 0));
+                        $row['cantidad_total'] = (float)($recot['cantidad_total'] ?? ($row['cantidad_total'] ?? 0));
+                        $row['estado_cobro'] = (string)($recot['estado_cobro'] ?? ($row['estado_cobro'] ?? 'pendiente'));
+                    }
+                } elseif ((float)($row['total'] ?? 0) <= 0) {
                     $recot = recotizarVentaPendienteBalmanz($conn, (string)($row['venta_id'] ?? ''), (int)($row['id_cliente'] ?? 0), (string)($row['modo_venta'] ?? ''));
                     if (!empty($recot['success'])) {
                         $row['total'] = (float)($recot['total'] ?? 0);
@@ -5710,6 +8350,120 @@ try {
             }
             $response['success'] = true;
             $response['data'] = $ventas;
+            break;
+
+        case 'transferencias_pendientes_buscar':
+            if (!existeTablaMysqli($conn, 'transferencias_pendientes')) {
+                $response['success'] = true;
+                $response['data'] = [];
+                break;
+            }
+
+            $idBusca = (int)($_GET['id_transferencia_pendiente'] ?? 0);
+            $montoBusca = round((float)($_GET['monto'] ?? 0), 2);
+            $codigoMetodoBusca = strtolower(trim((string)($_GET['codigo_metodo'] ?? '')));
+            $referenciaBusca = trim((string)($_GET['referencia'] ?? ''));
+            $limitBusca = max(5, min(200, (int)($_GET['limit'] ?? 20)));
+            $incluirRecientes = (int)($_GET['incluir_recientes'] ?? 1) === 1;
+
+            $where = ["estado = 'pendiente'"];
+            if ($idBusca > 0) {
+                $where[] = "id_transferencia_pendiente = $idBusca";
+            }
+            if ($montoBusca > 0) {
+                $montoSql = number_format($montoBusca, 2, '.', '');
+                $where[] = "monto IS NOT NULL";
+                $where[] = "ABS(monto - $montoSql) <= 0.01";
+            }
+
+            if (in_array($codigoMetodoBusca, ['qr', 'mercadopago', 'mercado_pago', 'mp'], true)) {
+                $where[] = "fuente = 'mercadopago'";
+            } elseif (in_array($codigoMetodoBusca, ['cuenta_dni', 'cuentadni', 'dni', 'transferencia', 'transfer'], true)) {
+                $where[] = "fuente = 'cuenta_dni'";
+            }
+
+            if ($referenciaBusca !== '') {
+                $refLike = '%' . $conn->real_escape_string($referenciaBusca) . '%';
+                $where[] = "(
+                    referencia LIKE '$refLike'
+                    OR external_id LIKE '$refLike'
+                    OR asunto LIKE '$refLike'
+                    OR detalle LIKE '$refLike'
+                )";
+            }
+
+            $sqlBusca = "SELECT
+                    id_transferencia_pendiente,
+                    fuente,
+                    subfuente,
+                    fecha_notificacion,
+                    monto,
+                    moneda,
+                    referencia,
+                    external_id,
+                    ordenante_nombre,
+                    ordenante_email,
+                    asunto
+                FROM transferencias_pendientes
+                WHERE " . implode(' AND ', $where) . "
+                ORDER BY COALESCE(fecha_notificacion, created_at) DESC, id_transferencia_pendiente DESC
+                LIMIT $limitBusca";
+
+            $resBusca = $conn->query($sqlBusca);
+            $rowsBusca = [];
+            $idsVistos = [];
+            while ($resBusca && ($rowBusca = $resBusca->fetch_assoc())) {
+                $rowBusca['id_transferencia_pendiente'] = (int)($rowBusca['id_transferencia_pendiente'] ?? 0);
+                $rowBusca['monto'] = round((float)($rowBusca['monto'] ?? 0), 2);
+                $idsVistos[$rowBusca['id_transferencia_pendiente']] = true;
+                $rowsBusca[] = $rowBusca;
+            }
+
+            // Si los filtros estrictos (monto/ref) dejan pocos resultados, completa con las últimas pendientes.
+            if ($incluirRecientes && $idBusca <= 0 && count($rowsBusca) < $limitBusca) {
+                $faltan = $limitBusca - count($rowsBusca);
+                $whereRecientes = ["estado = 'pendiente'"];
+                if (in_array($codigoMetodoBusca, ['qr', 'mercadopago', 'mercado_pago', 'mp'], true)) {
+                    $whereRecientes[] = "fuente = 'mercadopago'";
+                } elseif (in_array($codigoMetodoBusca, ['cuenta_dni', 'cuentadni', 'dni', 'transferencia', 'transfer'], true)) {
+                    $whereRecientes[] = "fuente = 'cuenta_dni'";
+                }
+
+                $sqlRecientes = "SELECT
+                        id_transferencia_pendiente,
+                        fuente,
+                        subfuente,
+                        fecha_notificacion,
+                        monto,
+                        moneda,
+                        referencia,
+                        external_id,
+                        ordenante_nombre,
+                        ordenante_email,
+                        asunto
+                    FROM transferencias_pendientes
+                    WHERE " . implode(' AND ', $whereRecientes) . "
+                    ORDER BY COALESCE(fecha_notificacion, created_at) DESC, id_transferencia_pendiente DESC
+                    LIMIT " . max(15, min(200, $faltan * 5));
+
+                $resRec = $conn->query($sqlRecientes);
+                while ($resRec && ($rowRec = $resRec->fetch_assoc())) {
+                    $idRec = (int)($rowRec['id_transferencia_pendiente'] ?? 0);
+                    if ($idRec <= 0 || isset($idsVistos[$idRec])) {
+                        continue;
+                    }
+                    $rowRec['id_transferencia_pendiente'] = $idRec;
+                    $rowRec['monto'] = round((float)($rowRec['monto'] ?? 0), 2);
+                    $rowsBusca[] = $rowRec;
+                    $idsVistos[$idRec] = true;
+                    if (count($rowsBusca) >= $limitBusca) {
+                        break;
+                    }
+                }
+            }
+
+            $response['success'] = true;
+            $response['data'] = $rowsBusca;
             break;
 
         case 'reserve_venta':
@@ -5785,7 +8539,8 @@ try {
                 $cli = $cliRes->fetch_assoc();
                 $idClienteFinal = (int)($cli['idCliente'] ?? 0);
                 $nombreClienteFinal = $conn->real_escape_string(trim((string)($cli['nombre'] ?? '')));
-                $modoVentaFinal = 'mayorista';
+                // Respeta el modo solicitado (p.ej. venta directa minorista + cuenta corriente).
+                $modoVentaFinal = $modoVentaSolicitado === 'minorista' ? 'minorista' : 'mayorista';
 
                 $okUpdate = $conn->query("UPDATE balmanz_ventas
                     SET id_cliente = $idClienteFinal,
@@ -6156,6 +8911,9 @@ try {
                 $sentidoAjusteCobro = strtolower(trim((string)($ajusteCobroPayload['sentido'] ?? 'aumento')));
                 $porcentajeAjusteCobro = round((float)($ajusteCobroPayload['porcentaje'] ?? 0), 4);
                 $metodoAjusteCobro = trim((string)($ajusteCobroPayload['metodo'] ?? ''));
+                $idMetodoAjusteCobro = (int)($ajusteCobroPayload['idMetodo'] ?? 0);
+                $baseMontoAjusteCobro = round((float)($ajusteCobroPayload['base_monto'] ?? 0), 2);
+                $montoClienteAjusteCobro = round((float)($ajusteCobroPayload['monto'] ?? 0), 2);
 
                 if ($tipoAjusteCobro !== 'porcentaje') {
                     $response['error'] = 'Solo se permiten aumentos porcentuales al cobrar';
@@ -6178,7 +8936,33 @@ try {
                     break;
                 }
 
-                $montoAjusteCobro = round($saldoAnterior * ($porcentajeAjusteCobro / 100), 2);
+                // El % se aplica sobre el monto del método de pago, no sobre el saldo total de la venta.
+                if ($baseMontoAjusteCobro <= 0 && $idMetodoAjusteCobro > 0) {
+                    $sumaPagosMetodo = 0.0;
+                    foreach ($pagos as $pagoAjuste) {
+                        if ((int)($pagoAjuste['id_metodo_pago'] ?? 0) === $idMetodoAjusteCobro) {
+                            $sumaPagosMetodo += round((float)($pagoAjuste['monto'] ?? 0), 2);
+                        }
+                    }
+                    if ($sumaPagosMetodo > 0) {
+                        // El pago ya puede incluir el aumento: recuperar la base.
+                        $factorAumento = 1 + ($porcentajeAjusteCobro / 100);
+                        $baseMontoAjusteCobro = $factorAumento > 0
+                            ? round($sumaPagosMetodo / $factorAumento, 2)
+                            : 0.0;
+                    }
+                }
+
+                if ($baseMontoAjusteCobro <= 0) {
+                    $response['error'] = 'El aumento debe calcularse sobre el monto del método de pago';
+                    http_response_code(400);
+                    break;
+                }
+
+                $montoAjusteCobro = round($baseMontoAjusteCobro * ($porcentajeAjusteCobro / 100), 2);
+                if ($montoClienteAjusteCobro > 0 && abs($montoClienteAjusteCobro - $montoAjusteCobro) <= 0.05) {
+                    $montoAjusteCobro = $montoClienteAjusteCobro;
+                }
                 if ($montoAjusteCobro <= 0) {
                     $response['error'] = 'El aumento calculado no es válido';
                     http_response_code(400);
@@ -6192,6 +8976,7 @@ try {
                     'sentido' => 'aumento',
                     'porcentaje' => $porcentajeAjusteCobro,
                     'monto' => $montoAjusteCobro,
+                    'base_monto' => $baseMontoAjusteCobro,
                     'metodo' => $metodoAjusteCobro,
                 ];
             }
@@ -6204,6 +8989,7 @@ try {
                 $monto    = round((float)($pago['monto'] ?? 0), 2);
                 $ref      = $conn->real_escape_string(trim($pago['referencia'] ?? ''));
                 $detalle  = $conn->real_escape_string(trim($pago['detalle_otro'] ?? ''));
+                $idTransferenciaPendiente = (int)($pago['id_transferencia_pendiente'] ?? 0);
                 if ($idMetodo <= 0 || $monto <= 0) {
                     continue;
                 }
@@ -6212,12 +8998,24 @@ try {
                     continue;
                 }
                 $metodo = $metodoRes->fetch_assoc();
+                if ($idTransferenciaPendiente > 0) {
+                    $matchManual = buscarTransferenciaPendienteParaPago($conn, [
+                        'id_transferencia_pendiente' => $idTransferenciaPendiente,
+                        'monto' => $monto,
+                    ], strtolower(trim((string)($metodo['codigo'] ?? ''))));
+                    if (!$matchManual) {
+                        $response['error'] = 'La transferencia #' . $idTransferenciaPendiente . ' no está pendiente o no coincide con el monto del pago.';
+                        http_response_code(409);
+                        break 2;
+                    }
+                }
                 $sumaPagos += $monto;
                 $pagosValidados[] = [
                     'id_metodo_pago' => $idMetodo,
                     'monto' => $monto,
                     'referencia' => $ref,
                     'detalle_otro' => $detalle,
+                    'id_transferencia_pendiente' => $idTransferenciaPendiente > 0 ? $idTransferenciaPendiente : 0,
                     'permite_vuelto' => (bool)$metodo['permite_vuelto'],
                     'codigo_metodo' => strtolower(trim((string)($metodo['codigo'] ?? ''))),
                 ];
@@ -6335,11 +9133,43 @@ try {
             }
 
             // Insertar pagos
+            asegurarColumnasAsociacionVentaPagosMysqli($conn);
+            $colsVentaPagos = obtenerColumnasTablaMysqli($conn, 'balmanz_venta_pagos');
+            $tieneIdComprobantePago = in_array('id_comprobante_pago', $colsVentaPagos, true);
+            $tieneIdTransferenciaPago = in_array('id_transferencia_pendiente', $colsVentaPagos, true);
+            $tieneMetadataAsociacionPago = in_array('metadata_asociacion', $colsVentaPagos, true);
             $idTurnoSql = $idTurnoCaja > 0 ? $idTurnoCaja : 'NULL';
+            $pagosInsertados = [];
             foreach ($pagosValidados as $pv) {
                 $montoP = number_format($pv['monto'], 2, '.', '');
-                $conn->query("INSERT INTO balmanz_venta_pagos (venta_id, id_metodo_pago, id_turno_caja, monto, referencia, detalle_otro, estado)
-                              VALUES ('$ventaId', {$pv['id_metodo_pago']}, $idTurnoSql, $montoP, '{$pv['referencia']}', '{$pv['detalle_otro']}', 'aplicado')");
+                $insColsPago = ['venta_id', 'id_metodo_pago', 'id_turno_caja', 'monto', 'referencia', 'detalle_otro', 'estado'];
+                $insValsPago = [
+                    "'$ventaId'",
+                    (string)((int)$pv['id_metodo_pago']),
+                    (string)$idTurnoSql,
+                    $montoP,
+                    "'{$pv['referencia']}'",
+                    "'{$pv['detalle_otro']}'",
+                    "'aplicado'",
+                ];
+                if ($tieneIdComprobantePago) {
+                    $insColsPago[] = 'id_comprobante_pago';
+                    $insValsPago[] = 'NULL';
+                }
+                if ($tieneIdTransferenciaPago) {
+                    $insColsPago[] = 'id_transferencia_pendiente';
+                    $idTxPago = (int)($pv['id_transferencia_pendiente'] ?? 0);
+                    $insValsPago[] = $idTxPago > 0 ? (string)$idTxPago : 'NULL';
+                }
+                if ($tieneMetadataAsociacionPago) {
+                    $insColsPago[] = 'metadata_asociacion';
+                    $insValsPago[] = 'NULL';
+                }
+
+                $sqlPagoIns = "INSERT INTO balmanz_venta_pagos (" . implode(', ', $insColsPago) . ") VALUES (" . implode(', ', $insValsPago) . ")";
+                $conn->query($sqlPagoIns);
+                $pv['id_venta_pago'] = (int)$conn->insert_id;
+                $pagosInsertados[] = $pv;
             }
 
             // Actualizar venta
@@ -6349,12 +9179,65 @@ try {
             $nuevoEstado        = $nuevoSaldo <= 0.001 ? 'pagado' : 'parcial';
             $cobradoAt          = $nuevoEstado === 'pagado' ? ", cobrado_at = NOW()" : '';
             $cajeroSql          = $nombreCajero !== '' ? ", nombre_cajero_cobro = '$nombreCajero'" : '';
+            if ($idCajero > 0) {
+                $cajeroSql .= ", id_cajero_cobro = $idCajero";
+            }
             $turnoSql           = $idTurnoCaja > 0 ? ", id_turno_caja = $idTurnoCaja" : '';
             $totalVentaSql      = number_format((float)$venta['total'], 2, '.', '');
             $nuevoTotalPagadoSql = number_format($nuevoTotalPagado, 2, '.', '');
             $nuevoSaldoSql       = number_format($nuevoSaldo, 2, '.', '');
 
             $conn->query("UPDATE balmanz_ventas SET total = $totalVentaSql, total_pagado = $nuevoTotalPagadoSql, saldo_pendiente = $nuevoSaldoSql, estado_cobro = '$nuevoEstado'$cobradoAt$cajeroSql$turnoSql, reservado_por_cajero_id = NULL, reservado_por_cajero_nombre = NULL, reservado_at = NULL WHERE venta_id = '$ventaId'");
+
+            // Entrega local: al pagar → listo_para_entregar (prep y/o modo todas_caja)
+            if ($nuevoEstado === 'pagado') {
+                try {
+                    require_once __DIR__ . '/sistema/clases/pedidosPreparacion.php';
+                    // Asegurar columnas vía mysqli mínimo
+                    $colEnt = @$conn->query("SHOW COLUMNS FROM balmanz_ventas LIKE 'estado_entrega_local'");
+                    if (!$colEnt || $colEnt->num_rows === 0) {
+                        @$conn->query("ALTER TABLE balmanz_ventas ADD COLUMN estado_entrega_local VARCHAR(30) NOT NULL DEFAULT 'ninguno'");
+                        @$conn->query("ALTER TABLE balmanz_ventas ADD COLUMN entregado_at DATETIME NULL DEFAULT NULL");
+                        @$conn->query("ALTER TABLE balmanz_ventas ADD COLUMN entregado_por_id INT NULL DEFAULT NULL");
+                        @$conn->query("ALTER TABLE balmanz_ventas ADD COLUMN entregado_por_nombre VARCHAR(120) NULL DEFAULT NULL");
+                    }
+
+                    $idPedidoPrepCobro = 0;
+                    $colPrep = @$conn->query("SHOW COLUMNS FROM balmanz_ventas LIKE 'id_pedido_prep'");
+                    if ($colPrep && $colPrep->num_rows > 0) {
+                        $rp = $conn->query("SELECT id_pedido_prep FROM balmanz_ventas WHERE venta_id = '$ventaId' LIMIT 1");
+                        if ($rp && $rp->num_rows > 0) {
+                            $idPedidoPrepCobro = (int)($rp->fetch_assoc()['id_pedido_prep'] ?? 0);
+                        }
+                    }
+
+                    $modoEntrega = 'prep';
+                    $rm = @$conn->query("SELECT COALESCE(entrega_local_modo,'prep') AS m FROM config WHERE idConfig = 1 LIMIT 1");
+                    if ($rm && $rm->num_rows > 0) {
+                        $modoEntrega = strtolower(trim((string)($rm->fetch_assoc()['m'] ?? 'prep')));
+                        if ($modoEntrega !== 'todas_caja') {
+                            $modoEntrega = 'prep';
+                        }
+                    }
+
+                    if ($idPedidoPrepCobro > 0) {
+                        @$conn->query("ALTER TABLE pedidos_preparacion MODIFY COLUMN estado ENUM('pendiente','en_preparacion','preparado','vendido','cancelado','listo_para_entregar','entregado') NOT NULL DEFAULT 'pendiente'");
+                        $idVentaLeg = (int)($venta['id'] ?? 0);
+                        $conn->query("UPDATE pedidos_preparacion
+                            SET estado = 'listo_para_entregar',
+                                idVenta = COALESCE(NULLIF(idVenta, 0), " . ($idVentaLeg > 0 ? $idVentaLeg : 'NULL') . "),
+                                reservado_por_cajero_id = NULL,
+                                reservado_por_cajero_nombre = NULL,
+                                reservado_at = NULL
+                            WHERE idPedidoPrep = $idPedidoPrepCobro
+                              AND estado IN ('preparado','en_preparacion','pendiente','vendido')");
+                        $conn->query("UPDATE balmanz_ventas SET estado_entrega_local = 'listo_para_entregar' WHERE venta_id = '$ventaId'");
+                    } elseif ($modoEntrega === 'todas_caja') {
+                        $conn->query("UPDATE balmanz_ventas SET estado_entrega_local = 'listo_para_entregar' WHERE venta_id = '$ventaId'");
+                    }
+                } catch (Throwable $eEntrega) {
+                }
+            }
 
             $saldoCtaCteAnterior = null;
             $saldoCtaCteNuevo = null;
@@ -6387,6 +9270,8 @@ try {
 
             $syncLegacy = asegurarVentaLegacyDesdeBalmanz($conn, $ventaId);
             $idVentaLegacy = (int)($syncLegacy['idVenta'] ?? 0);
+            $transferenciasAsociadas = [];
+            $comprobantesAsociados = [];
             if (!empty($syncLegacy['ok']) && $idVentaLegacy > 0) {
                 $colsVentas = obtenerColumnasTablaMysqli($conn, 'ventas');
                 $setsVentas = [];
@@ -6425,8 +9310,53 @@ try {
                     $conn->query("UPDATE ventas SET " . implode(', ', $setsVentas) . " WHERE idVenta = $idVentaLegacy");
                 }
 
-                foreach ($pagosValidados as $pv) {
-                    registrarComprobanteDesdePagoBalmanz($conn, $idVentaLegacy, $ventaId, $pv, $idCajero);
+                foreach ($pagosInsertados as $idxPv => $pv) {
+                    $transferenciaMatch = null;
+                    if ((int)($pv['id_transferencia_pendiente'] ?? 0) > 0) {
+                        $transferenciaMatch = buscarTransferenciaPendienteParaPago($conn, $pv, (string)($pv['codigo_metodo'] ?? ''));
+                    }
+                    $resComp = registrarComprobanteDesdePagoBalmanz($conn, $idVentaLegacy, $ventaId, $pv, $idCajero, $transferenciaMatch);
+                    $idComp = (int)($resComp['idComprobante'] ?? 0);
+                    if ($idComp > 0) {
+                        $comprobantesAsociados[] = [
+                            'idComprobante' => $idComp,
+                            'id_venta_pago' => (int)($pv['id_venta_pago'] ?? 0),
+                            'id_metodo_pago' => (int)($pv['id_metodo_pago'] ?? 0),
+                            'monto' => round((float)($pv['monto'] ?? 0), 2),
+                            'referencia' => (string)($pv['referencia'] ?? ''),
+                            'id_transferencia_pendiente' => (int)($pv['id_transferencia_pendiente'] ?? 0),
+                        ];
+                    }
+                    if (!empty($resComp['transferencia']) && is_array($resComp['transferencia'])) {
+                        $transferenciasAsociadas[] = $resComp['transferencia'];
+                    }
+
+                    $idVentaPago = (int)($pv['id_venta_pago'] ?? 0);
+                    if ($idVentaPago > 0 && ($tieneIdComprobantePago || $tieneIdTransferenciaPago || $tieneMetadataAsociacionPago)) {
+                        $setPago = [];
+                        if ($tieneIdComprobantePago) {
+                            $setPago[] = 'id_comprobante_pago = ' . ($idComp > 0 ? (string)$idComp : 'NULL');
+                        }
+                        $idTxAsoc = (int)($pv['id_transferencia_pendiente'] ?? 0);
+                        if ($idTxAsoc <= 0 && !empty($resComp['transferencia']) && is_array($resComp['transferencia'])) {
+                            $idTxAsoc = (int)($resComp['transferencia']['id_transferencia_pendiente'] ?? 0);
+                        }
+                        if ($tieneIdTransferenciaPago) {
+                            $setPago[] = 'id_transferencia_pendiente = ' . ($idTxAsoc > 0 ? (string)$idTxAsoc : 'NULL');
+                        }
+                        if ($tieneMetadataAsociacionPago) {
+                            $metaPago = [
+                                'idComprobante' => $idComp > 0 ? $idComp : null,
+                                'id_transferencia_pendiente' => $idTxAsoc > 0 ? $idTxAsoc : null,
+                                'sync_legacy_ok' => true,
+                            ];
+                            $metaPagoEsc = $conn->real_escape_string(json_encode($metaPago, JSON_UNESCAPED_UNICODE));
+                            $setPago[] = "metadata_asociacion = '$metaPagoEsc'";
+                        }
+                        if (!empty($setPago)) {
+                            $conn->query("UPDATE balmanz_venta_pagos SET " . implode(', ', $setPago) . " WHERE id_venta_pago = $idVentaPago LIMIT 1");
+                        }
+                    }
                 }
             }
 
@@ -6437,16 +9367,25 @@ try {
                     $codP = (int)($stockRow['codigo_producto'] ?? 0);
                     $cant = round((float)($stockRow['cant_total'] ?? 0), 3);
 
-                    // Buscar producto: primero por codProd (ventas balmanz), luego por idProducto (ventas de pedido prep)
+                    // Buscar producto: codProd primero, luego cb/barcode, luego idProducto
                     $pRow = null;
                     if ($codP > 0) {
+                        $codEscStock = $conn->real_escape_string((string)$codP);
                         $rr = $conn->query("SELECT idProducto, nombre FROM productos WHERE codProd = $codP LIMIT 1");
                         if ($rr && $rr->num_rows > 0) {
                             $pRow = $rr->fetch_assoc();
                         } else {
-                            $rr2 = $conn->query("SELECT idProducto, nombre FROM productos WHERE idProducto = $codP LIMIT 1");
-                            if ($rr2 && $rr2->num_rows > 0) {
-                                $pRow = $rr2->fetch_assoc();
+                            $rr = $conn->query("SELECT idProducto, nombre FROM productos
+                                WHERE (TRIM(COALESCE(cb,'')) <> '' AND CAST(TRIM(cb) AS UNSIGNED) = $codP)
+                                   OR TRIM(COALESCE(cb,'')) = '$codEscStock'
+                                ORDER BY idProducto ASC LIMIT 1");
+                            if ($rr && $rr->num_rows > 0) {
+                                $pRow = $rr->fetch_assoc();
+                            } else {
+                                $rr2 = $conn->query("SELECT idProducto, nombre FROM productos WHERE idProducto = $codP LIMIT 1");
+                                if ($rr2 && $rr2->num_rows > 0) {
+                                    $pRow = $rr2->fetch_assoc();
+                                }
                             }
                         }
                     }
@@ -6524,6 +9463,8 @@ try {
                 'activos' => $detalleVentaFinal['activos'],
                 'anulados' => $detalleVentaFinal['anulados'],
                 'stock_descontado' => $stockDescontado,
+                'transferencias_asociadas' => $transferenciasAsociadas,
+                'comprobantes_asociados' => $comprobantesAsociados,
                 'venta_legacy_sync' => [
                     'ok' => (bool)($syncLegacy['ok'] ?? false),
                     'idVenta' => (int)($syncLegacy['idVenta'] ?? 0),
@@ -6923,6 +9864,239 @@ try {
             }
             break;
 
+        case 'prep_pedidos_obtener':
+            require_once __DIR__ . '/sistema/clases/conexion.php';
+            require_once __DIR__ . '/sistema/clases/pedidosPreparacion.php';
+            try {
+                pedidosPrepAsegurarEsquema($pdo);
+                $response['success'] = true;
+                $response['data'] = pedidosPrepObtenerActivos($pdo);
+            } catch (Throwable $e) {
+                $response['error'] = $e->getMessage();
+                http_response_code(500);
+            }
+            break;
+
+        case 'prep_pedidos_cambiar_estado':
+            require_once __DIR__ . '/sistema/clases/conexion.php';
+            require_once __DIR__ . '/sistema/clases/pedidosPreparacion.php';
+            $payloadPrep = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($payloadPrep)) {
+                $payloadPrep = $_POST;
+            }
+            try {
+                pedidosPrepAsegurarEsquema($pdo);
+                $idPedidoPrep = (int)($payloadPrep['idPedidoPrep'] ?? 0);
+                $estado = (string)($payloadPrep['estado'] ?? '');
+                $response['success'] = true;
+                $response['data'] = pedidosPrepCambiarEstado($pdo, $idPedidoPrep, $estado);
+            } catch (Throwable $e) {
+                $response['error'] = $e->getMessage();
+                http_response_code(400);
+            }
+            break;
+
+        case 'prep_pedidos_actualizar_cantidad':
+            require_once __DIR__ . '/sistema/clases/conexion.php';
+            require_once __DIR__ . '/sistema/clases/pedidosPreparacion.php';
+            $payloadPrep = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($payloadPrep)) {
+                $payloadPrep = $_POST;
+            }
+            try {
+                pedidosPrepAsegurarEsquema($pdo);
+                $idPedidoPrep = (int)($payloadPrep['idPedidoPrep'] ?? 0);
+                $idDetalle = (int)($payloadPrep['idDetalle'] ?? 0);
+                $cantidad = (float)($payloadPrep['cantidad'] ?? 0);
+                $idUnidad = array_key_exists('idUnidad', $payloadPrep) ? (int)$payloadPrep['idUnidad'] : null;
+                $response['success'] = true;
+                $response['data'] = pedidosPrepActualizarCantidad($pdo, $idPedidoPrep, $idDetalle, $cantidad, $idUnidad);
+            } catch (Throwable $e) {
+                $response['error'] = $e->getMessage();
+                http_response_code(400);
+            }
+            break;
+
+        case 'prep_pedidos_cancelar':
+            require_once __DIR__ . '/sistema/clases/conexion.php';
+            require_once __DIR__ . '/sistema/clases/pedidosPreparacion.php';
+            $payloadPrep = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($payloadPrep)) {
+                $payloadPrep = $_POST;
+            }
+            try {
+                pedidosPrepAsegurarEsquema($pdo);
+                $idPedidoPrep = (int)($payloadPrep['idPedidoPrep'] ?? 0);
+                $response['success'] = true;
+                $response['data'] = pedidosPrepCancelar($pdo, $idPedidoPrep);
+            } catch (Throwable $e) {
+                $response['error'] = $e->getMessage();
+                http_response_code(400);
+            }
+            break;
+
+        case 'prep_pedidos_reactivar':
+            require_once __DIR__ . '/sistema/clases/conexion.php';
+            require_once __DIR__ . '/sistema/clases/pedidosPreparacion.php';
+            $payloadPrep = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($payloadPrep)) {
+                $payloadPrep = $_POST;
+            }
+            try {
+                pedidosPrepAsegurarEsquema($pdo);
+                $idPedidoPrep = (int)($payloadPrep['idPedidoPrep'] ?? 0);
+                $response['success'] = true;
+                $response['data'] = pedidosPrepReactivar($pdo, $idPedidoPrep);
+            } catch (Throwable $e) {
+                $response['error'] = $e->getMessage();
+                http_response_code(400);
+            }
+            break;
+
+        case 'prep_pedidos_obtener_cancelados':
+            require_once __DIR__ . '/sistema/clases/conexion.php';
+            require_once __DIR__ . '/sistema/clases/pedidosPreparacion.php';
+            try {
+                pedidosPrepAsegurarEsquema($pdo);
+                $response['success'] = true;
+                $response['data'] = pedidosPrepObtenerCancelados($pdo);
+            } catch (Throwable $e) {
+                $response['error'] = $e->getMessage();
+                http_response_code(500);
+            }
+            break;
+
+        case 'prep_pedidos_panel':
+            require_once __DIR__ . '/sistema/clases/conexion.php';
+            require_once __DIR__ . '/sistema/clases/pedidosPreparacion.php';
+            try {
+                pedidosPrepAsegurarEsquema($pdo);
+                $limite = max(10, min(100, (int)($_GET['limite'] ?? $_POST['limite'] ?? 50)));
+                $response['success'] = true;
+                $response['data'] = pedidosPrepObtenerPanelCocina($pdo, $limite);
+            } catch (Throwable $e) {
+                $response['error'] = $e->getMessage();
+                http_response_code(500);
+            }
+            break;
+
+        case 'turnero_estado':
+            $response['success'] = true;
+            $response['data'] = obtenerEstadoTurneroMysqli($conn);
+            break;
+
+        case 'turnero_guardar_config':
+            $payloadTurnero = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($payloadTurnero)) {
+                $payloadTurnero = [];
+            }
+            try {
+                $response['success'] = true;
+                $response['data'] = [
+                    'config' => guardarConfigTurneroMysqli($conn, $payloadTurnero),
+                    'estado' => obtenerEstadoTurneroMysqli($conn),
+                ];
+            } catch (Throwable $e) {
+                $response['error'] = $e->getMessage();
+                http_response_code(400);
+            }
+            break;
+
+        case 'turnero_llamar':
+            $payloadTurnero = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($payloadTurnero)) {
+                $payloadTurnero = $_POST;
+            }
+            $ventanilla = (int)($payloadTurnero['ventanilla'] ?? 0);
+            $numero = (int)($payloadTurnero['numero'] ?? 0);
+            try {
+                $response['success'] = true;
+                $response['data'] = registrarLlamadoTurneroMysqli($conn, $ventanilla, $numero, 'llamar', false);
+            } catch (Throwable $e) {
+                $response['error'] = $e->getMessage();
+                http_response_code(400);
+            }
+            break;
+
+        case 'turnero_siguiente':
+            $payloadTurnero = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($payloadTurnero)) {
+                $payloadTurnero = $_POST;
+            }
+            $ventanilla = (int)($payloadTurnero['ventanilla'] ?? 0);
+            $balanzaNumero = (int)($payloadTurnero['balanza'] ?? $payloadTurnero['balanza_numero'] ?? 0);
+            if ($ventanilla <= 0 && $balanzaNumero > 0) {
+                $ventanilla = resolverVentanillaDesdeBalanza($balanzaNumero);
+            }
+            try {
+                $response['success'] = true;
+                $response['data'] = llamarSiguienteTurneroMysqli($conn, $ventanilla);
+            } catch (Throwable $e) {
+                $response['error'] = $e->getMessage();
+                http_response_code(400);
+            }
+            break;
+
+        case 'turnero_repetir':
+            $payloadTurnero = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($payloadTurnero)) {
+                $payloadTurnero = $_POST;
+            }
+            $ventanilla = (int)($payloadTurnero['ventanilla'] ?? 0);
+            try {
+                $response['success'] = true;
+                $response['data'] = repetirLlamadoTurneroMysqli($conn, $ventanilla);
+            } catch (Throwable $e) {
+                $response['error'] = $e->getMessage();
+                http_response_code(400);
+            }
+            break;
+
+        case 'turnero_limpiar':
+            $payloadTurnero = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($payloadTurnero)) {
+                $payloadTurnero = $_POST;
+            }
+            $ventanilla = (int)($payloadTurnero['ventanilla'] ?? 0);
+            try {
+                $response['success'] = true;
+                $response['data'] = limpiarVentanillaTurneroMysqli($conn, $ventanilla);
+            } catch (Throwable $e) {
+                $response['error'] = $e->getMessage();
+                http_response_code(400);
+            }
+            break;
+
+        case 'turnero_nuevo_rollo':
+            $payloadTurnero = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($payloadTurnero)) {
+                $payloadTurnero = [];
+            }
+            try {
+                $response['success'] = true;
+                $response['data'] = nuevoRolloTurneroMysqli($conn, $payloadTurnero);
+            } catch (Throwable $e) {
+                $response['error'] = $e->getMessage();
+                http_response_code(400);
+            }
+            break;
+
+        case 'turnero_guardar_ventanilla':
+            $payloadTurnero = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($payloadTurnero)) {
+                $payloadTurnero = $_POST;
+            }
+            $ventanilla = (int)($payloadTurnero['ventanilla'] ?? 0);
+            $nombre = trim((string)($payloadTurnero['nombre'] ?? ''));
+            try {
+                $response['success'] = true;
+                $response['data'] = guardarNombreVentanillaTurneroMysqli($conn, $ventanilla, $nombre);
+            } catch (Throwable $e) {
+                $response['error'] = $e->getMessage();
+                http_response_code(400);
+            }
+            break;
+
         case 'lista_precios':
             asegurarColumnaProductoTvMysqli($conn);
             $tvActual = resolverTvSolicitadaMysqli($conn, $_GET['tv_id'] ?? '');
@@ -6931,6 +10105,7 @@ try {
             $cfgTvEfectiva = obtenerConfigTvEfectiva($cfgLp, $tvIdActual);
             $idsTv = obtenerIdsProductoPorTvMysqli($conn, $tvIdActual);
             $idsDestTv = obtenerIdsDestacadosPorTv($tvIdActual);
+            $labelsDestTv = obtenerEtiquetasDestacadosPorTv($tvIdActual);
             $precioModosTv = obtenerModosPrecioProductoPorTv($tvIdActual);
             $tieneFiltroExplicitoTv = tvTieneFiltroProductosExplicito($tvIdActual);
             $destSet = [];
@@ -7031,6 +10206,7 @@ try {
                     'foto_url'       => $fotoUrl,
                     'en_tv'          => (bool)(int)($rowLP['en_tv'] ?? 0),
                     'destacado'      => !empty($destSet[(int)($rowLP['idProducto'] ?? 0)]),
+                    'destacado_label'=> (string)($labelsDestTv[(string)((int)($rowLP['idProducto'] ?? 0))] ?? ''),
                     'oferta'         => $esOferta,
                 ];
             }
@@ -7112,11 +10288,30 @@ try {
             $items           = is_array($payload['items'] ?? null) ? $payload['items'] : [];
             $vendedorNombreVD = $conn->real_escape_string(trim($payload['vendedor_nombre'] ?? 'Cajero'));
             $idCajeroVD      = (int)($payload['id_cajero'] ?? 0);
+            $idClienteVDReq  = (int)($payload['id_cliente'] ?? 0);
 
             if (empty($items)) {
                 $response['error'] = 'Sin ÃƒÂ­tems para crear la venta';
                 http_response_code(400);
                 break;
+            }
+
+            asegurarColumnasClienteBalmanzMysqli($conn);
+
+            $idClienteVDFinal = 0;
+            $nombreClienteVDSql = 'NULL';
+            $nombreClienteVDOut = '';
+            if ($idClienteVDReq > 0) {
+                $cliVdRes = $conn->query("SELECT idCliente, nombre FROM clientes WHERE idCliente = $idClienteVDReq LIMIT 1");
+                if (!$cliVdRes || $cliVdRes->num_rows === 0) {
+                    $response['error'] = 'Cliente no encontrado';
+                    http_response_code(404);
+                    break;
+                }
+                $cliVd = $cliVdRes->fetch_assoc();
+                $idClienteVDFinal = (int)($cliVd['idCliente'] ?? 0);
+                $nombreClienteVDOut = trim((string)($cliVd['nombre'] ?? ''));
+                $nombreClienteVDSql = "'" . $conn->real_escape_string($nombreClienteVDOut) . "'";
             }
 
             $itemsValidosVD  = [];
@@ -7159,11 +10354,12 @@ try {
                 $totalSqlVD   = number_format($totalVentaVD, 2, '.', '');
                 $cantSqlVD    = number_format($cantidadTotalVD, 3, '.', '');
                 $cantItemsVD  = count($itemsValidosVD);
+                $idClienteSqlVD = $idClienteVDFinal > 0 ? (string)$idClienteVDFinal : 'NULL';
 
                 $sqlVD = "INSERT INTO balmanz_ventas
-                    (venta_id, id_vendedor_cierre, codigo_vendedor_cierre, vendedor_cierre, modo_venta,
+                    (venta_id, id_vendedor_cierre, codigo_vendedor_cierre, vendedor_cierre, id_cliente, nombre_cliente, modo_venta,
                      items_count, cantidad_total, total, items_json)
-                    VALUES ('$ventaIdVD', 0, 'CAJERO', '$vendedorNombreVD', 'minorista',
+                    VALUES ('$ventaIdVD', 0, 'CAJERO', '$vendedorNombreVD', $idClienteSqlVD, $nombreClienteVDSql, 'minorista',
                             $cantItemsVD, $cantSqlVD, $totalSqlVD, '')";
 
                 if (!$conn->query($sqlVD)) {
@@ -7180,6 +10376,10 @@ try {
                     'numero_venta' => $numeroVentaVD,
                     'total'        => $totalVentaVD,
                     'items'        => $cantItemsVD,
+                    'id_cliente'   => $idClienteVDFinal,
+                    'nombre_cliente' => $nombreClienteVDOut,
+                    'modo_venta'   => 'minorista',
+                    'cliente_estado_cuenta' => $idClienteVDFinal > 0 ? obtenerEstadoCuentaClienteMysqli($conn, $idClienteVDFinal) : null,
                 ];
             } catch (Exception $eVD) {
                 $conn->rollback();
@@ -7231,7 +10431,13 @@ try {
                     'reparto_marcar_entregado',
                     'reparto_marcar_cobro',
                     'reparto_marcar_devolucion',
+                    'reparto_cerrar_devolucion',
+                    'reparto_reintentar_entrega',
+                    'reparto_devolver_a_caja',
+                    'reparto_cancelar_pedido',
                     'rendir_reparto_caja',
+                    'reparto_rendiciones_historial',
+                    'reparto_rendicion_historial_detalle',
                     'lista_precios',
                     'tv_noticias',
                     'tvs_listar',
@@ -7242,6 +10448,14 @@ try {
                     'tv_destacados',
                     'tv_guardar_productos',
                     'tv_guardar_destacados',
+                    'turnero_estado',
+                    'turnero_guardar_config',
+                    'turnero_llamar',
+                    'turnero_siguiente',
+                    'turnero_repetir',
+                    'turnero_limpiar',
+                    'turnero_nuevo_rollo',
+                    'turnero_guardar_ventanilla',
                 ]
             ];
             $response['success'] = true;

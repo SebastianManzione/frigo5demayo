@@ -126,6 +126,7 @@ function asegurarEstructuraStockUbicaciones(){
         nombreProducto VARCHAR(255) DEFAULT NULL,
         codigoProducto VARCHAR(50) DEFAULT NULL,
         cantidad DECIMAL(12,3) NOT NULL,
+        cantidadCorreccion DECIMAL(12,3) NULL DEFAULT NULL,
         precioCosto DECIMAL(12,2) DEFAULT NULL,
         orden INT NOT NULL DEFAULT 0,
         anulado TINYINT(1) NOT NULL DEFAULT 0,
@@ -146,6 +147,7 @@ function asegurarEstructuraStockUbicaciones(){
         "ALTER TABLE stock_ingresos_mercaderia ADD COLUMN IF NOT EXISTS fuente_sistema ENUM('minorista','mayorista','manual','otro') NULL DEFAULT NULL AFTER precioCosto",
         "ALTER TABLE stock_ingreso_lotes ADD COLUMN IF NOT EXISTS idCliente INT NULL DEFAULT NULL AFTER idUbicacion",
         "ALTER TABLE stock_ingreso_lotes ADD COLUMN IF NOT EXISTS nombreCliente VARCHAR(255) NULL DEFAULT NULL AFTER idCliente",
+        "ALTER TABLE stock_ingreso_lotes_items ADD COLUMN IF NOT EXISTS cantidadCorreccion DECIMAL(12,3) NULL DEFAULT NULL AFTER cantidad",
         "ALTER TABLE productos ADD COLUMN IF NOT EXISTS precioCosto DECIMAL(12,2) NOT NULL DEFAULT 0 AFTER precioUsdMayorista",
         "ALTER TABLE venta_detalle ADD COLUMN IF NOT EXISTS costoUnitario DECIMAL(12,2) NULL DEFAULT NULL AFTER precio",
         "ALTER TABLE venta_detalle ADD COLUMN IF NOT EXISTS costoTotal DECIMAL(14,2) NULL DEFAULT NULL AFTER costoUnitario",
@@ -700,9 +702,40 @@ function agregarItemALote($idLote, $idProducto, $nombreProducto, $codigoProducto
 
 function quitarItemDeLote($idItem, $idLote) {
     require __DIR__ . "/conexion.php";
-    $stmt = $pdo->prepare("UPDATE stock_ingreso_lotes_items SET anulado = 1 WHERE idItem = :idItem AND idLote = :idLote");
-    $stmt->execute([':idItem' => (int)$idItem, ':idLote' => (int)$idLote]);
-    return ['exito' => $stmt->rowCount() > 0];
+
+    $idItem = (int)$idItem;
+    $idLote = (int)$idLote;
+    if ($idItem <= 0 || $idLote <= 0) {
+        return ['exito' => false, 'mensaje' => 'Parámetros inválidos'];
+    }
+
+    $stmtLote = $pdo->prepare("SELECT estado FROM stock_ingreso_lotes WHERE idLote = :id LIMIT 1");
+    $stmtLote->execute([':id' => $idLote]);
+    $lote = $stmtLote->fetch(PDO::FETCH_ASSOC);
+    if (!$lote) {
+        return ['exito' => false, 'mensaje' => 'Lote no encontrado'];
+    }
+    $estado = strtolower(trim((string)($lote['estado'] ?? '')));
+    if ($estado === 'procesado') {
+        return ['exito' => false, 'mensaje' => 'No se puede eliminar ítems de un lote ya procesado'];
+    }
+
+    // En lote cerrado (procesar desde cajero) no dejar vacío. En abierto (editar) sí se pueden quitar todos.
+    if ($estado === 'cerrado') {
+        $stmtActivos = $pdo->prepare("SELECT COUNT(*) FROM stock_ingreso_lotes_items WHERE idLote = :idLote AND anulado = 0");
+        $stmtActivos->execute([':idLote' => $idLote]);
+        $activos = (int)$stmtActivos->fetchColumn();
+        if ($activos <= 1) {
+            return ['exito' => false, 'mensaje' => 'No se puede dejar el lote sin ítems'];
+        }
+    }
+
+    $stmt = $pdo->prepare("UPDATE stock_ingreso_lotes_items SET anulado = 1 WHERE idItem = :idItem AND idLote = :idLote AND anulado = 0");
+    $stmt->execute([':idItem' => $idItem, ':idLote' => $idLote]);
+    return [
+        'exito' => $stmt->rowCount() > 0,
+        'mensaje' => $stmt->rowCount() > 0 ? 'Ítem eliminado' : 'No se pudo eliminar el ítem',
+    ];
 }
 
 function cerrarLoteIngreso($idLote) {
@@ -720,6 +753,24 @@ function cerrarLoteIngreso($idLote) {
     return ['exito' => $stmt->rowCount() > 0, 'mensaje' => $stmt->rowCount() > 0 ? 'Lote cerrado' : 'No se pudo cerrar'];
 }
 
+function reabrirLoteIngreso($idLote) {
+    require __DIR__ . "/conexion.php";
+
+    $stmt = $pdo->prepare("UPDATE stock_ingreso_lotes
+        SET estado = 'abierto',
+            fechaCierre = NULL,
+            reservado_por_cajero_id = NULL,
+            reservado_por_cajero_nombre = NULL,
+            reservado_at = NULL
+        WHERE idLote = :id AND estado = 'cerrado'");
+    $stmt->execute([':id' => (int)$idLote]);
+
+    return [
+        'exito' => $stmt->rowCount() > 0,
+        'mensaje' => $stmt->rowCount() > 0 ? 'Lote reabierto' : 'No se pudo reabrir el lote',
+    ];
+}
+
 function getLotesPendientesIngreso() {
     $consulta = "SELECT l.*,
         COUNT(CASE WHEN i.anulado=0 THEN 1 END) AS cantItems,
@@ -729,6 +780,34 @@ function getLotesPendientesIngreso() {
         WHERE l.estado = 'cerrado'
         GROUP BY l.idLote
         ORDER BY l.fechaCierre ASC";
+    return consultarNodata($consulta);
+}
+
+/**
+ * Historial de lotes ya procesados (incluye totales balanza vs stock corregido).
+ */
+function getLotesHistorialIngreso($limit = 50) {
+    $limit = max(1, min(200, (int)$limit));
+    $consulta = "SELECT l.*,
+        COUNT(CASE WHEN i.anulado = 0 THEN 1 END) AS cantItems,
+        COALESCE(SUM(CASE WHEN i.anulado = 0 THEN i.cantidad END), 0) AS cantidadBalanza,
+        COALESCE(SUM(CASE WHEN i.anulado = 0 THEN COALESCE(i.cantidadCorreccion, i.cantidad) END), 0) AS cantidadStock,
+        SUM(CASE
+            WHEN i.anulado = 0
+             AND i.cantidadCorreccion IS NOT NULL
+             AND ABS(i.cantidadCorreccion - i.cantidad) >= 0.001
+            THEN 1 ELSE 0
+        END) AS itemsConCorreccion,
+        MAX(COALESCE(p.nombre, '')) AS nombreProveedor,
+        MAX(COALESCE(u.nombre, '')) AS nombreUbicacion
+        FROM stock_ingreso_lotes l
+        LEFT JOIN stock_ingreso_lotes_items i ON i.idLote = l.idLote
+        LEFT JOIN proveedores p ON p.idProveedor = l.idProveedor
+        LEFT JOIN stock_ubicaciones u ON u.idUbicacion = l.idUbicacion
+        WHERE l.estado = 'procesado'
+        GROUP BY l.idLote
+        ORDER BY COALESCE(l.fechaProcesado, l.fechaCierre, l.fechaAlta) DESC
+        LIMIT {$limit}";
     return consultarNodata($consulta);
 }
 
@@ -776,29 +855,38 @@ function enriquecerItemsLoteIngreso($items, $idProveedor = 0) {
     foreach ($items as $item) {
         $idProducto = (int)($item['idProducto'] ?? 0);
         $cantidad = (float)($item['cantidad'] ?? 0);
+        $cantidadCorreccionRaw = $item['cantidadCorreccion'] ?? null;
+        $tieneCorreccion = $cantidadCorreccionRaw !== null && $cantidadCorreccionRaw !== '';
+        $cantidadCorreccion = $tieneCorreccion ? (float)$cantidadCorreccionRaw : null;
+        $cantidadStock = ($cantidadCorreccion !== null && $cantidadCorreccion > 0) ? $cantidadCorreccion : $cantidad;
         $productoInfo = $productosMap[$idProducto] ?? [];
         $precioMayorista = (float)($productoInfo['precioMayorista'] ?? 0);
         $precioCostoBase = (float)($productoInfo['precioCostoBase'] ?? 0);
         $precioCostoProveedor = (float)(($proveedorMap[$idProducto] ?? [])['precioProveedor'] ?? 0);
         $precioCostoItem = isset($item['precioCosto']) ? (float)$item['precioCosto'] : 0.0;
 
+        // Prioridad: precio del proveedor seleccionado > costo del ítem > costo base del producto.
+        // El ítem suele traer precioCosto del producto (Balmanz lo graba sin id_proveedor);
+        // si el cajero elige proveedor, debe prevalecer producto_precio_proveedor.
         $precioCostoResuelto = 0.0;
         $origenCosto = 'sin_costo';
-        if ($precioCostoItem > 0) {
-            $precioCostoResuelto = $precioCostoItem;
-            $origenCosto = 'item';
-        } elseif ($precioCostoProveedor > 0) {
+        if ($precioCostoProveedor > 0) {
             $precioCostoResuelto = $precioCostoProveedor;
             $origenCosto = 'proveedor';
+        } elseif ($precioCostoItem > 0) {
+            $precioCostoResuelto = $precioCostoItem;
+            $origenCosto = 'item';
         } elseif ($precioCostoBase > 0) {
             $precioCostoResuelto = $precioCostoBase;
             $origenCosto = 'producto';
         }
 
-        $subtotalCosto = round($cantidad * $precioCostoResuelto, 2);
-        $cantidadTotal += $cantidad;
+        $subtotalCosto = round($cantidadStock * $precioCostoResuelto, 2);
+        $cantidadTotal += $cantidadStock;
         $totalCosto += $subtotalCosto;
 
+        $item['cantidadCorreccion'] = $cantidadCorreccion;
+        $item['cantidadStock'] = round($cantidadStock, 3);
         $item['precioMayorista'] = $precioMayorista;
         $item['precioCostoBase'] = $precioCostoBase;
         $item['precioCostoProveedor'] = $precioCostoProveedor;
@@ -834,7 +922,123 @@ function getLoteConItems($idLote, $idProveedor = 0) {
     return ['lote' => $lote, 'items' => $detalle['items'], 'totales' => $detalle['totales']];
 }
 
-function procesarLoteIngreso($idLote, $idProveedor, $idUbicacion, $idUsuario = 1, $observacion = '') {
+/**
+ * Resuelve el mapa idItem => cantidadCorreccion desde el payload del cajero.
+ * Acepta array asociativo o lista de { idItem, cantidadCorreccion }.
+ */
+function normalizarCorreccionesLoteIngreso($correcciones) {
+    $mapa = [];
+    if (!is_array($correcciones)) {
+        return $mapa;
+    }
+    $esLista = array_keys($correcciones) === range(0, count($correcciones) - 1);
+    if ($esLista) {
+        foreach ($correcciones as $fila) {
+            if (!is_array($fila)) {
+                continue;
+            }
+            $idItem = (int)($fila['idItem'] ?? $fila['id_item'] ?? 0);
+            if ($idItem <= 0 || (!array_key_exists('cantidadCorreccion', $fila) && !array_key_exists('cantidad_correccion', $fila))) {
+                continue;
+            }
+            $valor = $fila['cantidadCorreccion'] ?? $fila['cantidad_correccion'];
+            if ($valor === null || $valor === '') {
+                continue;
+            }
+            $mapa[$idItem] = round((float)$valor, 3);
+        }
+        return $mapa;
+    }
+    foreach ($correcciones as $idItemKey => $valor) {
+        $idItem = (int)$idItemKey;
+        if ($idItem <= 0 || $valor === null || $valor === '') {
+            continue;
+        }
+        $mapa[$idItem] = round((float)$valor, 3);
+    }
+    return $mapa;
+}
+
+/**
+ * Guarda correcciones de kg (Balanza → Kg stock) sin procesar el lote.
+ * Conserva cantidad (balanza) y actualiza cantidadCorreccion.
+ */
+function guardarCorreccionesLoteIngreso($idLote, $correcciones = []) {
+    require __DIR__ . "/conexion.php";
+
+    $idLote = (int)$idLote;
+    if ($idLote <= 0) {
+        return ['exito' => false, 'mensaje' => 'idLote inválido'];
+    }
+
+    $stmtLote = $pdo->prepare("SELECT idLote, estado FROM stock_ingreso_lotes WHERE idLote = :id LIMIT 1");
+    $stmtLote->execute([':id' => $idLote]);
+    $lote = $stmtLote->fetch(PDO::FETCH_ASSOC);
+    if (!$lote) {
+        return ['exito' => false, 'mensaje' => 'Lote no encontrado'];
+    }
+
+    $estado = strtolower(trim((string)($lote['estado'] ?? '')));
+    if ($estado === 'procesado') {
+        return ['exito' => false, 'mensaje' => 'No se pueden corregir ítems de un lote ya procesado'];
+    }
+    if (!in_array($estado, ['cerrado', 'abierto'], true)) {
+        return ['exito' => false, 'mensaje' => 'Estado de lote no editable'];
+    }
+
+    $mapaCorrecciones = normalizarCorreccionesLoteIngreso($correcciones);
+    if (empty($mapaCorrecciones)) {
+        return ['exito' => false, 'mensaje' => 'No hay correcciones para guardar'];
+    }
+
+    $stmtActivos = $pdo->prepare("SELECT idItem, cantidad FROM stock_ingreso_lotes_items WHERE idLote = :idLote AND anulado = 0");
+    $stmtActivos->execute([':idLote' => $idLote]);
+    $activos = $stmtActivos->fetchAll(PDO::FETCH_ASSOC);
+    if (empty($activos)) {
+        return ['exito' => false, 'mensaje' => 'El lote no tiene ítems activos'];
+    }
+
+    $idsActivos = [];
+    foreach ($activos as $row) {
+        $idsActivos[(int)$row['idItem']] = (float)$row['cantidad'];
+    }
+
+    foreach ($mapaCorrecciones as $idItem => $cantidadCorr) {
+        if (!isset($idsActivos[$idItem])) {
+            return ['exito' => false, 'mensaje' => 'Ítem #' . $idItem . ' no pertenece al lote o está anulado'];
+        }
+        if (!($cantidadCorr > 0)) {
+            return ['exito' => false, 'mensaje' => 'La cantidad de corrección debe ser mayor a 0 (ítem #' . $idItem . ')'];
+        }
+    }
+
+    $stmtCorr = $pdo->prepare("UPDATE stock_ingreso_lotes_items SET cantidadCorreccion = :corr WHERE idItem = :idItem AND idLote = :idLote AND anulado = 0");
+    $actualizados = 0;
+    foreach ($mapaCorrecciones as $idItem => $cantidadCorr) {
+        $stmtCorr->execute([
+            ':corr' => round((float)$cantidadCorr, 3),
+            ':idItem' => (int)$idItem,
+            ':idLote' => $idLote,
+        ]);
+        if ($stmtCorr->rowCount() > 0) {
+            $actualizados++;
+        } else {
+            // rowCount 0 si el valor es idéntico: igual cuenta como ok
+            $actualizados++;
+        }
+    }
+
+    $detalle = getLoteConItems($idLote, 0);
+    return [
+        'exito' => true,
+        'mensaje' => 'Correcciones guardadas',
+        'actualizados' => $actualizados,
+        'items' => $detalle['items'] ?? [],
+        'totales' => $detalle['totales'] ?? ['cantidadTotal' => 0, 'totalCosto' => 0, 'cantidadItems' => 0],
+    ];
+}
+
+function procesarLoteIngreso($idLote, $idProveedor, $idUbicacion, $idUsuario = 1, $observacion = '', $correcciones = []) {
     require __DIR__ . "/conexion.php";
 
     $detalleLote = getLoteConItems((int)$idLote, (int)$idProveedor);
@@ -853,18 +1057,48 @@ function procesarLoteIngreso($idLote, $idProveedor, $idUbicacion, $idUsuario = 1
         return ['exito' => false, 'mensaje' => 'El lote no tiene ítems activos'];
     }
 
+    $mapaCorrecciones = normalizarCorreccionesLoteIngreso($correcciones);
+    $stmtCorr = $pdo->prepare("UPDATE stock_ingreso_lotes_items SET cantidadCorreccion = :corr WHERE idItem = :idItem AND idLote = :idLote AND anulado = 0");
+
     $procesados = 0;
     $errores = [];
     $fuenteSistema = $lote['fuente_sistema'];
     $totalCostoProcesado = 0.0;
+    $itemsProcesados = [];
 
     foreach ($items as $item) {
         try {
+            $idItem = (int)($item['idItem'] ?? 0);
+            $cantidadOriginal = (float)($item['cantidad'] ?? 0);
+            $cantidadStock = $cantidadOriginal;
+            if ($idItem > 0 && array_key_exists($idItem, $mapaCorrecciones)) {
+                $cantidadStock = (float)$mapaCorrecciones[$idItem];
+            } elseif (isset($item['cantidadCorreccion']) && $item['cantidadCorreccion'] !== null && $item['cantidadCorreccion'] !== '') {
+                $cantidadStock = (float)$item['cantidadCorreccion'];
+            }
+
+            if ($cantidadStock <= 0) {
+                $errores[] = 'Item #' . $idItem . ': la cantidad de corrección debe ser mayor a 0';
+                continue;
+            }
+
+            $cantidadStock = round($cantidadStock, 3);
+            if ($idItem > 0) {
+                $stmtCorr->execute([
+                    ':corr' => $cantidadStock,
+                    ':idItem' => $idItem,
+                    ':idLote' => (int)$idLote,
+                ]);
+            }
+
             $detalle = $observacion ? $observacion : ('Lote #' . $idLote);
+            if (abs($cantidadStock - $cantidadOriginal) >= 0.001) {
+                $detalle .= ' (orig: ' . number_format($cantidadOriginal, 3, '.', '') . ' → stock: ' . number_format($cantidadStock, 3, '.', '') . ')';
+            }
             $costoItem = (float)($item['precioCostoResuelto'] ?? 0);
             $res = registrarIngresoStockMercaderia(
                 (int)$item['idProducto'],
-                (float)$item['cantidad'],
+                $cantidadStock,
                 (int)$idUbicacion,
                 (int)$idUsuario,
                 $detalle,
@@ -874,12 +1108,19 @@ function procesarLoteIngreso($idLote, $idProveedor, $idUbicacion, $idUsuario = 1
             );
             if (!empty($res['exito'])) {
                 $procesados++;
-                $totalCostoProcesado += round(((float)$item['cantidad']) * $costoItem, 2);
+                $totalCostoProcesado += round($cantidadStock * $costoItem, 2);
+                $itemsProcesados[] = [
+                    'idItem' => $idItem,
+                    'idProducto' => (int)$item['idProducto'],
+                    'cantidad' => $cantidadOriginal,
+                    'cantidadCorreccion' => $cantidadStock,
+                    'cantidadStock' => $cantidadStock,
+                ];
             } else {
-                $errores[] = 'Item #' . $item['idItem'] . ': ' . ($res['mensaje'] ?? 'error');
+                $errores[] = 'Item #' . $idItem . ': ' . ($res['mensaje'] ?? 'error');
             }
         } catch (Exception $e) {
-            $errores[] = 'Item #' . $item['idItem'] . ': ' . $e->getMessage();
+            $errores[] = 'Item #' . ($item['idItem'] ?? '?') . ': ' . $e->getMessage();
         }
     }
 
@@ -897,6 +1138,7 @@ function procesarLoteIngreso($idLote, $idProveedor, $idUbicacion, $idUsuario = 1
         'procesados'=> $procesados,
         'totalCosto' => round($totalCostoProcesado, 2),
         'errores'   => $errores,
+        'items'     => $itemsProcesados,
         'mensaje'   => empty($errores) ? "Lote procesado: {$procesados} ítems" : "Procesados: {$procesados}, errores: " . count($errores),
     ];
 }

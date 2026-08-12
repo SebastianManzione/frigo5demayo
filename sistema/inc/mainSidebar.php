@@ -103,21 +103,30 @@ $sidebarTieneProductosPrecios = false;
 $rolUsuarioSidebar = (int)($_SESSION['login']['rol'] ?? 0);
 $esRolCajero = ($rolUsuarioSidebar === 5);
 $esRolOperativo = ($rolUsuarioSidebar === 10);
-$paginasPermitidasCajero = ['cajero', 'caja_reportes', 'caja_reporte_turno', 'caja_reporte_metodo', 'panel_central', 'carritos_cerrados', 'config', 'lista_precios_tv', 'tvs_admin'];
 
-// Para rol 10 (Operativo) construir páginas permitidas desde módulos
+// Construir páginas permitidas desde módulos (Cajero y Operativo)
+$paginasPermitidasCajero = [];
 $paginasPermitidasOperativo = [];
-if ($esRolOperativo) {
-    $_catOp  = getCatalogoModulos();
-    // Combinar módulos guardados en BD + defaults del rol (para que nuevos defaults apliquen automáticamente)
-    $_modOp  = array_unique(array_merge(
+if ($esRolCajero || $esRolOperativo) {
+    $_catRol  = getCatalogoModulos();
+    $_modRol  = array_unique(array_merge(
         getModulosUsuario($_SESSION['login']['idUsuario']),
-        getModulosDefault(10)
+        getModulosDefault($rolUsuarioSidebar)
     ));
-    foreach ($_modOp as $_m) {
-        if (isset($_catOp[$_m])) {
-            $paginasPermitidasOperativo = array_merge($paginasPermitidasOperativo, $_catOp[$_m]['paginas']);
+    $_paginasRol = [];
+    foreach ($_modRol as $_m) {
+        if (isset($_catRol[$_m])) {
+            $_paginasRol = array_merge($_paginasRol, $_catRol[$_m]['paginas']);
         }
+    }
+    // Páginas auxiliares de TV/config que los cajeros suelen necesitar
+    if ($esRolCajero) {
+        $_paginasRol = array_merge($_paginasRol, ['config', 'lista_precios_tv', 'tvs_admin']);
+    }
+    if ($esRolCajero) {
+        $paginasPermitidasCajero = array_values(array_unique($_paginasRol));
+    } else {
+        $paginasPermitidasOperativo = array_values(array_unique($_paginasRol));
     }
 }
 
@@ -269,6 +278,7 @@ if (is_array($itemsSidebar)){
               $esGrupoProveedores = (stripos($nombreGrupoSidebar, 'proveedor') !== false);
               $esGrupoProductos  = (stripos($nombreGrupoSidebar, 'producto') !== false);
               $esGrupoStock      = (stripos($nombreGrupoSidebar, 'stock') !== false);
+              $esGrupoPreparacion = (stripos($nombreGrupoSidebar, 'preparaci') !== false);
               if (is_array($subItems)) {
                 $archivosSubItems = array_map(fn($si) => normalizarArchivo((string)($si['nombre_archivo'] ?? '')), $subItems);
               } else {
@@ -277,6 +287,29 @@ if (is_array($itemsSidebar)){
               }
               if (in_array('productos_precios', $archivosSubItems, true)) {
                 $sidebarTieneProductosPrecios = true;
+              }
+              // Forzar ítems de entrega bajo Preparación (tablet + historial)
+              if ($esGrupoPreparacion) {
+                if (!in_array('pedidos_entrega', $archivosSubItems, true) && permitidoParaRol('pedidos_entrega', $esRolCajero, $paginasPermitidasCajero)) {
+                  $subItems[] = [
+                    'nombre_archivo' => 'pedidos_entrega',
+                    'nombre' => 'Entregas',
+                    'icono' => '<i class="nav-icon fas fa-hand-holding"></i>',
+                    'orden' => 5,
+                    'activo' => 1,
+                  ];
+                  $archivosSubItems[] = 'pedidos_entrega';
+                }
+                if (!in_array('pedidos_entrega_historial', $archivosSubItems, true) && permitidoParaRol('pedidos_entrega_historial', $esRolCajero, $paginasPermitidasCajero)) {
+                  $subItems[] = [
+                    'nombre_archivo' => 'pedidos_entrega_historial',
+                    'nombre' => 'Historial entregas',
+                    'icono' => '<i class="nav-icon fas fa-history"></i>',
+                    'orden' => 6,
+                    'activo' => 1,
+                  ];
+                  $archivosSubItems[] = 'pedidos_entrega_historial';
+                }
               }
               if ($esGrupoClientes && !in_array('estadisticas_clientes', $archivosSubItems, true) && permitidoParaRol('estadisticas_clientes', $esRolCajero, $paginasPermitidasCajero)) {
                 $subItems[] = [
@@ -305,12 +338,43 @@ if (is_array($itemsSidebar)){
                   'activo' => 1,
                 ];
               }
+              if ($esGrupoStock && !in_array('ingreso_lotes_historial', $archivosSubItems, true) && permitidoParaRol('ingreso_lotes_historial', $esRolCajero, $paginasPermitidasCajero)) {
+                $subItems[] = [
+                  'nombre_archivo' => 'ingreso_lotes_historial',
+                  'nombre' => 'Lotes procesados',
+                  'icono' => '<i class="fas fa-clipboard-check nav-icon text-success"></i>',
+                  'orden' => 46,
+                  'activo' => 1,
+                ];
+              }
+              if ((in_array('rendicion_chofer', $archivosSubItems, true) || in_array('cajero', $archivosSubItems, true))
+                && !in_array('ingreso_lotes_historial', $archivosSubItems, true)
+                && permitidoParaRol('ingreso_lotes_historial', $esRolCajero, $paginasPermitidasCajero)) {
+                $subItems[] = [
+                  'nombre_archivo' => 'ingreso_lotes_historial',
+                  'nombre' => 'Lotes procesados',
+                  'icono' => '<i class="fas fa-clipboard-check nav-icon text-success"></i>',
+                  'orden' => 54,
+                  'activo' => 1,
+                ];
+              }
               if ($esGrupoStock && !in_array('stock_movimientos_reporte', $archivosSubItems, true) && permitidoParaRol('stock_movimientos_reporte', $esRolCajero, $paginasPermitidasCajero)) {
                 $subItems[] = [
                   'nombre_archivo' => 'stock_movimientos_reporte',
                   'nombre' => 'Entradas y Salidas',
                   'icono' => '<i class="fas fa-balance-scale nav-icon"></i>',
                   'orden' => 47,
+                  'activo' => 1,
+                ];
+              }
+              if ((in_array('rendicion_chofer', $archivosSubItems, true) || in_array('cajero', $archivosSubItems, true))
+                && !in_array('historial_rendiciones_chofer', $archivosSubItems, true)
+                && permitidoParaRol('historial_rendiciones_chofer', $esRolCajero, $paginasPermitidasCajero)) {
+                $subItems[] = [
+                  'nombre_archivo' => 'historial_rendiciones_chofer',
+                  'nombre' => 'Historial de reparto',
+                  'icono' => '<i class="fas fa-route nav-icon text-teal"></i>',
+                  'orden' => 55,
                   'activo' => 1,
                 ];
               }

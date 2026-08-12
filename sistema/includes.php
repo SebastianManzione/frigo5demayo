@@ -23,17 +23,78 @@ $GLOBALS['productionMode']=0;
 $GLOBALS['navbarActivada']=1;
 
 // carpeta dentro del server
-if ($GLOBALS['productionMode']) {
-	$_GLOBALS['path']=$_SERVER['DOCUMENT_ROOT'].''.'';
-	$_GLOBALS['pathJS']='/';
+$_projectRoot = realpath(__DIR__.'/..');
+$_documentRoot = isset($_SERVER['DOCUMENT_ROOT']) ? realpath($_SERVER['DOCUMENT_ROOT']) : false;
+
+if ($_projectRoot === false) {
+	$_projectRoot = dirname(__DIR__);
 }
-else{
-	$_GLOBALS['path']=$_SERVER['DOCUMENT_ROOT'].'/'.'frigo5demayo'.'';
-	$_GLOBALS['pathJS']='/'.'frigo5demayo';
+
+$_GLOBALS['path'] = $_projectRoot;
+
+if ($_documentRoot !== false) {
+	$_projectRootNorm = str_replace('\\', '/', $_projectRoot);
+	$_documentRootNorm = rtrim(str_replace('\\', '/', $_documentRoot), '/');
+
+	if (strpos($_projectRootNorm, $_documentRootNorm) === 0) {
+		$_relativeWebPath = substr($_projectRootNorm, strlen($_documentRootNorm));
+		$_GLOBALS['pathJS'] = $_relativeWebPath === '' ? '/' : $_relativeWebPath;
+	} else {
+		$_GLOBALS['pathJS'] = '/';
+	}
+} else {
+	$_GLOBALS['pathJS'] = '/';
 }
 
 $GLOBALS['path']=$_GLOBALS['path'];
 $GLOBALS['pathJS']=$_GLOBALS['pathJS'];
+
+if (!function_exists('appHostEsPrivado')) {
+	function appHostEsPrivado($host){
+		$host = strtolower(trim((string)$host));
+		$host = preg_replace('/:\d+$/', '', $host);
+		if ($host === '' || $host === 'localhost' || $host === '127.0.0.1' || $host === '::1') {
+			return true;
+		}
+		if (substr($host, -6) === '.local' || strpos($host, '.') === false) {
+			return true;
+		}
+		if (filter_var($host, FILTER_VALIDATE_IP)) {
+			return !filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE);
+		}
+		return false;
+	}
+}
+
+if (!function_exists('appModoSinInternet')) {
+	function appModoSinInternet(){
+		foreach (['APP_OFFLINE_MODE', 'FRIGO_OFFLINE_MODE'] as $envKey) {
+			$envValue = getenv($envKey);
+			if ($envValue !== false) {
+				$envValue = strtolower(trim((string)$envValue));
+				if (in_array($envValue, ['1', 'true', 'si', 'yes', 'on'], true)) {
+					return true;
+				}
+			}
+		}
+
+		if (!empty($_SERVER['HTTP_HOST']) && appHostEsPrivado($_SERVER['HTTP_HOST'])) {
+			return true;
+		}
+
+		if (!empty($_SERVER['SERVER_ADDR']) && appHostEsPrivado($_SERVER['SERVER_ADDR'])) {
+			return true;
+		}
+
+		return false;
+	}
+}
+
+if (!function_exists('appRecaptchaActiva')) {
+	function appRecaptchaActiva(){
+		return !appModoSinInternet();
+	}
+}
 
 $archivo_actual = basename($_SERVER['SCRIPT_NAME']); //Regresa el nombre del archivo actual
 include $_GLOBALS['path'].'/sistema/clases/sql.php';
@@ -132,7 +193,7 @@ include($_GLOBALS['path']."/includes/header.php");
 }
 else{
 	$archivoNorm = strtolower(pathinfo($archivo_actual, PATHINFO_FILENAME));
-	$esPantallaTvPublica = ($archivoNorm === 'lista_precios_tv');
+	$esPantallaTvPublica = in_array($archivoNorm, ['lista_precios_tv', 'turnero_pantalla'], true);
 
 	if (!$esPantallaTvPublica && !isset($_SESSION['login'])) {
 		header('Location: login');
@@ -164,7 +225,7 @@ require($_GLOBALS['path']."/sistema/inc/header.php");
 					}
 				}
 				if (count($_paginasPermitidas) <= 2 && $rolUsuario === 5) {
-					$_paginasPermitidas = ['cajero', 'caja_reportes', 'caja_reporte_turno', 'caja_reporte_metodo', 'logout', 'panel_central', 'carritos_cerrados', 'lista_precios_tv', 'tvs_admin'];
+					$_paginasPermitidas = ['cajero', 'caja_reportes', 'caja_reporte_turno', 'caja_reporte_metodo', 'logout', 'panel_central', 'carritos_cerrados', 'pedidos_preparacion', 'pedidos_preparacion_cocina', 'pedidos_preparacion_panel', 'pedidos_preparacion_historial', 'pedidos_entrega', 'pedidos_entrega_historial', 'ventas', 'venta', 'venta_ticket', 'imprimeVenta', 'venta_alta', 'lista_precios_tv', 'tvs_admin', 'turnero_operador', 'turnero_pantalla'];
 				}
 				if (!in_array($archivoNorm, $_paginasPermitidas, true)) {
 					alertar('Acceso restringido', "warning");

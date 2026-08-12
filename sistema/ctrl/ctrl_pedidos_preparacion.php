@@ -12,6 +12,7 @@
  *   obtener_pedido        GET   — detalle de 1 pedido (requiere sesión → cajero)
  *   crear_balmanz_venta   POST  — convierte pedido en balmanz_venta (requiere sesión → cajero)
  *   vincular_venta        POST  — vincula idVenta y marca vendido (requiere sesión)
+ *   buscar_por_codigo     POST  — busca pedido por codPedido / código escaneado (requiere sesión → cajero)
  */
 
 header('Content-Type: application/json; charset=utf-8');
@@ -20,17 +21,27 @@ header('X-Content-Type-Options: nosniff');
 // Conexión (PDO) – sube 2 niveles desde ctrl/
 require_once __DIR__ . '/../clases/conexion.php';
 require_once __DIR__ . '/../clases/precios.php';
+require_once __DIR__ . '/../clases/pedidosPreparacion.php';
+require_once __DIR__ . '/../clases/entregaLocal.php';
 
 $action = $_REQUEST['action'] ?? '';
-const PEDIDOS_PREP_RESERVA_TIMEOUT = 900;
 
-// ── Acciones que requieren sesión ──────────────────────────────────────────
-$accionesConSesion = ['crear_pedido', 'obtener_pedido', 'crear_balmanz_venta', 'vincular_venta', 'obtener_precios_carrito'];
-if (in_array($action, $accionesConSesion, true)) {
+// Acciones de tablet de entrega: sesión O token permanente (?k= / tablet_token)
+$accionesTabletToken = ['obtener_listos_entregar', 'marcar_entregado'];
+$accionesConSesion = [
+    'crear_pedido', 'actualizar_pedido', 'obtener_pedido', 'crear_balmanz_venta',
+    'vincular_venta', 'obtener_precios_carrito', 'buscar_por_codigo',
+    'obtener_historial_entregas',
+];
+
+$tabletTokenReq = trim((string)($_REQUEST['tablet_token'] ?? $_REQUEST['k'] ?? $_SERVER['HTTP_X_ENTREGA_TOKEN'] ?? ''));
+$accesoTabletOk = in_array($action, $accionesTabletToken, true) && entregaLocalValidarTokenTablet($tabletTokenReq, $pdo);
+
+if (in_array($action, $accionesConSesion, true) || (in_array($action, $accionesTabletToken, true) && !$accesoTabletOk)) {
     if (session_status() === PHP_SESSION_NONE) {
         session_start();
     }
-    if (empty($_SESSION['login']['idUsuario'])) {
+    if (empty($_SESSION['login']['idUsuario']) && !$accesoTabletOk) {
         salir(false, null, 'No autorizado');
     }
 }
@@ -38,7 +49,7 @@ if (in_array($action, $accionesConSesion, true)) {
 // ── Router ─────────────────────────────────────────────────────────────────
 try {
     try {
-        asegurarEsquemaPedidosPreparacion($pdo);
+        pedidosPrepAsegurarEsquema($pdo);
     } catch (Throwable $e) {
         // No bloquear la operación principal por permisos de DDL en producción.
     }
@@ -54,6 +65,7 @@ try {
             $observaciones = trim(htmlspecialchars($_POST['observaciones'] ?? '', ENT_QUOTES, 'UTF-8')) ?: null;
             $carritoJson   = $_POST['carritoData'] ?? '[]';
             $idUsuario     = (int)$_SESSION['login']['idUsuario'];
+            $fechaProgramada = pedidosPrepNormalizarFechaProgramada($_POST['fechaProgramada'] ?? null);
 
             $carrito = json_decode($carritoJson, true);
             if (!is_array($carrito) || empty($carrito)) {
@@ -94,9 +106,9 @@ try {
 
             $stmt = $pdo->prepare("
                 INSERT INTO pedidos_preparacion
-                    (codPedido, nombreCliente, tipoPrecio, idCliente, observaciones, idUsuario, total, estado)
+                    (codPedido, nombreCliente, tipoPrecio, idCliente, observaciones, idUsuario, total, estado, fechaProgramada)
                 VALUES
-                    (:cod, :cli, :tipo, :idc, :obs, :uid, :total, 'pendiente')
+                    (:cod, :cli, :tipo, :idc, :obs, :uid, :total, 'pendiente', :fprog)
             ");
             $stmt->execute([
                 ':cod'   => $codPedido,
@@ -106,28 +118,74 @@ try {
                 ':obs'   => $observaciones,
                 ':uid'   => $idUsuario,
                 ':total' => $totalPedido,
+                ':fprog' => $fechaProgramada,
             ]);
             $idPedidoPrep = (int)$pdo->lastInsertId();
 
-            $stmtDet = $pdo->prepare("
-                INSERT INTO pedidos_preparacion_detalle
-                    (idPedidoPrep, idProducto, nombre, cantidad, precio, subtotal)
-                VALUES
-                    (:idpp, :idp, :nom, :cant, :precio, :sub)
-            ");
-            foreach ($carritoFinal as $item) {
-                $stmtDet->execute([
-                    ':idpp'   => $idPedidoPrep,
-                    ':idp'    => ($item['idProducto'] ?? null) ? (int)$item['idProducto'] : null,
-                    ':nom'    => htmlspecialchars(substr($item['nombre'] ?? '', 0, 200), ENT_QUOTES, 'UTF-8'),
-                    ':cant'   => abs((float)($item['cantidad'] ?? 1)),
-                    ':precio' => abs((float)($item['precio']   ?? 0)),
-                    ':sub'    => abs((float)($item['subtotal'] ?? 0)),
-                ]);
-            }
+            pedidosPrepInsertarDetalleDesdeCarrito($pdo, $idPedidoPrep, $carritoFinal);
 
             $pdo->commit();
-            salir(true, ['idPedidoPrep' => $idPedidoPrep, 'codPedido' => $codPedido]);
+            salir(true, [
+                'idPedidoPrep' => $idPedidoPrep,
+                'codPedido' => $codPedido,
+                'fechaProgramada' => $fechaProgramada,
+            ]);
+            break;
+
+        // ------------------------------------------------------------------
+        case 'actualizar_pedido':
+            $idPedidoPrep = (int)($_POST['idPedidoPrep'] ?? 0);
+            if ($idPedidoPrep <= 0) salir(false, null, 'ID de pedido inválido');
+
+            $idCliente = max(0, (int)($_POST['idCliente'] ?? 0));
+            $nombreCliente = trim((string)($_POST['nombreCliente'] ?? ''));
+            $tipoPrecioRaw = strtolower(trim((string)($_POST['tipoPrecio'] ?? 'minorista')));
+            $tipoPrecio = ($tipoPrecioRaw === 'mayorista') ? 'mayorista' : 'minorista';
+            $observaciones = trim(htmlspecialchars($_POST['observaciones'] ?? '', ENT_QUOTES, 'UTF-8')) ?: null;
+            $carritoJson = $_POST['carritoData'] ?? '[]';
+            $fechaProgramada = pedidosPrepNormalizarFechaProgramada($_POST['fechaProgramada'] ?? null);
+            $carrito = json_decode($carritoJson, true);
+            if (!is_array($carrito) || empty($carrito)) {
+                salir(false, null, 'El carrito está vacío');
+            }
+
+            $carritoCalculado = recalcularCarrito($pdo, $carrito, $tipoPrecio, $idCliente);
+            $carritoFinal = $carritoCalculado['items'];
+            $totalPedido = (float)$carritoCalculado['total'];
+            if (empty($carritoFinal)) {
+                salir(false, null, 'El carrito no tiene productos válidos');
+            }
+
+            if ($idCliente > 0) {
+                $stmtCli = $pdo->prepare("SELECT nombre FROM clientes WHERE idCliente = ? LIMIT 1");
+                $stmtCli->execute([$idCliente]);
+                $cliRow = $stmtCli->fetch(PDO::FETCH_ASSOC);
+                if ($cliRow && !empty($cliRow['nombre'])) {
+                    $nombreCliente = trim((string)$cliRow['nombre']);
+                }
+            }
+            if ($nombreCliente === '') {
+                $nombreCliente = 'Cliente';
+            }
+
+            try {
+                $data = pedidosPrepActualizarPedido(
+                    $pdo,
+                    $idPedidoPrep,
+                    $nombreCliente,
+                    $idCliente,
+                    $tipoPrecio,
+                    $observaciones,
+                    $carritoFinal,
+                    $totalPedido,
+                    $fechaProgramada
+                );
+                salir(true, $data);
+            } catch (InvalidArgumentException $e) {
+                salir(false, null, $e->getMessage());
+            } catch (RuntimeException $e) {
+                salir(false, null, $e->getMessage());
+            }
             break;
 
         // ------------------------------------------------------------------
@@ -151,66 +209,72 @@ try {
 
         // ------------------------------------------------------------------
         case 'obtener_pedidos':
-            // Sin sesión requerida — para cocina
-            limpiarReservasExpiradasPdo($pdo, 'pedidos_preparacion', "estado != 'vendido'");
-            $stmt = $pdo->query("
-                SELECT p.idPedidoPrep, p.codPedido, p.nombreCliente, p.observaciones,
-                      p.tipoPrecio, p.idCliente, p.estado, p.total, p.fechaAlta, p.fechaPreparado,
-                      p.reservado_por_cajero_id, p.reservado_por_cajero_nombre, p.reservado_at
-                FROM pedidos_preparacion p
-                WHERE p.estado != 'vendido'
-                ORDER BY p.fechaAlta ASC
-            ");
-            $pedidos = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            salir(true, pedidosPrepObtenerActivos($pdo));
+            break;
 
-            // Cargar detalle por pedido
-            $stmtDet = $pdo->prepare("
-                SELECT d.idDetalle, d.idProducto, d.nombre, d.cantidad, d.precio, d.subtotal,
-                       COALESCE(p.idUnidad, 1) AS idUnidad,
-                       UPPER(TRIM(COALESCE(u.simbolo, ''))) AS unidad_simbolo,
-                       COALESCE(u.nombre, '') AS unidad_nombre
-                FROM pedidos_preparacion_detalle d
-                LEFT JOIN productos p ON p.idProducto = d.idProducto
-                LEFT JOIN unidades u ON u.idUnidad = p.idUnidad
-                WHERE d.idPedidoPrep = ?
-                ORDER BY idDetalle ASC
-            ");
-            foreach ($pedidos as &$p) {
-                $stmtDet->execute([$p['idPedidoPrep']]);
-                $p['detalle'] = $stmtDet->fetchAll(PDO::FETCH_ASSOC);
+        case 'obtener_pedidos_cancelados':
+            salir(true, pedidosPrepObtenerCancelados($pdo));
+            break;
+
+        case 'obtener_panel':
+            $limite = max(10, min(100, (int)($_GET['limite'] ?? $_POST['limite'] ?? 50)));
+            salir(true, pedidosPrepObtenerPanelCocina($pdo, $limite));
+            break;
+
+        case 'obtener_historial':
+            $desde = trim((string)($_GET['desde'] ?? $_POST['desde'] ?? date('Y-m-d', strtotime('-7 days'))));
+            $hasta = trim((string)($_GET['hasta'] ?? $_POST['hasta'] ?? date('Y-m-d')));
+            $estado = trim((string)($_GET['estado'] ?? $_POST['estado'] ?? 'todos'));
+            $busqueda = trim((string)($_GET['q'] ?? $_POST['q'] ?? ''));
+            $limite = max(20, min(500, (int)($_GET['limite'] ?? $_POST['limite'] ?? 200)));
+            salir(true, pedidosPrepObtenerHistorial($pdo, $desde, $hasta, $estado, $busqueda, $limite));
+            break;
+
+        case 'buscar_por_codigo':
+            $codigoRaw = trim((string)($_POST['codigo'] ?? $_GET['codigo'] ?? ''));
+            if ($codigoRaw === '') {
+                salir(false, null, 'Código requerido');
             }
-            unset($p);
+            $pedido = pedidosPrepBuscarPorCodigo($pdo, $codigoRaw);
+            if (!$pedido) {
+                salir(false, null, 'Pedido no encontrado');
+            }
+            salir(true, $pedido);
+            break;
 
-            salir(true, $pedidos);
+        case 'cancelar_pedido':
+            try {
+                $idPedidoPrep = (int)($_POST['idPedidoPrep'] ?? 0);
+                salir(true, pedidosPrepCancelar($pdo, $idPedidoPrep));
+            } catch (InvalidArgumentException $e) {
+                salir(false, null, $e->getMessage());
+            } catch (RuntimeException $e) {
+                salir(false, null, $e->getMessage());
+            }
+            break;
+
+        case 'reactivar_pedido':
+            try {
+                $idPedidoPrep = (int)($_POST['idPedidoPrep'] ?? 0);
+                salir(true, pedidosPrepReactivar($pdo, $idPedidoPrep));
+            } catch (InvalidArgumentException $e) {
+                salir(false, null, $e->getMessage());
+            } catch (RuntimeException $e) {
+                salir(false, null, $e->getMessage());
+            }
             break;
 
         // ------------------------------------------------------------------
         case 'cambiar_estado':
-            $idPedidoPrep = (int)($_POST['idPedidoPrep'] ?? 0);
-            $nuevoEstado  = $_POST['estado'] ?? '';
-            $estadosValidos = ['pendiente', 'en_preparacion', 'preparado'];
-
-            if ($idPedidoPrep <= 0 || !in_array($nuevoEstado, $estadosValidos, true)) {
-                salir(false, null, 'Datos inválidos');
+            try {
+                $idPedidoPrep = (int)($_POST['idPedidoPrep'] ?? 0);
+                $nuevoEstado  = (string)($_POST['estado'] ?? '');
+                salir(true, pedidosPrepCambiarEstado($pdo, $idPedidoPrep, $nuevoEstado));
+            } catch (InvalidArgumentException $e) {
+                salir(false, null, $e->getMessage());
+            } catch (RuntimeException $e) {
+                salir(false, null, $e->getMessage());
             }
-
-            // Verificar que el pedido existe y no está vendido
-            $chk = $pdo->prepare("SELECT estado FROM pedidos_preparacion WHERE idPedidoPrep = ?");
-            $chk->execute([$idPedidoPrep]);
-            $row = $chk->fetch(PDO::FETCH_ASSOC);
-            if (!$row || $row['estado'] === 'vendido') {
-                salir(false, null, 'Pedido no disponible para cambio de estado');
-            }
-
-            $fechaPrep = ($nuevoEstado === 'preparado') ? ', fechaPreparado = NOW()' : '';
-            $stmt = $pdo->prepare("
-                UPDATE pedidos_preparacion
-                SET estado = ? $fechaPrep
-                WHERE idPedidoPrep = ?
-            ");
-            $stmt->execute([$nuevoEstado, $idPedidoPrep]);
-
-            salir(true, ['idPedidoPrep' => $idPedidoPrep, 'estado' => $nuevoEstado]);
             break;
 
         // ------------------------------------------------------------------
@@ -246,54 +310,17 @@ try {
 
         // ------------------------------------------------------------------
         case 'actualizar_item_cantidad':
-            $idPedidoPrep = (int)($_POST['idPedidoPrep'] ?? 0);
-            $idDetalle = (int)($_POST['idDetalle'] ?? 0);
-            $cantidadRaw = (float)($_POST['cantidad'] ?? 0);
-            $cantidad = round($cantidadRaw, 3);
-
-            if ($idPedidoPrep <= 0 || $idDetalle <= 0 || $cantidad <= 0) {
-                salir(false, null, 'Datos inválidos para actualizar cantidad');
+            try {
+                $idPedidoPrep = (int)($_POST['idPedidoPrep'] ?? 0);
+                $idDetalle = (int)($_POST['idDetalle'] ?? 0);
+                $cantidad = (float)($_POST['cantidad'] ?? 0);
+                $idUnidad = isset($_POST['idUnidad']) ? (int)$_POST['idUnidad'] : null;
+                salir(true, pedidosPrepActualizarCantidad($pdo, $idPedidoPrep, $idDetalle, $cantidad, $idUnidad));
+            } catch (InvalidArgumentException $e) {
+                salir(false, null, $e->getMessage());
+            } catch (RuntimeException $e) {
+                salir(false, null, $e->getMessage());
             }
-
-            $chkPedido = $pdo->prepare("SELECT estado FROM pedidos_preparacion WHERE idPedidoPrep = ? LIMIT 1");
-            $chkPedido->execute([$idPedidoPrep]);
-            $pedidoRow = $chkPedido->fetch(PDO::FETCH_ASSOC);
-            if (!$pedidoRow) {
-                salir(false, null, 'Pedido no encontrado');
-            }
-            if (($pedidoRow['estado'] ?? '') === 'vendido') {
-                salir(false, null, 'No se puede editar un pedido vendido');
-            }
-
-            $stmtItem = $pdo->prepare("SELECT precio FROM pedidos_preparacion_detalle WHERE idDetalle = ? AND idPedidoPrep = ? LIMIT 1");
-            $stmtItem->execute([$idDetalle, $idPedidoPrep]);
-            $item = $stmtItem->fetch(PDO::FETCH_ASSOC);
-            if (!$item) {
-                salir(false, null, 'Ítem no encontrado para ese pedido');
-            }
-
-            $precio = (float)($item['precio'] ?? 0);
-            $subtotal = round($precio * $cantidad, 2);
-
-            $pdo->beginTransaction();
-            $updDet = $pdo->prepare("UPDATE pedidos_preparacion_detalle SET cantidad = ?, subtotal = ? WHERE idDetalle = ? AND idPedidoPrep = ?");
-            $updDet->execute([$cantidad, $subtotal, $idDetalle, $idPedidoPrep]);
-
-            $updTotal = $pdo->prepare("UPDATE pedidos_preparacion SET total = (SELECT COALESCE(SUM(subtotal),0) FROM pedidos_preparacion_detalle WHERE idPedidoPrep = ?) WHERE idPedidoPrep = ?");
-            $updTotal->execute([$idPedidoPrep, $idPedidoPrep]);
-
-            $selTotal = $pdo->prepare("SELECT total FROM pedidos_preparacion WHERE idPedidoPrep = ? LIMIT 1");
-            $selTotal->execute([$idPedidoPrep]);
-            $totalPedido = (float)($selTotal->fetchColumn() ?: 0);
-            $pdo->commit();
-
-            salir(true, [
-                'idPedidoPrep' => $idPedidoPrep,
-                'idDetalle' => $idDetalle,
-                'cantidad' => $cantidad,
-                'subtotal' => $subtotal,
-                'total' => $totalPedido,
-            ]);
             break;
 
         // ------------------------------------------------------------------
@@ -315,17 +342,22 @@ try {
 
             $stmtDet = $pdo->prepare("
                 SELECT d.idDetalle, d.idProducto, d.nombre, d.cantidad, d.precio, d.subtotal,
-                       COALESCE(p.idUnidad, 1) AS idUnidad,
+                       COALESCE(d.idUnidad, p.idUnidad, 1) AS idUnidad,
                        UPPER(TRIM(COALESCE(u.simbolo, ''))) AS unidad_simbolo,
                        COALESCE(u.nombre, '') AS unidad_nombre
                 FROM pedidos_preparacion_detalle d
                 LEFT JOIN productos p ON p.idProducto = d.idProducto
-                LEFT JOIN unidades u ON u.idUnidad = p.idUnidad
+                LEFT JOIN unidades u ON u.idUnidad = COALESCE(d.idUnidad, p.idUnidad, 1)
                 WHERE d.idPedidoPrep = ?
                 ORDER BY idDetalle ASC
             ");
             $stmtDet->execute([$idPedidoPrep]);
             $pedido['detalle'] = $stmtDet->fetchAll(PDO::FETCH_ASSOC);
+
+            $ventaVinculada = pedidosPrepObtenerVentaVinculada($pdo, $idPedidoPrep);
+            $pedido['venta_id'] = $ventaVinculada ? (string)($ventaVinculada['venta_id'] ?? '') : '';
+            $pedido['estado_cobro_venta'] = $ventaVinculada ? (string)($ventaVinculada['estado_cobro'] ?? '') : '';
+            $pedido['bloqueado_cocina'] = pedidosPrepVentaBloqueaCocina($ventaVinculada) ? 1 : 0;
 
             salir(true, $pedido);
             break;
@@ -344,7 +376,7 @@ try {
             $idCajero     = (int)($_SESSION['login']['idUsuario'] ?? 0);
             if ($idCajero <= 0) salir(false, null, 'No autorizado');
 
-            limpiarReservasExpiradasPdo($pdo, 'pedidos_preparacion', "estado != 'vendido'");
+            pedidosPrepLimpiarReservas($pdo, 'pedidos_preparacion', "estado NOT IN ('vendido','cancelado','listo_para_entregar','entregado')");
             asegurarColumnasReservaBalmanzVentasPdo($pdo);
             limpiarReservasExpiradasPdo($pdo, 'balmanz_ventas', "estado_cobro IN ('pendiente','parcial')");
 
@@ -366,77 +398,60 @@ try {
 
             // Obtener detalle
             $stmtDet = $pdo->prepare("
-                SELECT idProducto, nombre, cantidad, precio, subtotal
+                SELECT idDetalle, idProducto, nombre, cantidad, precio, subtotal
                 FROM pedidos_preparacion_detalle
                 WHERE idPedidoPrep = ? ORDER BY idDetalle ASC
             ");
             $stmtDet->execute([$idPedidoPrep]);
-            $detalle = $stmtDet->fetchAll(PDO::FETCH_ASSOC);
+            $filasDetalle = $stmtDet->fetchAll(PDO::FETCH_ASSOC);
 
-            // Recotizar detalle para evitar precios/costos desactualizados o en cero
+            $cotizado = pedidosPrepDetalleCotizadoDesdeFilas($filasDetalle);
+            $detalle = $cotizado['items'];
+            if (empty($detalle)) {
+                salir(false, null, 'El pedido no tiene ítems válidos');
+            }
+
             $tipoPrecioPedido = strtolower(trim((string)($pedido['tipoPrecio'] ?? 'minorista')));
             $tipoPrecioPedido = ($tipoPrecioPedido === 'mayorista') ? 'mayorista' : 'minorista';
             $idClientePedido = max(0, (int)($pedido['idCliente'] ?? 0));
-            $carritoRecalc = [];
-            foreach ($detalle as $d) {
-                $idProductoDet = (int)($d['idProducto'] ?? 0);
-                $cantidadDet = (float)($d['cantidad'] ?? 0);
-                if ($idProductoDet <= 0 || $cantidadDet <= 0) {
+
+            // Solo recotizar desde catálogo ítems que quedaron sin precio (pesado en cocina tiene prioridad)
+            $carritoSinPrecio = [];
+            $idxsSinPrecio = [];
+            foreach ($detalle as $idx => $item) {
+                if ((float)($item['precio'] ?? 0) > 0) {
                     continue;
                 }
-                $carritoRecalc[] = [
+                $idProductoDet = (int)($item['idProducto'] ?? 0);
+                if ($idProductoDet <= 0) {
+                    continue;
+                }
+                $idxsSinPrecio[] = $idx;
+                $carritoSinPrecio[] = [
                     'idProducto' => $idProductoDet,
-                    'cantidad' => $cantidadDet,
-                    'nombre' => (string)($d['nombre'] ?? ''),
+                    'cantidad' => (float)($item['cantidad'] ?? 0),
+                    'nombre' => (string)($item['nombre'] ?? ''),
                 ];
             }
-
-            $recalc = recalcularCarrito($pdo, $carritoRecalc, $tipoPrecioPedido, $idClientePedido);
-            $itemsRecalc = is_array($recalc['items'] ?? null) ? $recalc['items'] : [];
-            $mapRecalc = [];
-            foreach ($itemsRecalc as $itRecalc) {
-                $idProdMap = (int)($itRecalc['idProducto'] ?? 0);
-                if ($idProdMap > 0) {
-                    $mapRecalc[$idProdMap] = $itRecalc;
-                }
-            }
-
-            $detalleCotizado = [];
-            foreach ($detalle as $d) {
-                $idProductoDet = (int)($d['idProducto'] ?? 0);
-                $cantidadDet = round((float)($d['cantidad'] ?? 0), 3);
-                if ($cantidadDet <= 0) {
-                    continue;
-                }
-
-                if ($idProductoDet > 0 && isset($mapRecalc[$idProductoDet])) {
-                    $rr = $mapRecalc[$idProductoDet];
+            if (!empty($carritoSinPrecio)) {
+                $recalc = recalcularCarrito($pdo, $carritoSinPrecio, $tipoPrecioPedido, $idClientePedido);
+                $recalcItems = (array)($recalc['items'] ?? []);
+                foreach ($idxsSinPrecio as $i => $idx) {
+                    if (!isset($recalcItems[$i])) {
+                        continue;
+                    }
+                    $rr = $recalcItems[$i];
+                    $cantidadDet = round((float)($detalle[$idx]['cantidad'] ?? 0), 3);
                     $precio = round((float)($rr['precio'] ?? 0), 2);
-                    $subtotal = round((float)($rr['subtotal'] ?? ($precio * $cantidadDet)), 2);
-                    $detalleCotizado[] = [
-                        'idProducto' => $idProductoDet,
-                        'nombre' => (string)($rr['nombre'] ?? $d['nombre'] ?? 'Producto'),
-                        'cantidad' => $cantidadDet,
-                        'precio' => $precio,
-                        'subtotal' => $subtotal,
-                    ];
-                    continue;
+                    $detalle[$idx]['precio'] = $precio;
+                    $detalle[$idx]['subtotal'] = round((float)($rr['subtotal'] ?? ($precio * $cantidadDet)), 2);
+                    $detalle[$idx]['nombre'] = (string)($rr['nombre'] ?? $detalle[$idx]['nombre'] ?? 'Producto');
                 }
-
-                $precioFallback = round((float)($d['precio'] ?? 0), 2);
-                $subtotalFallback = round((float)($d['subtotal'] ?? ($precioFallback * $cantidadDet)), 2);
-                $detalleCotizado[] = [
-                    'idProducto' => $idProductoDet > 0 ? $idProductoDet : null,
-                    'nombre' => (string)($d['nombre'] ?? 'Producto'),
-                    'cantidad' => $cantidadDet,
-                    'precio' => $precioFallback,
-                    'subtotal' => $subtotalFallback,
-                ];
             }
 
-            if (!empty($detalleCotizado)) {
-                $detalle = $detalleCotizado;
-            }
+            $totalVenta = round(array_sum(array_map(static function ($it) {
+                return (float)($it['subtotal'] ?? 0);
+            }, $detalle)), 2);
 
             // Verificar si ya tiene balmanz_venta
             $colsCheck = $pdo->query("SHOW COLUMNS FROM balmanz_ventas")->fetchAll(PDO::FETCH_COLUMN);
@@ -448,14 +463,32 @@ try {
                 if ($dupRow) {
                     // Ya ganamos la reserva del pedido: forzar la toma de la venta vinculada
                     // sin importar quién la tenía reservada antes.
+                    $ventaIdDup = (string)$dupRow['venta_id'];
                     $pdo->prepare("UPDATE balmanz_ventas
                         SET reservado_por_cajero_id = ?,
                             reservado_por_cajero_nombre = ?,
-                            reservado_at = NOW()
+                            reservado_at = NOW(),
+                            estado_cobro = CASE
+                                WHEN estado_cobro IS NULL OR TRIM(estado_cobro) = '' THEN 'pendiente'
+                                ELSE estado_cobro
+                            END,
+                            saldo_pendiente = CASE
+                                WHEN (saldo_pendiente IS NULL OR saldo_pendiente <= 0) AND total > COALESCE(total_pagado, 0)
+                                    THEN ROUND(total - COALESCE(total_pagado, 0), 2)
+                                ELSE saldo_pendiente
+                            END
                         WHERE venta_id = ?
                           AND estado_cobro IN ('pendiente','parcial')")
-                        ->execute([$idCajero, $nombreCajero, (string)$dupRow['venta_id']]);
-                    salir(true, ['venta_id' => $dupRow['venta_id'], 'ya_existia' => true]);
+                        ->execute([$idCajero, $nombreCajero, $ventaIdDup]);
+                    $sync = pedidosPrepSincronizarBalmanzVentaPdo($pdo, $ventaIdDup, $idPedidoPrep, $idCajero, $nombreCajero);
+                    if (empty($sync['success'])) {
+                        salir(false, null, $sync['error'] ?? 'No se pudo sincronizar la venta con el pedido');
+                    }
+                    salir(true, [
+                        'venta_id' => $ventaIdDup,
+                        'ya_existia' => true,
+                        'total' => (float)($sync['total'] ?? 0),
+                    ]);
                 }
             }
 
@@ -468,9 +501,6 @@ try {
 
             $cantItems  = count($detalle);
             $cantTotal  = array_sum(array_column($detalle, 'cantidad'));
-            $totalVenta = round(array_sum(array_map(static function ($it) {
-                return (float)($it['subtotal'] ?? 0);
-            }, $detalle)), 2);
             $idClienteVenta = max(0, (int)($pedido['idCliente'] ?? 0));
             $modoVentaPedido = $idClienteVenta > 0 ? 'mayorista' : ($tipoPrecioPedido === 'mayorista' ? 'mayorista' : 'minorista');
             $venta_id   = 'PED-' . $pedido['codPedido'] . '-' . time();
@@ -480,10 +510,11 @@ try {
 
             $sqlInsert = "INSERT INTO balmanz_ventas
                 (venta_id, id_vendedor_cierre, codigo_vendedor_cierre, vendedor_cierre,
-                 id_cliente, nombre_cliente, modo_venta, items_count, cantidad_total, total, items_json, id_pedido_prep,
-                 reservado_por_cajero_id, reservado_por_cajero_nombre, reservado_at)
+                 id_cliente, nombre_cliente, modo_venta, items_count, cantidad_total, total, total_pagado, saldo_pendiente, estado_cobro,
+                 items_json, id_pedido_prep, reservado_por_cajero_id, reservado_por_cajero_nombre, reservado_at)
                 VALUES
-                (:vid, :idc, :cod, :vend, :id_cli, :cli, :modo_venta, :items, :cant, :total, :json, :idpp, :res_id, :res_nombre, NOW())";
+                (:vid, :idc, :cod, :vend, :id_cli, :cli, :modo_venta, :items, :cant, :total, 0, :saldo, 'pendiente',
+                 :json, :idpp, :res_id, :res_nombre, NOW())";
             $stmtV = $pdo->prepare($sqlInsert);
             $stmtV->execute([
                 ':vid'   => $venta_id,
@@ -496,6 +527,7 @@ try {
                 ':items' => $cantItems,
                 ':cant'  => $cantTotal,
                 ':total' => $totalVenta,
+                ':saldo' => $totalVenta,
                 ':json'  => $itemsJson,
                 ':idpp'  => $idPedidoPrep,
                 ':res_id' => $idCajero,
@@ -520,18 +552,18 @@ try {
                 ]);
             }
 
-            // Sincronizar detalle y total recotizados en el pedido de preparación
-            $stmtUpdDet = $pdo->prepare("UPDATE pedidos_preparacion_detalle SET precio = :precio, subtotal = :subtotal WHERE idPedidoPrep = :idpp AND idProducto = :idp");
+            // Sincronizar detalle y total recotizados en el pedido de preparación (por línea)
+            $stmtUpdDet = $pdo->prepare("UPDATE pedidos_preparacion_detalle SET precio = :precio, subtotal = :subtotal WHERE idPedidoPrep = :idpp AND idDetalle = :idd");
             foreach ($detalle as $item) {
-                $idProdSync = (int)($item['idProducto'] ?? 0);
-                if ($idProdSync <= 0) {
+                $idDetSync = (int)($item['idDetalle'] ?? 0);
+                if ($idDetSync <= 0) {
                     continue;
                 }
                 $stmtUpdDet->execute([
                     ':precio' => (float)($item['precio'] ?? 0),
                     ':subtotal' => (float)($item['subtotal'] ?? 0),
                     ':idpp' => $idPedidoPrep,
-                    ':idp' => $idProdSync,
+                    ':idd' => $idDetSync,
                 ]);
             }
             $stmtUpdTotal = $pdo->prepare("UPDATE pedidos_preparacion SET total = :total WHERE idPedidoPrep = :idpp");
@@ -552,16 +584,73 @@ try {
 
             $stmt = $pdo->prepare("
                 UPDATE pedidos_preparacion
-                SET estado = 'vendido',
+                SET estado = 'listo_para_entregar',
                     idVenta = :idv,
                     reservado_por_cajero_id = NULL,
                     reservado_por_cajero_nombre = NULL,
                     reservado_at = NULL
-                WHERE idPedidoPrep = :idpp AND estado != 'vendido'
+                WHERE idPedidoPrep = :idpp
+                  AND estado NOT IN ('entregado', 'listo_para_entregar', 'cancelado')
             ");
             $stmt->execute([':idv' => $idVenta > 0 ? $idVenta : null, ':idpp' => $idPedidoPrep]);
 
-            salir(true, ['idPedidoPrep' => $idPedidoPrep, 'estado' => 'vendido']);
+            try {
+                if (pedidosPrepTieneColumnaVentaPrep($pdo)) {
+                    $pdo->prepare("
+                        UPDATE balmanz_ventas
+                        SET estado_entrega_local = 'listo_para_entregar'
+                        WHERE id_pedido_prep = ?
+                          AND LOWER(TRIM(COALESCE(estado_cobro,''))) = 'pagado'
+                          AND LOWER(TRIM(COALESCE(estado_entrega_local,'ninguno'))) NOT IN ('entregado')
+                    ")->execute([$idPedidoPrep]);
+                }
+            } catch (Throwable $e) {
+            }
+
+            salir(true, ['idPedidoPrep' => $idPedidoPrep, 'estado' => 'listo_para_entregar']);
+            break;
+
+        // ------------------------------------------------------------------
+        case 'obtener_listos_entregar':
+            $limite = (int)($_GET['limite'] ?? $_POST['limite'] ?? 80);
+            $data = entregaLocalObtenerListos($pdo, $limite);
+            salir(true, $data);
+            break;
+
+        case 'marcar_entregado':
+            $idPedidoPrep = (int)($_POST['idPedidoPrep'] ?? $_POST['id_pedido_prep'] ?? 0);
+            $ventaId = trim((string)($_POST['venta_id'] ?? $_POST['ventaId'] ?? ''));
+            $idUsuario = 0;
+            $nombreUsuario = '';
+            if (session_status() === PHP_SESSION_ACTIVE && !empty($_SESSION['login']['idUsuario'])) {
+                $idUsuario = (int)$_SESSION['login']['idUsuario'];
+                $nombreUsuario = trim((string)($_SESSION['login']['nombre'] ?? ''));
+                if ($nombreUsuario === '') {
+                    $nombreUsuario = trim((string)($_SESSION['login']['usuario'] ?? ''));
+                }
+            }
+            if ($nombreUsuario === '') {
+                $nombreUsuario = trim((string)($_POST['entregado_por_nombre'] ?? $_POST['nombre_operador'] ?? ''));
+                $idUsuario = (int)($_POST['entregado_por_id'] ?? 0);
+            }
+            if ($nombreUsuario === '') {
+                salir(false, null, 'Indicá quién entrega (nombre del operador)');
+            }
+            $res = entregaLocalMarcarEntregado($pdo, $idPedidoPrep, $ventaId, $idUsuario, $nombreUsuario);
+            if (empty($res['exito'])) {
+                salir(false, $res, $res['mensaje'] ?? 'No se pudo marcar entregado');
+            }
+            salir(true, $res);
+            break;
+
+        case 'obtener_historial_entregas':
+            $desde = (string)($_GET['desde'] ?? $_POST['desde'] ?? date('Y-m-d', strtotime('-7 days')));
+            $hasta = (string)($_GET['hasta'] ?? $_POST['hasta'] ?? date('Y-m-d'));
+            $estado = (string)($_GET['estado'] ?? $_POST['estado'] ?? 'todos');
+            $q = (string)($_GET['q'] ?? $_POST['q'] ?? $_GET['busqueda'] ?? '');
+            $limite = (int)($_GET['limite'] ?? $_POST['limite'] ?? 200);
+            $data = entregaLocalObtenerHistorial($pdo, $desde, $hasta, $estado, $q, $limite);
+            salir(true, $data);
             break;
 
         // ------------------------------------------------------------------
@@ -608,6 +697,7 @@ function asegurarEsquemaPedidosPreparacion(PDO $pdo): void {
         idVenta INT NULL,
         total DECIMAL(12,2) NOT NULL DEFAULT 0.00,
         fechaAlta TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        fechaProgramada DATE NULL,
         fechaPreparado TIMESTAMP NULL,
         PRIMARY KEY (idPedidoPrep),
         UNIQUE KEY uq_codPedido (codPedido),
@@ -653,6 +743,19 @@ function asegurarEsquemaPedidosPreparacion(PDO $pdo): void {
     $stmtCol->execute(['reservado_at']);
     if ((int)$stmtCol->fetchColumn() === 0) {
         $pdo->exec("ALTER TABLE pedidos_preparacion ADD COLUMN reservado_at DATETIME NULL DEFAULT NULL AFTER reservado_por_cajero_nombre");
+    }
+
+    $stmtCol->execute(['fechaProgramada']);
+    if ((int)$stmtCol->fetchColumn() === 0) {
+        $pdo->exec("ALTER TABLE pedidos_preparacion ADD COLUMN fechaProgramada DATE NULL AFTER fechaAlta");
+        try {
+            $pdo->exec("UPDATE pedidos_preparacion SET fechaProgramada = DATE(fechaAlta) WHERE fechaProgramada IS NULL");
+        } catch (Throwable $ignored) {
+        }
+        try {
+            $pdo->exec("ALTER TABLE pedidos_preparacion ADD KEY idx_fechaProgramada (fechaProgramada)");
+        } catch (Throwable $ignored) {
+        }
     }
 }
 
@@ -768,55 +871,45 @@ function recalcularCarrito(PDO $pdo, array $carrito, string $tipoPrecio, int $id
     }
     if (empty($ids)) return ['items' => [], 'total' => 0.0];
 
-    $idsList = array_keys($ids);
-    $placeholders = implode(',', array_fill(0, count($idsList), '?'));
-    $stmtProd = $pdo->prepare("SELECT idProducto, nombre, precio, precioMayorista FROM productos WHERE idProducto IN ($placeholders)");
-    $stmtProd->execute($idsList);
-    $rows = $stmtProd->fetchAll(PDO::FETCH_ASSOC);
-    $map = [];
-    foreach ($rows as $row) {
-        $map[(int)$row['idProducto']] = $row;
-    }
-
+    $tipoPrecio = strtolower(trim($tipoPrecio)) === 'mayorista' ? 'mayorista' : 'minorista';
     $items = [];
     $total = 0.0;
     foreach ($carrito as $item) {
         $idProducto = (int)($item['idProducto'] ?? 0);
         $cantidad = (float)($item['cantidad'] ?? 0);
-        if ($idProducto <= 0 || $cantidad <= 0 || !isset($map[$idProducto])) continue;
+        if ($idProducto <= 0 || $cantidad <= 0) continue;
 
-        $prod = $map[$idProducto];
-        $precioMinorista = (float)($prod['precio'] ?? 0);
-        $precioMayorista = (float)($prod['precioMayorista'] ?? 0);
+        $cantidad = round(max(0.001, $cantidad), 3);
+        $precio = pedidosPrepResolverPrecioUnitario($pdo, $idProducto, $cantidad, $tipoPrecio, $idCliente);
 
-        $precio = 0.0;
-        if ($idCliente > 0 && puedeResolverPrecioCliente($pdo)) {
-            try {
-                $precio = (float)getPrecioParaCliente($idProducto, $idCliente);
-            } catch (Throwable $e) {
-                $precio = 0.0;
+        $nombre = trim((string)($item['nombre'] ?? ''));
+        try {
+            $stn = $pdo->prepare("SELECT nombre FROM productos WHERE idProducto = ? LIMIT 1");
+            $stn->execute([$idProducto]);
+            $nombreDb = $stn->fetchColumn();
+            if ($nombreDb === false) {
+                continue; // producto inexistente
             }
-        }
-
-        if ($precio <= 0) {
-            if ($tipoPrecio === 'mayorista') {
-                $precio = $precioMayorista > 0 ? $precioMayorista : $precioMinorista;
-            } else {
-                $precio = $precioMinorista;
+            if ($nombre === '') {
+                $nombre = (string)$nombreDb;
+            }
+        } catch (Throwable $e) {
+            if ($nombre === '') {
+                $nombre = 'Producto';
             }
         }
 
         $precio = round(max(0, $precio), 2);
-        $cantidad = round(max(0.001, $cantidad), 3);
         $subtotal = round($precio * $cantidad, 2);
         $total += $subtotal;
 
         $items[] = [
             'idProducto' => $idProducto,
-            'nombre'     => (string)($prod['nombre'] ?? ($item['nombre'] ?? 'Producto')),
+            'nombre'     => $nombre !== '' ? $nombre : 'Producto',
             'cantidad'   => $cantidad,
             'precio'     => $precio,
             'subtotal'   => $subtotal,
+            'idUnidad'   => pedidosPrepNormalizarIdUnidadItem($item),
         ];
     }
 

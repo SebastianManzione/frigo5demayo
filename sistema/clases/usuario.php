@@ -39,29 +39,29 @@ function getNombreRol($rol){
 
 function getCatalogoModulos(){
     return [
-        'cajero'              => ['label' => 'Caja / Cobro',          'icono' => 'fas fa-cash-register', 'paginas' => ['cajero', 'rendicion_chofer']],
+        'cajero'              => ['label' => 'Caja / Cobro',          'icono' => 'fas fa-cash-register', 'paginas' => ['cajero', 'rendicion_chofer', 'historial_rendiciones_chofer', 'ingreso_lotes_historial']],
         'caja_reportes'       => ['label' => 'Reportes de Caja',      'icono' => 'fas fa-chart-bar',     'paginas' => ['caja_reportes', 'caja_reporte_turno', 'caja_reporte_metodo']],
-        'panel_central'       => ['label' => 'Panel Central',         'icono' => 'fas fa-tachometer-alt','paginas' => ['panel_central', 'index']],
+        'panel_central'       => ['label' => 'Panel Central',         'icono' => 'fas fa-tachometer-alt','paginas' => ['panel_central', 'index', 'turnero_operador']],
         'carritos_cerrados'   => ['label' => 'Ventas Cerradas',       'icono' => 'fas fa-shopping-bag',  'paginas' => ['carritos_cerrados']],
-        'pedidos_preparacion' => ['label' => 'Preparación de Pedidos','icono' => 'fas fa-clipboard-list','paginas' => ['pedidos_preparacion', 'pedidos_preparacion_cocina']],
+        'pedidos_preparacion' => ['label' => 'Preparación de Pedidos','icono' => 'fas fa-clipboard-list','paginas' => ['pedidos_preparacion', 'pedidos_preparacion_cocina', 'pedidos_preparacion_panel', 'pedidos_preparacion_historial', 'pedidos_entrega', 'pedidos_entrega_historial']],
         'clientes'            => ['label' => 'Clientes',              'icono' => 'fas fa-users',         'paginas' => ['clientes', 'cliente', 'cliente_alta']],
         'ventas'              => ['label' => 'Historial de Ventas',   'icono' => 'fas fa-receipt',       'paginas' => ['ventas', 'venta', 'venta_ticket', 'imprimeVenta', 'venta_alta']],
         'productos'           => ['label' => 'Catálogo de Productos', 'icono' => 'fas fa-box',           'paginas' => ['productos', 'producto', 'productoImprimePrecio']],
         'stock_general'       => ['label' => 'Stock y Etiquetas',     'icono' => 'fas fa-warehouse',     'paginas' => ['stock_general', 'stock', 'etiquetas_pendientes', 'producto_stock', 'marcar_etiqueta_impresa']],
-        'ingreso_stock'       => ['label' => 'Ingreso de Stock',      'icono' => 'fas fa-truck',         'paginas' => ['ingreso_stock_historial', 'producto_stock_alta', 'producto_stock_lector']],
-        'config'              => ['label' => 'Configuración / TVs',   'icono' => 'fas fa-cog',           'paginas' => ['config', 'tvs_admin', 'lista_precios_tv']],
+        'ingreso_stock'       => ['label' => 'Ingreso de Stock',      'icono' => 'fas fa-truck',         'paginas' => ['ingreso_stock_historial', 'ingreso_lotes_historial', 'producto_stock_alta', 'producto_stock_lector']],
+        'config'              => ['label' => 'Configuración / TVs',   'icono' => 'fas fa-cog',           'paginas' => ['config', 'tvs_admin', 'lista_precios_tv', 'turnero_operador', 'turnero_pantalla']],
         'proveedores'         => ['label' => 'Proveedores',            'icono' => 'fas fa-building',        'paginas' => ['proveedores', 'proveedor', 'proveedor_alta', 'ctaCte_proveedor']],
         'pago_proveedores'    => ['label' => 'Pago a Proveedores',    'icono' => 'fas fa-money-bill-wave','paginas' => ['pago_proveedores']],
         'caja_admin'          => ['label' => 'Caja Administrativo',    'icono' => 'fas fa-briefcase',      'paginas' => ['caja_admin', 'buzon_admin_historico']],
         'listas_precios'      => ['label' => 'Listas de Precios',      'icono' => 'fas fa-tags',           'paginas' => ['listas_precios', 'lista_precios_detalle', 'ajax_precios_cliente', 'ajax_precios_proveedor', 'productos_precios']],
-        'cobro_mayorista'     => ['label' => 'Cobro Mayorista',        'icono' => 'fas fa-hand-holding-usd','paginas' => ['cajero', 'rendicion_chofer', 'carritos_cerrados', 'caja_reportes', 'caja_reporte_turno', 'caja_reporte_metodo']],
-        'tvs'                 => ['label' => 'TVs / Config',           'icono' => 'fas fa-tv',             'paginas' => ['tvs_admin', 'lista_precios_tv', 'config']],
+        'cobro_mayorista'     => ['label' => 'Cobro Mayorista',        'icono' => 'fas fa-hand-holding-usd','paginas' => ['cajero', 'rendicion_chofer', 'historial_rendiciones_chofer', 'ingreso_lotes_historial', 'carritos_cerrados', 'caja_reportes', 'caja_reporte_turno', 'caja_reporte_metodo']],
+        'tvs'                 => ['label' => 'TVs / Config',           'icono' => 'fas fa-tv',             'paginas' => ['tvs_admin', 'lista_precios_tv', 'config', 'turnero_operador', 'turnero_pantalla']],
     ];
 }
 
 function getModulosDefault($rol){
     $defaults = [
-        5  => ['cajero', 'caja_reportes', 'panel_central', 'carritos_cerrados'],
+        5  => ['cajero', 'caja_reportes', 'panel_central', 'carritos_cerrados', 'pedidos_preparacion', 'ventas'],
         6  => [],
         10 => ['caja_admin', 'listas_precios', 'cobro_mayorista', 'tvs', 'clientes', 'proveedores', 'pago_proveedores'],
         22 => [], // administrador: sin restricción de módulos
