@@ -1,4 +1,21 @@
 <?php include('includes.php'); ?>
+<script>
+(function () {
+  function achicarMenuCajero() {
+    if (!document.body) return;
+    document.body.classList.add('sidebar-collapse', 'cajero-compact');
+    document.body.classList.remove('sidebar-open', 'sidebar-is-opening');
+    var sb = document.getElementById('main-sidebar');
+    if (sb) sb.classList.add('sidebar-no-expand');
+  }
+  achicarMenuCajero();
+  document.addEventListener('DOMContentLoaded', achicarMenuCajero);
+  window.addEventListener('load', function () {
+    achicarMenuCajero();
+    setTimeout(achicarMenuCajero, 60);
+  });
+})();
+</script>
 
 <style>
 /* ======================================================
@@ -31,12 +48,58 @@
   font-size: 14px;
 }
 
-/* Modo compacto solicitado: esconder navbar superior para ganar alto útil */
-.main-header {
+/* Modo compacto: esconder navbar superior y dejar el menú lateral en iconos */
+body.cajero-compact .main-header,
+body.cajero-compact .main-footer {
   display: none !important;
 }
-.content-wrapper {
+body.cajero-compact .content-wrapper {
   margin-top: 0 !important;
+  overflow: hidden !important;
+}
+body.cajero-compact .wrapper {
+  overflow-x: hidden;
+}
+body.cajero-compact.sidebar-mini.sidebar-collapse .content-wrapper,
+body.cajero-compact.sidebar-mini.sidebar-collapse .main-footer {
+  margin-left: 4.6rem !important;
+}
+body.cajero-compact.sidebar-mini.sidebar-collapse .main-sidebar,
+body.cajero-compact.sidebar-mini.sidebar-collapse .main-sidebar::before {
+  margin-left: 0 !important;
+  width: 4.6rem !important;
+  overflow-x: hidden !important;
+}
+body.cajero-compact.sidebar-mini.sidebar-collapse .sidebar .nav-sidebar .nav-link p,
+body.cajero-compact.sidebar-mini.sidebar-collapse .brand-text,
+body.cajero-compact.sidebar-mini.sidebar-collapse .user-panel > .info {
+  width: 0 !important;
+  margin-left: -10px !important;
+  visibility: hidden !important;
+  overflow: hidden !important;
+}
+body.cajero-compact.sidebar-mini.sidebar-collapse .nav-sidebar .nav-header {
+  display: none !important;
+}
+body.cajero-compact.sidebar-mini:not(.sidebar-collapse) .main-sidebar,
+body.cajero-compact.sidebar-mini:not(.sidebar-collapse) .main-sidebar::before,
+body.cajero-compact.sidebar-mini.sidebar-open .main-sidebar,
+body.cajero-compact.sidebar-mini.sidebar-open .main-sidebar::before {
+  width: 250px !important;
+}
+body.cajero-compact.sidebar-mini:not(.sidebar-collapse) .content-wrapper,
+body.cajero-compact.sidebar-mini.sidebar-open .content-wrapper {
+  margin-left: 250px !important;
+}
+body.cajero-compact.sidebar-mini:not(.sidebar-collapse) .sidebar .nav-sidebar .nav-link p,
+body.cajero-compact.sidebar-mini:not(.sidebar-collapse) .brand-text,
+body.cajero-compact.sidebar-mini:not(.sidebar-collapse) .user-panel > .info,
+body.cajero-compact.sidebar-mini.sidebar-open .sidebar .nav-sidebar .nav-link p,
+body.cajero-compact.sidebar-mini.sidebar-open .brand-text,
+body.cajero-compact.sidebar-mini.sidebar-open .user-panel > .info {
+  width: auto !important;
+  margin-left: 0 !important;
+  visibility: visible !important;
 }
 
 /* Modo oscuro opcional */
@@ -69,12 +132,41 @@
   border-bottom: 1px solid var(--cj-border);
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 0 16px;
-  height: 48px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 6px 10px;
+  min-height: 48px;
+  height: auto;
+  flex-shrink: 0;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-x: auto;
+}
+.cj-topbar-id,
+.cj-topbar-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  min-width: 0;
+}
+.cj-topbar-id { flex: 1 1 auto; }
+.cj-topbar-actions {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  margin-left: auto;
+}
+.cj-topbar h1 { font-size: 15px; font-weight: 600; letter-spacing: .5px; margin: 0; color: var(--cj-text); white-space: nowrap; }
+.cj-sidebar-toggle {
+  width: 34px;
+  height: 32px;
+  padding: 0 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
 }
-.cj-topbar h1 { font-size: 15px; font-weight: 600; letter-spacing: .5px; margin: 0; color: var(--cj-text); }
 .cj-caja-owner {
   font-size: 12px;
   font-weight: 700;
@@ -83,16 +175,22 @@
   border: 1px solid var(--cj-border);
   border-radius: 999px;
   padding: 4px 10px;
+  white-space: nowrap;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.cj-topbar .sep { flex: 1; }
 .turno-badge {
   font-size: 12px; padding: 4px 10px; border-radius: 20px;
   background: var(--cj-success); color: #fff; font-weight: 600; cursor: pointer;
+  white-space: nowrap;
 }
 .turno-badge.cerrado { background: #dbe4f5; color: #334155; }
 .cj-topbar button {
   background: var(--cj-surface2); border: 1px solid var(--cj-border);
-  color: var(--cj-text); padding: 5px 12px; border-radius: 6px; cursor: pointer; font-size: 13px;
+  color: var(--cj-text); padding: 5px 10px; border-radius: 6px; cursor: pointer; font-size: 12px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .cj-topbar button:hover { border-color: var(--cj-accent); color: var(--cj-accent); }
 .cj-topbar .btn-oscuro.active,
@@ -100,6 +198,17 @@
   border-color: var(--cj-accent);
   color: var(--cj-accent);
   background: rgba(37,99,235,.1);
+}
+@media (max-width: 1400px) {
+  .cj-topbar .cj-hide-lg { display: none !important; }
+}
+@media (max-width: 1180px) {
+  .cj-topbar .cj-hide-md { display: none !important; }
+  .cj-topbar h1 { font-size: 14px; }
+  .cj-caja-owner { max-width: 160px; }
+}
+@media (max-width: 900px) {
+  .cj-topbar-actions { justify-content: flex-start; }
 }
 
 /* ---- Layout dos columnas ---- */
@@ -1188,23 +1297,27 @@
 
   <!-- Barra superior interna -->
   <div class="cj-topbar">
-    <h1>&#128970; Cajero</h1>
-    <span class="cj-caja-owner" id="cj-caja-owner"></span>
-    <span id="turno-badge" class="turno-badge cerrado" onclick="abrirModalTurno()">Sin turno</span>
-    <span class="sep"></span>
-    <div id="cj-clock" style="font-size:13px;color:var(--cj-muted);"></div>
-    &nbsp;
-    <button id="btn-oscuro" class="btn-oscuro" onclick="toggleModoOscuro()">Modo oscuro: OFF</button>
-    <button id="btn-contraste" class="btn-contraste" onclick="toggleModoContraste()">Contraste: normal</button>
-    <button onclick="location.href='caja_reportes'">Reportes</button>
-    <button onclick="location.href='ingreso_lotes_historial'" style="background:#0f766e;border:2px solid #0f766e;color:#fff;font-weight:700;" title="Historial de lotes procesados con correcciones">Lotes procesados</button>
+    <div class="cj-topbar-id">
+      <button type="button" class="cj-sidebar-toggle" data-widget="pushmenu" title="Menú"><i class="fas fa-bars"></i></button>
+      <h1>&#128970; Cajero</h1>
+      <span class="cj-caja-owner" id="cj-caja-owner"></span>
+      <span id="turno-badge" class="turno-badge cerrado" onclick="abrirModalTurno()">Sin turno</span>
+    </div>
+    <div class="cj-topbar-actions">
+      <div id="cj-clock" class="cj-hide-lg" style="font-size:13px;color:var(--cj-muted);"></div>
+      <button id="btn-oscuro" class="btn-oscuro" onclick="toggleModoOscuro()">Oscuro</button>
+      <button id="btn-contraste" class="btn-contraste cj-hide-lg" onclick="toggleModoContraste()">Contraste</button>
+      <button onclick="location.href='caja_actual'">Caja actual</button>
+      <button onclick="location.href='caja_historica'">Histórica</button>
+      <button class="cj-hide-md" onclick="location.href='ingreso_lotes_historial'" style="background:#0f766e;border:2px solid #0f766e;color:#fff;font-weight:700;" title="Historial de lotes procesados con correcciones">Lotes</button>
 <?php if (((int)($_SESSION['login']['rol'] ?? 0)) !== 5): ?>
-    <button onclick="location.href='buzon_admin'">Buzón Admin</button>
+      <button class="cj-hide-md" onclick="location.href='buzon_admin'">Buzón</button>
 <?php endif; ?>
-    <button id="btn-venta-directa" onclick="abrirVentaDirecta()" style="background:#16a34a;border:2px solid #16a34a;color:#fff;font-weight:800;font-size:14px;padding:5px 16px;" title="Nueva Venta Directa">&#9889; Venta Directa</button>
-    <button id="btn-rendir-chofer" style="display:none;background:#0f766e;border:2px solid #0f766e;color:#fff;font-weight:800;" onclick="location.href='rendicion_chofer'">Rendir chofer</button>
-    <button id="btn-movimiento" style="display:none;" onclick="abrirModalMovimiento()">Movimiento</button>
-    <button id="btn-cerrar-turno" style="display:none;" onclick="abrirModalCierre()">Cerrar Turno</button>
+      <button id="btn-venta-directa" onclick="abrirVentaDirecta()" style="background:#16a34a;border:2px solid #16a34a;color:#fff;font-weight:800;font-size:13px;padding:5px 12px;" title="Nueva Venta Directa">Venta Directa</button>
+      <button id="btn-rendir-chofer" style="display:none;background:#0f766e;border:2px solid #0f766e;color:#fff;font-weight:800;" onclick="location.href='rendicion_chofer'">Rendir chofer</button>
+      <button id="btn-movimiento" style="display:none;" onclick="abrirModalMovimiento()">Movimiento</button>
+      <button id="btn-cerrar-turno" style="display:none;" onclick="abrirModalCierre()">Cerrar Turno</button>
+    </div>
   </div>
 
   <div class="cj-main">
@@ -1510,7 +1623,7 @@ function aplicarTemaVisual(modo) {
   if (btnOscuro) {
     const oscuroActivo = tema === 'oscuro';
     btnOscuro.classList.toggle('active', oscuroActivo);
-    btnOscuro.textContent = oscuroActivo ? 'Modo oscuro: ON' : 'Modo oscuro: OFF';
+    btnOscuro.textContent = oscuroActivo ? 'Oscuro ON' : 'Oscuro';
     btnOscuro.setAttribute('aria-pressed', oscuroActivo ? 'true' : 'false');
     btnOscuro.title = oscuroActivo ? 'Desactivar modo oscuro' : 'Activar modo oscuro';
   }
@@ -1518,7 +1631,7 @@ function aplicarTemaVisual(modo) {
   if (btnContraste) {
     const contrasteActivo = tema === 'contraste';
     btnContraste.classList.toggle('active', contrasteActivo);
-    btnContraste.textContent = contrasteActivo ? 'Contraste: alto' : 'Contraste: normal';
+    btnContraste.textContent = contrasteActivo ? 'Contraste ON' : 'Contraste';
     btnContraste.setAttribute('aria-pressed', contrasteActivo ? 'true' : 'false');
     btnContraste.title = contrasteActivo ? 'Desactivar alto contraste' : 'Activar alto contraste';
   }
@@ -2537,8 +2650,22 @@ async function cargarMetodosPago() {
 // ── Turno ─────────────────────────────────────────────────────
 async function cargarEstadoTurno() {
   const res = await api('estado_turno', { id_cajero: CAJERO_ACTUAL.id });
-    turnoActual = (res.success && res.data) ? res.data : null;
+  if (res && res.success) {
+    turnoActual = res.data || null;
+    const live = document.getElementById('turno-live-detalle');
+    if (live && live.querySelector('.turno-live-detalles') && live.querySelector('.turno-live-detalles').open) {
+      cajaDesgloseAbierto = true;
+    }
     renderTurno();
+    return;
+  }
+  if (turnoActual) {
+    return;
+  }
+  const live = document.getElementById('turno-live-detalle');
+  if (live) {
+    live.innerHTML = '<span class="text-muted">No se pudo leer el turno. Recargá la página; no abras uno nuevo.</span>';
+  }
 }
 
 function renderTurno() {
@@ -2573,23 +2700,94 @@ function renderCajaActualVacia(container) {
   }
 }
 
+let cajaDesgloseAbierto = false;
+
+function esFamiliaQrMetodo(metodo) {
+  const codigo = String(metodo && metodo.codigo ? metodo.codigo : '').toLowerCase().trim();
+  const nombre = String(metodo && (metodo.nombre || metodo.metodo) ? (metodo.nombre || metodo.metodo) : '').toLowerCase();
+  return ['qr', 'mercadopago', 'mercado_pago', 'mp', 'qr_mp'].includes(codigo)
+    || nombre.indexOf('qr') !== -1
+    || nombre.indexOf('mercadopago') !== -1
+    || nombre.indexOf('mercado pago') !== -1;
+}
+
+function totalesDesgloseCaja(totales, ncTotal) {
+  const rows = Array.isArray(totales) ? totales.map(function (m) {
+    const bruto = parseFloat(m.total_bruto || m.total || 0) || 0;
+    const neto = parseFloat(m.total || 0) || 0;
+    const nc = Math.max(parseFloat(m.notas_credito || 0) || 0, bruto > neto + 0.001 ? Math.round((bruto - neto) * 100) / 100 : 0);
+    return {
+      codigo: String(m.codigo || '').toLowerCase().trim(),
+      nombre: String(m.nombre || m.metodo || 'Pago'),
+      color_hex: m.color_hex || '#667EEA',
+      total: neto,
+      total_bruto: bruto,
+      notas_credito: nc
+    };
+  }) : [];
+  const visibles = [];
+  rows.forEach(function (m) {
+    if (m.codigo === 'nota_credito' || String(m.nombre).toLowerCase().indexOf('nc sin medio') !== -1) {
+      return;
+    }
+    visibles.push(m);
+  });
+  const ncTurno = parseFloat(ncTotal || 0) || 0;
+  const ncEnOtros = visibles.reduce(function (suma, m) {
+    if (esFamiliaQrMetodo(m)) return suma;
+    return suma + (parseFloat(m.notas_credito || 0) || 0);
+  }, 0);
+  const ncParaQr = Math.max(0, ncTurno - ncEnOtros);
+  const qr = visibles.find(esFamiliaQrMetodo);
+  if (qr && ncParaQr > 0.001) {
+    qr.notas_credito = ncParaQr;
+    qr.total = Math.max(0, (qr.total_bruto || qr.total) - qr.notas_credito);
+  }
+  return visibles;
+}
+
 function renderCajaActual(turno, container) {
   if (!container || !turno) return;
-  const totales = Array.isArray(turno.totales_por_metodo) ? turno.totales_por_metodo : [];
+  const totales = totalesDesgloseCaja(turno.totales_por_metodo, turno.notas_credito_turno);
+  const ncDeMetodos = (totales || []).reduce(function (suma, m) {
+    return suma + (parseFloat(m.notas_credito || 0) || 0);
+  }, 0);
+  const ncTotal = Math.max(parseFloat(turno.notas_credito_turno || 0) || 0, ncDeMetodos);
+  const abiertoAhora = !!(container.querySelector('.turno-live-detalles') && container.querySelector('.turno-live-detalles').open);
+  if (abiertoAhora) {
+    cajaDesgloseAbierto = true;
+  }
   let html = '';
   html += `<div class="turno-live-row"><span>Turno #${turno.id_turno_caja}</span><strong>${turno.ventas_cobradas || 0} ventas</strong></div>`;
   html += `<div class="turno-live-row total"><span>Total cobrado</span><span>$${fmt(turno.gran_total || 0)}</span></div>`;
+  if (ncTotal > 0.001) {
+    html += `<div class="turno-live-row"><span>Notas de crédito</span><strong style="color:#fdba74;">-$${fmt(ncTotal)}</strong></div>`;
+  }
   html += `<div class="turno-live-row"><span>Efectivo esperado</span><strong>$${fmt(turno.efectivo_esperado || 0)}</strong></div>`;
+  const ncDbg = turno.nc_debug || {};
+  if (ncTotal <= 0.001) {
+    const notasDbg = parseInt(ncDbg.notas || 0, 10) || 0;
+    const errDbg = String(ncDbg.error || '').trim();
+    html += `<div class="turno-live-row" style="opacity:.75;font-size:11px;"><span>NC turno ${turno.id_turno_caja}</span><span>${notasDbg} nota(s)${errDbg ? ' · ' + errDbg : ''}</span></div>`;
+  }
   if (totales.length) {
     const metodosTxt = totales.length === 1 ? '1 metodo' : `${totales.length} metodos`;
-    html += `<details class="turno-live-detalles">`;
+    html += `<details class="turno-live-detalles"${cajaDesgloseAbierto ? ' open' : ''}>`;
     html += `<summary>Ver desglose por medio (${metodosTxt})</summary>`;
     totales.forEach(m => {
-      html += `<div class="turno-live-row"><span><span class="turno-live-dot" style="background:${m.color_hex || '#667EEA'}"></span>${m.nombre}</span><strong>$${fmt(m.total || 0)}</strong></div>`;
+      const ncMet = parseFloat(m.notas_credito || 0) || 0;
+      const ncHint = ncMet > 0.001 ? ` <span style="color:#fdba74;font-size:10px;">(-$${fmt(ncMet)} NC)</span>` : '';
+      html += `<div class="turno-live-row"><span><span class="turno-live-dot" style="background:${m.color_hex || '#667EEA'}"></span>${m.nombre}${ncHint}</span><strong>$${fmt(m.total || 0)}</strong></div>`;
     });
     html += `</details>`;
   }
   container.innerHTML = html;
+  const det = container.querySelector('.turno-live-detalles');
+  if (det) {
+    det.addEventListener('toggle', function () {
+      cajaDesgloseAbierto = !!det.open;
+    });
+  }
   renderMovimientosTurno(turno.movimientos_turno || []);
 }
 
@@ -2887,12 +3085,17 @@ async function abrirModalCierre() {
 
     let html = '<div style="margin-bottom:10px">';
     html += '<div style="font-size:11px;color:var(--cj-muted);margin-bottom:8px;text-transform:uppercase;letter-spacing:1px;">Totales del turno</div>';
-    (t.totales_por_metodo || []).forEach(m => {
+    (totalesDesgloseCaja(t.totales_por_metodo, t.notas_credito_turno) || []).forEach(m => {
+        const ncMet = parseFloat(m.notas_credito || 0) || 0;
         html += `<div class="arqueo-metodo">
-                   <span><span class="am-color" style="background:${m.color_hex||'#667EEA'}"></span>${m.nombre}</span>
+                   <span><span class="am-color" style="background:${m.color_hex||'#667EEA'}"></span>${m.nombre}${ncMet > 0.001 ? ' (-NC $' + fmt(ncMet) + ')' : ''}</span>
                    <span>$${fmt(m.total)}</span>
                  </div>`;
     });
+    const ncTurno = parseFloat(t.notas_credito_turno || 0) || 0;
+    if (ncTurno > 0.001) {
+      html += `<div class="arqueo-metodo"><span>Notas de crédito</span><strong>-$${fmt(ncTurno)}</strong></div>`;
+    }
     const ajuste = t.ajuste_efectivo_movimientos || {};
     html += '<div style="font-size:11px;color:var(--cj-muted);margin-top:8px;margin-bottom:4px;text-transform:uppercase;letter-spacing:1px;">Movimientos efectivo confirmados</div>';
     html += `<div class="arqueo-metodo"><span>Ingresos manuales</span><span>+$${fmt(ajuste.ingresos_efectivo || 0)}</span></div>`;
@@ -2954,8 +3157,12 @@ function imprimirTicketCierre80mm(d) {
         : fechaHora;
 
     const totalesMetodoHtml = (d.totales_por_metodo || []).map(function (m) {
-        return `<div class="row"><span>${escapeHtmlTicket(String(m.nombre || ''))}</span><span>$${fmt(m.total || 0)}</span></div>`;
+        const ncMet = parseFloat(m.notas_credito || 0) || 0;
+        return `<div class="row"><span>${escapeHtmlTicket(String(m.nombre || ''))}${ncMet > 0.001 ? ' (-NC)' : ''}</span><span>$${fmt(m.total || 0)}</span></div>`;
     }).join('') || '<div class="muted">Sin cobros</div>';
+    const ncTurnoTxt = (parseFloat(d.notas_credito_turno || 0) || 0) > 0.001
+      ? `<div class="row"><span>Notas de crédito</span><span>-$${fmt(d.notas_credito_turno)}</span></div>`
+      : '';
 
     const vendedoresHtml = (d.totales_por_vendedor || []).map(function (v) {
         const cod = String(v.codigo_vendedor || '').trim();
@@ -3006,6 +3213,7 @@ function imprimirTicketCierre80mm(d) {
   <div class="sep"></div>
   <div class="section">Ventas por método</div>
   ${totalesMetodoHtml}
+  ${ncTurnoTxt}
   <div class="row bold"><span>Total cobrado</span><span>$${fmt(d.gran_total || 0)}</span></div>
   ${vendedoresHtml ? `<div class="sep"></div><div class="section">Por vendedor</div>${vendedoresHtml}` : ''}
   <div class="sep"></div>
@@ -3050,7 +3258,8 @@ function imprimirCierre() {
     const fechaHora = now.toLocaleDateString('es-AR') + ' ' + now.toLocaleTimeString('es-AR');
 
     const totalesMetodoHtml = (t.totales_por_metodo || []).map(function (m) {
-      return `<div class="row"><span>${String(m.nombre || '').slice(0, 20)}</span><span>$${fmt(m.total || 0)}</span></div>`;
+      const ncMet = parseFloat(m.notas_credito || 0) || 0;
+      return `<div class="row"><span>${String(m.nombre || '').slice(0, 20)}${ncMet > 0.001 ? ' (-NC)' : ''}</span><span>$${fmt(m.total || 0)}</span></div>`;
     }).join('');
 
     const movimientosHtml = (() => {
@@ -3075,6 +3284,7 @@ function imprimirCierre() {
       <div class="line"></div>
       <div class="section">VENTAS POR METODO</div>
       ${totalesMetodoHtml || '<div class="muted">Sin cobros</div>'}
+      ${(parseFloat(t.notas_credito_turno || 0) || 0) > 0.001 ? `<div class="row"><span>Notas de crédito</span><span>-$${fmt(t.notas_credito_turno)}</span></div>` : ''}
 
       <div class="line"></div>
       <div class="section">MOVIMIENTOS EFECTIVO</div>
@@ -3169,9 +3379,10 @@ async function cerrarTurno() {
         renderTurno();
         cargarVentas();
         const difClass = d.diferencia > 0 ? 'diferencia-pos' : d.diferencia < 0 ? 'diferencia-neg' : 'diferencia-zero';
-        let metHtml = (d.totales_por_metodo || []).map(m =>
-            `<tr><td>${m.nombre}</td><td style="text-align:right;font-weight:700">$${fmt(m.total)}</td></tr>`
-        ).join('');
+        let metHtml = (d.totales_por_metodo || []).map(m => {
+            const ncMet = parseFloat(m.notas_credito || 0) || 0;
+            return `<tr><td>${m.nombre}${ncMet > 0.001 ? ' (-NC $' + fmt(ncMet) + ')' : ''}</td><td style="text-align:right;font-weight:700">$${fmt(m.total)}</td></tr>`;
+        }).join('');
         const vendHtml = (d.totales_por_vendedor || []).map(v => {
           const cod = String(v.codigo_vendedor || '').trim();
           const nom = String(v.vendedor || 'Sin vendedor');
@@ -3990,6 +4201,46 @@ async function reimprimirDesdeScanInput() {
   programarFocoScanner(80, true);
 }
 
+function resumenPagosOriginalesTexto(pagos) {
+  const list = Array.isArray(pagos) ? pagos : [];
+  if (!list.length) return '';
+  return list.map(function (p) {
+    const nombre = String((p && (p.nombre_metodo || p.metodo || p.codigo_metodo)) || 'Pago').trim() || 'Pago';
+    const ref = String(p.referencia || '').trim();
+    const det = String(p.detalle_otro || '').trim();
+    return nombre + ' $' + fmt(p.monto) + (ref ? ' (' + ref + ')' : '') + (det ? ' · ' + det : '');
+  }).join(' · ');
+}
+
+function htmlPagosOriginalesNotaCredito(ticket) {
+  const pagos = Array.isArray(ticket && ticket.pagos) ? ticket.pagos : [];
+  if (!pagos.length) {
+    return `<div style="font-size:12px;color:#fde68a;border:1px solid #854d0e;background:#1c1917;border-radius:8px;padding:8px;margin-bottom:10px;">
+      <div style="font-weight:700;color:#facc15;margin-bottom:2px;">Cómo se cobró</div>
+      <div>No hay pagos registrados en esta venta.</div>
+    </div>`;
+  }
+  const filas = pagos.map(function (p) {
+    const ref = String(p.referencia || '').trim();
+    const det = String(p.detalle_otro || '').trim();
+    return `<div style="display:flex;justify-content:space-between;gap:8px;">
+      <span>${escapeHtmlTicket(etiquetaPagoTicket(p))}${ref ? ` <span style="color:#94a3b8;">· ${escapeHtmlTicket(ref)}</span>` : ''}${det ? ` <span style="color:#fde68a;">· ${escapeHtmlTicket(det)}</span>` : ''}</span>
+      <strong style="color:#facc15;">$${fmt(p.monto)}</strong>
+    </div>`;
+  }).join('');
+  const totalPagos = pagos.reduce(function (acc, p) { return acc + (parseFloat(p.monto || 0) || 0); }, 0);
+  const aj = obtenerAjusteCobroTicket(ticket);
+  const ajusteHtml = aj ? `<div style="margin-top:6px;color:#fde68a;">${escapeHtmlTicket(textoAjusteCobroNc(aj))}</div>` : '';
+  return `<div style="font-size:12px;color:#e2e8f0;border:1px solid #854d0e;background:#1c1917;border-radius:8px;padding:8px;margin-bottom:10px;">
+    <div style="font-weight:700;color:#facc15;margin-bottom:6px;">Cómo se cobró originalmente</div>
+    <div style="display:grid;gap:3px;">${filas}</div>
+    <div style="display:flex;justify-content:space-between;gap:8px;margin-top:6px;border-top:1px solid #713f12;padding-top:6px;">
+      <span>Total cobrado</span><strong style="color:#facc15;">$${fmt(totalPagos)}</strong>
+    </div>
+    ${ajusteHtml}
+  </div>`;
+}
+
 function construirHtmlUltimasVentasCobradas(ventas) {
   return ventas.map(function (venta) {
     const codigo = String(venta.venta_id || '');
@@ -3997,27 +4248,37 @@ function construirHtmlUltimasVentasCobradas(ventas) {
     const etiqueta = numero > 0 ? `Venta N° ${numero}` : (codigo || 'Venta');
     const vendedor = String(venta.vendedor_cierre || venta.codigo_vendedor_cierre || 'Sin vendedor');
     const cobrador = String(venta.nombre_cajero_cobro || '');
-    const fecha = venta.created_at ? new Date(venta.created_at.replace(' ', 'T')).toLocaleString('es-AR') : '-';
+    const tipo = String(venta.tipo_venta || '');
+    let tipoTxt = 'Venta';
+    if (tipo === 'pedido') tipoTxt = 'Pedido';
+    else if (tipo === 'directa') tipoTxt = 'Venta directa';
+    const fechaCobro = venta.cobrado_at || venta.created_at;
+    const fecha = fechaCobro ? new Date(String(fechaCobro).replace(' ', 'T')).toLocaleString('es-AR') : '-';
     const total = fmt(parseFloat(venta.total || 0) || 0);
     const compCount = parseInt(venta.comprobantes_asociados_count || 0, 10) || 0;
     const txCount = parseInt(venta.transferencias_asociadas_count || 0, 10) || 0;
     const asocTxt = (compCount > 0 || txCount > 0)
       ? ` · Comprobantes ${compCount} · Transf. ${txCount}`
       : '';
+    const pagosTxt = resumenPagosOriginalesTexto(venta.pagos);
 
     return `<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 12px;border:1px solid #334155;border-radius:10px;background:#0f172a;margin-bottom:8px;">
       <div style="min-width:0;">
-        <div style="font-size:13px;font-weight:700;color:#f8fafc;">${escapeHtmlTicket(etiqueta)}</div>
+        <div style="font-size:13px;font-weight:700;color:#f8fafc;">${escapeHtmlTicket(etiqueta)} <span style="font-size:10px;font-weight:700;color:#cbd5e1;background:#1e293b;border:1px solid #334155;border-radius:999px;padding:1px 8px;margin-left:6px;">${escapeHtmlTicket(tipoTxt)}</span></div>
         <div style="font-size:11px;color:#cbd5e1;margin-top:2px;">${escapeHtmlTicket(fecha)} · ${escapeHtmlTicket(vendedor)}${cobrador ? ` · Cobró ${escapeHtmlTicket(cobrador)}` : ''}</div>
         <div style="font-size:11px;color:#facc15;margin-top:4px;">Total $${escapeHtmlTicket(total)}${codigo ? ` · Código ${escapeHtmlTicket(codigo)}` : ''}${asocTxt}</div>
+        ${pagosTxt ? `<div style="font-size:11px;color:#86efac;margin-top:3px;">Cobró: ${escapeHtmlTicket(pagosTxt)}</div>` : ''}
       </div>
-      <button type="button" data-reimprimir-codigo="${escapeHtmlTicket(codigo || String(numero || ''))}" style="background:#6d28d9;border:1px solid #5b21b6;color:#ede9fe;border-radius:8px;padding:8px 12px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;">Reimprimir</button>
+      <div style="display:flex;flex-direction:column;gap:6px;">
+        <button type="button" data-reimprimir-codigo="${escapeHtmlTicket(codigo || String(numero || ''))}" style="background:#6d28d9;border:1px solid #5b21b6;color:#ede9fe;border-radius:8px;padding:8px 12px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;">Reimprimir</button>
+        <button type="button" data-nc-codigo="${escapeHtmlTicket(codigo || String(numero || ''))}" style="background:#9a3412;border:1px solid #c2410c;color:#ffedd5;border-radius:8px;padding:8px 12px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;">Nota de crédito</button>
+      </div>
     </div>`;
   }).join('');
 }
 
 async function abrirUltimasVentasCobradas() {
-  const res = await api('ventas_historial', { limit: 20 });
+  const res = await api('ventas_historial', { limit: 40, solo_cobradas: 1 });
   if (!res.success) {
     await swalCj({ icon: 'error', title: 'No se pudo cargar historial', text: res.error || 'Intentá de nuevo en unos segundos.' });
     return;
@@ -4047,8 +4308,486 @@ async function abrirUltimasVentasCobradas() {
           await reimprimirTicketPorCodigo(codigo);
         });
       });
+      popup.querySelectorAll('[data-nc-codigo]').forEach(function (btn) {
+        btn.addEventListener('click', async function () {
+          const codigo = String(btn.getAttribute('data-nc-codigo') || '').trim();
+          if (!codigo) return;
+          Swal.close();
+          await abrirNotaCreditoVenta(codigo);
+        });
+      });
     }
   });
+}
+
+function leerCantidadesNotaCreditoFormulario(popup) {
+  const items = [];
+  if (!popup) return items;
+  popup.querySelectorAll('.nc-cant').forEach(function (inp) {
+    const codigo = String(inp.getAttribute('data-codigo') || '').trim();
+    const max = parseFloat(inp.getAttribute('data-max') || 0) || 0;
+    const precio = parseFloat(inp.getAttribute('data-precio') || 0) || 0;
+    let cant = parseFloat(inp.value || 0) || 0;
+    if (cant < 0) cant = 0;
+    if (cant > max) cant = max;
+    items.push({ codigo_producto: codigo, cantidad: cant, precio: precio, max: max });
+  });
+  return items;
+}
+
+function metodosDisponiblesDevolucionTicket(ticket) {
+  const nc = ticket && ticket.nota_credito ? ticket.nota_credito : {};
+  if (Array.isArray(ticket && ticket.pagos_disponibles_devolucion) && ticket.pagos_disponibles_devolucion.length) {
+    return ticket.pagos_disponibles_devolucion;
+  }
+  if (Array.isArray(nc.pagos_disponibles_devolucion)) {
+    return nc.pagos_disponibles_devolucion;
+  }
+  return [];
+}
+
+function esMetodoCtaCteNc(m) {
+  if (!m) return false;
+  if (m.es_cta_cte) return true;
+  const c = String(m.codigo_metodo || '').toLowerCase().trim();
+  return c === 'cuenta_corriente' || c === 'cta_cte' || c === 'cuentacorriente';
+}
+
+function esMetodoEfectivoNc(m) {
+  if (!m) return false;
+  if (m.es_efectivo || m.permite_extra_efectivo) return true;
+  return String(m.codigo_metodo || '').toLowerCase().trim() === 'efectivo';
+}
+
+function sugerirDevolucionesNc(total, disponibles) {
+  let rest = Math.round((parseFloat(total) || 0) * 100) / 100;
+  const alloc = [];
+  const apply = function (m, max) {
+    if (rest <= 0.001 || max <= 0.001) return;
+    const tomar = Math.round(Math.min(rest, max) * 100) / 100;
+    if (tomar <= 0) return;
+    alloc.push({
+      id_metodo_pago: parseInt(m.id_metodo_pago || 0, 10) || 0,
+      codigo_metodo: String(m.codigo_metodo || ''),
+      nombre_metodo: String(m.nombre_metodo || 'Pago'),
+      monto: tomar
+    });
+    rest = Math.round((rest - tomar) * 100) / 100;
+  };
+  (disponibles || []).forEach(function (m) {
+    if (esMetodoCtaCteNc(m)) apply(m, parseFloat(m.monto_disponible || 0) || 0);
+  });
+  (disponibles || []).forEach(function (m) {
+    if (esMetodoCtaCteNc(m) || esMetodoEfectivoNc(m)) return;
+    apply(m, parseFloat(m.monto_disponible || 0) || 0);
+  });
+  (disponibles || []).forEach(function (m) {
+    if (!esMetodoEfectivoNc(m)) return;
+    let maxEf = parseFloat(m.monto_disponible || 0) || 0;
+    maxEf = Math.max(maxEf, rest);
+    apply(m, maxEf);
+  });
+  if (rest > 0.001) {
+    (disponibles || []).some(function (m) {
+      if (esMetodoCtaCteNc(m)) return false;
+      apply(m, rest);
+      return rest <= 0.001;
+    });
+  }
+  return alloc;
+}
+
+function leerDevolucionesNotaCreditoFormulario(popup) {
+  const out = [];
+  if (!popup) return out;
+  popup.querySelectorAll('.nc-dev-monto').forEach(function (inp) {
+    const monto = Math.round((parseFloat(inp.value || 0) || 0) * 100) / 100;
+    if (monto <= 0) return;
+    out.push({
+      id_metodo_pago: parseInt(inp.getAttribute('data-id-metodo') || 0, 10) || 0,
+      codigo_metodo: String(inp.getAttribute('data-codigo') || ''),
+      nombre_metodo: String(inp.getAttribute('data-nombre') || 'Pago'),
+      monto: monto
+    });
+  });
+  return out;
+}
+
+function obtenerAjusteCobroTicket(ticket) {
+  const nc = ticket && ticket.nota_credito ? ticket.nota_credito : {};
+  const aj = (nc && nc.ajuste_cobro) || (ticket && ticket.ajuste_cobro) || null;
+  if (!aj || typeof aj !== 'object') return null;
+  if (!aj.aplica && Math.abs(parseFloat(aj.monto || 0) || 0) < 0.01) return null;
+  return aj;
+}
+
+function totalNotaCreditoConAjuste(ticket, totalItems) {
+  totalItems = Math.round((parseFloat(totalItems) || 0) * 100) / 100;
+  const nc = ticket && ticket.nota_credito ? ticket.nota_credito : {};
+  const aj = obtenerAjusteCobroTicket(ticket);
+  if (!aj) return totalItems;
+  const itemsMax = parseFloat(nc.items_subtotal_disponible || 0) || 0;
+  const totalDisp = parseFloat(nc.total_disponible || 0) || 0;
+  if (itemsMax > 0 && Math.abs(totalItems - itemsMax) <= 0.02 && totalDisp > 0) {
+    return Math.round(totalDisp * 100) / 100;
+  }
+  const factor = parseFloat(aj.factor || 1) || 1;
+  return Math.round(totalItems * factor * 100) / 100;
+}
+
+function textoAjusteCobroNc(aj) {
+  if (!aj) return '';
+  const pct = parseFloat(aj.porcentaje || 0) || 0;
+  const monto = parseFloat(aj.monto || 0) || 0;
+  const metodo = String(aj.metodo || '').trim();
+  const esDesc = String(aj.sentido || '') === 'descuento' || monto < -0.009;
+  const etiqueta = esDesc ? 'Descuento' : 'Recargo';
+  const pctTxt = pct > 0 ? (' ' + fmt(pct) + '%') : '';
+  const metTxt = metodo ? (' por ' + metodo) : ' por método de pago';
+  const signo = monto < 0 ? '-' : '+';
+  return etiqueta + pctTxt + metTxt + ' (' + signo + '$' + fmt(Math.abs(monto)) + ')';
+}
+
+function actualizarResumenNotaCreditoFormulario(popup, ticket, opciones) {
+  if (!popup) return;
+  const forzar = !opciones || opciones.forzar !== false;
+  const items = leerCantidadesNotaCreditoFormulario(popup);
+  let totalItems = 0;
+  items.forEach(function (it) {
+    totalItems += (parseFloat(it.cantidad) || 0) * (parseFloat(it.precio) || 0);
+  });
+  totalItems = Math.round(totalItems * 100) / 100;
+  const total = totalNotaCreditoConAjuste(ticket, totalItems);
+  const metodos = metodosDisponiblesDevolucionTicket(ticket);
+  if (forzar) {
+    const sugerido = sugerirDevolucionesNc(total, metodos);
+    const porClave = {};
+    sugerido.forEach(function (d) {
+      const id = parseInt(d.id_metodo_pago || 0, 10) || 0;
+      porClave[id > 0 ? ('id:' + id) : ('cod:' + String(d.codigo_metodo || ''))] = d.monto;
+    });
+    popup.querySelectorAll('.nc-dev-monto').forEach(function (inp) {
+      const id = parseInt(inp.getAttribute('data-id-metodo') || 0, 10) || 0;
+      const cod = String(inp.getAttribute('data-codigo') || '');
+      const clave = id > 0 ? ('id:' + id) : ('cod:' + cod);
+      const monto = porClave[clave] || 0;
+      inp.value = monto > 0 ? String(monto) : '0';
+    });
+  }
+
+  const devoluciones = leerDevolucionesNotaCreditoFormulario(popup);
+  let montoCta = 0;
+  let montoCaja = 0;
+  let sumaDev = 0;
+  devoluciones.forEach(function (d) {
+    sumaDev += parseFloat(d.monto) || 0;
+    const met = metodos.find(function (m) {
+      const idM = parseInt(m.id_metodo_pago || 0, 10) || 0;
+      return (idM > 0 && idM === d.id_metodo_pago) || (String(m.codigo_metodo || '') === String(d.codigo_metodo || ''));
+    });
+    if (esMetodoCtaCteNc(met || d)) montoCta += parseFloat(d.monto) || 0;
+    else montoCaja += parseFloat(d.monto) || 0;
+  });
+  sumaDev = Math.round(sumaDev * 100) / 100;
+  montoCta = Math.round(montoCta * 100) / 100;
+  montoCaja = Math.round(montoCaja * 100) / 100;
+
+  const elTotal = popup.querySelector('#nc-total');
+  const elCta = popup.querySelector('#nc-cta');
+  const elCaja = popup.querySelector('#nc-caja');
+  const elSuma = popup.querySelector('#nc-dev-suma');
+  const elAjuste = popup.querySelector('#nc-ajuste');
+  const elItems = popup.querySelector('#nc-items');
+  if (elTotal) elTotal.textContent = '$' + fmt(total);
+  if (elItems) elItems.textContent = '$' + fmt(totalItems);
+  if (elAjuste) {
+    const aj = obtenerAjusteCobroTicket(ticket);
+    const montoAj = Math.round((total - totalItems) * 100) / 100;
+    if (aj && Math.abs(montoAj) >= 0.01) {
+      const esDesc = montoAj < 0;
+      elAjuste.style.display = '';
+      elAjuste.innerHTML = (esDesc ? 'Descuento método de pago: ' : 'Recargo método de pago: ')
+        + '<strong>' + (montoAj < 0 ? '-' : '+') + '$' + fmt(Math.abs(montoAj)) + '</strong>'
+        + (aj.porcentaje ? ' <span style="color:#94a3b8;">(' + fmt(aj.porcentaje) + '%)</span>' : '');
+    } else {
+      elAjuste.style.display = 'none';
+    }
+  }
+  if (elCta) elCta.textContent = '$' + fmt(montoCta);
+  if (elCaja) elCaja.textContent = '$' + fmt(montoCaja);
+  if (elSuma) {
+    const ok = Math.abs(sumaDev - total) <= 0.05;
+    elSuma.textContent = '$' + fmt(sumaDev);
+    elSuma.style.color = ok ? '#86efac' : '#fca5a5';
+  }
+}
+
+async function abrirNotaCreditoVenta(codigoRaw, ticketPrecargado) {
+  if (!turnoActual || !turnoActual.id_turno_caja) {
+    await swalCj({ icon: 'warning', title: 'Abrí un turno', text: 'Necesitás un turno abierto para emitir una nota de crédito.' });
+    return;
+  }
+
+  const codigo = String(codigoRaw || '').trim();
+  let ticket = ticketPrecargado && typeof ticketPrecargado === 'object' ? ticketPrecargado : null;
+  if (!ticket || !ticket.nota_credito) {
+    const res = await api('venta_detalle', { venta_id: codigo || (ticket && ticket.venta_id) || '' });
+    if (!res.success || !res.data) {
+      await swalCj({ icon: 'error', title: 'Venta no encontrada', text: res.error || 'No se pudo cargar la venta.' });
+      return;
+    }
+    ticket = res.data;
+  }
+
+  const ncInfo = ticket.nota_credito || {};
+  if (!ncInfo.puede) {
+    await swalCj({
+      icon: 'info',
+      title: 'No se puede emitir nota de crédito',
+      text: ncInfo.bloqueo || 'Esta venta no tiene mercadería pendiente de devolver.'
+    });
+    return;
+  }
+
+  const itemsNc = Array.isArray(ncInfo.items) ? ncInfo.items.filter(function (it) {
+    return (parseFloat(it.cantidad_disponible || 0) || 0) > 0;
+  }) : [];
+  if (!itemsNc.length) {
+    await swalCj({ icon: 'info', title: 'Sin ítems', text: 'No queda mercadería para devolver en esta venta.' });
+    return;
+  }
+
+  const numero = parseInt(ticket.numero_venta || 0, 10) || 0;
+  const etiqueta = numero > 0 ? ('Venta N° ' + numero) : String(ticket.venta_id || codigo);
+  const ctaDisp = parseFloat(ticket.monto_cta_cte_disponible || 0) || 0;
+  const notasPrevias = Array.isArray(ticket.notas_credito) ? ticket.notas_credito : [];
+  const prevHtml = notasPrevias.length
+    ? `<div style="font-size:11px;color:#fdba74;margin-bottom:8px;">Ya hay ${notasPrevias.length} nota${notasPrevias.length === 1 ? '' : 's'} de crédito. Se acredita solo lo que todavía no se devolvió.</div>`
+    : '';
+  const metodosDev = metodosDisponiblesDevolucionTicket(ticket);
+  const metodosDevHtml = metodosDev.length
+    ? metodosDev.map(function (m) {
+        const id = parseInt(m.id_metodo_pago || 0, 10) || 0;
+        const maxOrig = parseFloat(m.monto_disponible || 0) || 0;
+        const extraEf = !!m.permite_extra_efectivo || esMetodoEfectivoNc(m);
+        const hint = esMetodoCtaCteNc(m)
+          ? `máx. $${fmt(maxOrig)} (baja el saldo)`
+          : (extraEf ? `podés devolver en efectivo aunque se haya cobrado por otro medio` : `máx. cobrado $${fmt(maxOrig)}`);
+        return `<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;">
+          <div style="min-width:0;">
+            <div style="font-weight:700;color:#e2e8f0;">${escapeHtmlTicket(m.nombre_metodo || 'Pago')}</div>
+            <div style="font-size:11px;color:#94a3b8;">${escapeHtmlTicket(hint)}</div>
+          </div>
+          <input type="number" class="nc-dev-monto" min="0" step="0.01" value="0"
+            data-id-metodo="${id}" data-codigo="${escapeHtmlTicket(m.codigo_metodo || '')}"
+            data-nombre="${escapeHtmlTicket(m.nombre_metodo || 'Pago')}"
+            data-max="${maxOrig}" data-extra-efectivo="${extraEf ? '1' : '0'}" data-cta="${esMetodoCtaCteNc(m) ? '1' : '0'}"
+            style="width:110px;text-align:right;padding:4px 6px;border-radius:6px;border:1px solid #475569;background:#0f172a;color:#f8fafc;font-weight:700;" />
+        </div>`;
+      }).join('')
+    : '<div style="font-size:12px;color:#94a3b8;">No hay medios de pago para devolver.</div>';
+
+  const rows = itemsNc.map(function (it) {
+    const max = parseFloat(it.cantidad_disponible || 0) || 0;
+    const unidad = String(it.unidad || '').trim();
+    return `<tr>
+      <td style="padding:6px;border-bottom:1px solid #1f2937;color:#93c5fd;">${escapeHtmlTicket(it.codigo_producto || '')}</td>
+      <td style="padding:6px;border-bottom:1px solid #1f2937;color:#e2e8f0;">${escapeHtmlTicket(it.nombre || 'Producto')}</td>
+      <td style="padding:6px;border-bottom:1px solid #1f2937;color:#94a3b8;text-align:right;">${fmtCantStock(it.cantidad_vendida || 0)}${unidad ? ' ' + escapeHtmlTicket(unidad) : ''}</td>
+      <td style="padding:6px;border-bottom:1px solid #1f2937;text-align:right;">
+        <input type="number" class="nc-cant" data-codigo="${escapeHtmlTicket(it.codigo_producto || '')}" data-max="${max}" data-precio="${parseFloat(it.precio || 0) || 0}"
+          value="${max}" min="0" max="${max}" step="0.001"
+          style="width:88px;text-align:right;padding:4px 6px;border-radius:6px;border:1px solid #475569;background:#0f172a;color:#f8fafc;font-weight:700;" />
+      </td>
+      <td style="padding:6px;border-bottom:1px solid #1f2937;color:#facc15;text-align:right;">$${fmt(it.precio || 0)}</td>
+    </tr>`;
+  }).join('');
+
+  const html = `
+    <div style="text-align:left;">
+      <div style="font-size:12px;color:#94a3b8;margin-bottom:8px;">
+        ${escapeHtmlTicket(etiqueta)} · ${escapeHtmlTicket(ticket.nombre_cliente || 'Mostrador')}
+      </div>
+      ${htmlPagosOriginalesNotaCredito(ticket)}
+      ${prevHtml}
+      <div style="max-height:280px;overflow:auto;border:1px solid #334155;border-radius:8px;margin-bottom:10px;">
+        <table style="width:100%;border-collapse:collapse;font-size:12px;">
+          <thead>
+            <tr style="background:#1f2937;color:#cbd5e1;">
+              <th style="text-align:left;padding:7px 6px;">Cod</th>
+              <th style="text-align:left;padding:7px 6px;">Artículo</th>
+              <th style="text-align:right;padding:7px 6px;">Vendido</th>
+              <th style="text-align:right;padding:7px 6px;">Devolver</th>
+              <th style="text-align:right;padding:7px 6px;">Precio</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
+      <div style="display:flex;gap:8px;margin-bottom:10px;">
+        <button type="button" id="nc-todo" style="background:#334155;border:1px solid #475569;color:#e2e8f0;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;">Devolver todo</button>
+        <button type="button" id="nc-cero" style="background:#334155;border:1px solid #475569;color:#e2e8f0;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;">Vaciar</button>
+      </div>
+      <div style="font-size:12px;color:#cbd5e1;border:1px solid #334155;border-radius:8px;padding:8px;margin-bottom:10px;display:grid;gap:4px;">
+        <div>Subtotal ítems: <strong id="nc-items">$0,00</strong></div>
+        <div id="nc-ajuste" style="display:none;color:#fde68a;"></div>
+        <div>Total a acreditar: <strong id="nc-total" style="color:#facc15;">$0,00</strong></div>
+        <div>Baja cuenta corriente: <strong id="nc-cta">$0,00</strong>${ctaDisp > 0 ? ` <span style="color:#94a3b8;">(máx. $${fmt(ctaDisp)})</span>` : ' <span style="color:#94a3b8;">(esta venta no fue a cta. cte.)</span>'}</div>
+        <div>Devolución en caja / otros medios: <strong id="nc-caja">$0,00</strong></div>
+      </div>
+      <div style="font-size:12px;color:#cbd5e1;border:1px solid #334155;border-radius:8px;padding:8px;margin-bottom:10px;">
+        <div style="font-weight:700;color:#e2e8f0;margin-bottom:6px;">¿Cómo se devuelve?</div>
+        <div style="font-size:11px;color:#94a3b8;margin-bottom:8px;">Se completa solo según cómo se cobró (cta. cte. primero, después los otros medios). Podés pasar el resto a efectivo.</div>
+        <div style="display:grid;gap:8px;">${metodosDevHtml}</div>
+        <div style="margin-top:8px;">Suma asignada: <strong id="nc-dev-suma">$0,00</strong> <span style="color:#94a3b8;">(tiene que coincidir con el total)</span></div>
+      </div>
+      <label style="font-size:12px;color:#94a3b8;">Motivo</label>
+      <input id="nc-motivo" type="text" maxlength="500" placeholder="Ej: mercadería en mal estado / error de carga"
+        style="width:100%;margin-top:4px;padding:8px;border-radius:8px;border:1px solid #475569;background:#0f172a;color:#f8fafc;" />
+    </div>
+  `;
+
+  const conf = await swalCj({
+    title: 'Nota de crédito',
+    html,
+    width: 920,
+    showCancelButton: true,
+    confirmButtonText: 'Confirmar nota de crédito',
+    cancelButtonText: 'Cancelar',
+    confirmButtonColor: '#c2410c',
+    didOpen: function (popup) {
+      const bind = function () { actualizarResumenNotaCreditoFormulario(popup, ticket, { forzar: true }); };
+      popup.querySelectorAll('.nc-cant').forEach(function (inp) {
+        inp.addEventListener('input', bind);
+        inp.addEventListener('change', function () {
+          const max = parseFloat(inp.getAttribute('data-max') || 0) || 0;
+          let v = parseFloat(inp.value || 0) || 0;
+          if (v < 0) v = 0;
+          if (v > max) v = max;
+          inp.value = v;
+          bind();
+        });
+      });
+      popup.querySelectorAll('.nc-dev-monto').forEach(function (inp) {
+        inp.addEventListener('input', function () {
+          actualizarResumenNotaCreditoFormulario(popup, ticket, { forzar: false });
+        });
+        inp.addEventListener('change', function () {
+          let v = parseFloat(inp.value || 0) || 0;
+          if (v < 0) v = 0;
+          const extra = inp.getAttribute('data-extra-efectivo') === '1';
+          const esCta = inp.getAttribute('data-cta') === '1';
+          const max = parseFloat(inp.getAttribute('data-max') || 0) || 0;
+          if (!extra && max >= 0 && v > max + 0.001) v = max;
+          inp.value = Math.round(v * 100) / 100;
+          actualizarResumenNotaCreditoFormulario(popup, ticket, { forzar: false });
+        });
+      });
+      const btnTodo = popup.querySelector('#nc-todo');
+      const btnCero = popup.querySelector('#nc-cero');
+      if (btnTodo) {
+        btnTodo.addEventListener('click', function () {
+          popup.querySelectorAll('.nc-cant').forEach(function (inp) {
+            inp.value = inp.getAttribute('data-max') || '0';
+          });
+          bind();
+        });
+      }
+      if (btnCero) {
+        btnCero.addEventListener('click', function () {
+          popup.querySelectorAll('.nc-cant').forEach(function (inp) { inp.value = '0'; });
+          bind();
+        });
+      }
+      bind();
+    },
+    preConfirm: function () {
+      const popup = Swal.getPopup();
+      const motivo = String((popup.querySelector('#nc-motivo') || {}).value || '').trim();
+      if (!motivo) {
+        Swal.showValidationMessage('Indicá un motivo');
+        return false;
+      }
+      const items = leerCantidadesNotaCreditoFormulario(popup).filter(function (it) {
+        return (parseFloat(it.cantidad) || 0) > 0;
+      });
+      if (!items.length) {
+        Swal.showValidationMessage('Indicá al menos una cantidad a devolver');
+        return false;
+      }
+      let total = 0;
+      items.forEach(function (it) {
+        total += (parseFloat(it.cantidad) || 0) * (parseFloat(it.precio) || 0);
+      });
+      total = totalNotaCreditoConAjuste(ticket, Math.round(total * 100) / 100);
+      const devoluciones = leerDevolucionesNotaCreditoFormulario(popup);
+      let sumaDev = 0;
+      devoluciones.forEach(function (d) { sumaDev += parseFloat(d.monto) || 0; });
+      sumaDev = Math.round(sumaDev * 100) / 100;
+      if (Math.abs(sumaDev - total) > 0.05) {
+        Swal.showValidationMessage('La suma de los medios de devolución tiene que coincidir con el total a acreditar');
+        return false;
+      }
+      return { motivo: motivo, items: items, devoluciones: devoluciones };
+    }
+  });
+
+  if (!conf.isConfirmed || !conf.value) return;
+
+  const payloadItems = conf.value.items.map(function (it) {
+    return { codigo_producto: it.codigo_producto, cantidad: it.cantidad };
+  });
+  const resNc = await api('nota_credito_venta', {
+    venta_id: ticket.venta_id || codigo,
+    id_turno_caja: turnoActual.id_turno_caja,
+    id_cajero: CAJERO_ACTUAL.id,
+    nombre_cajero: turnoActual.nombre_cajero || CAJERO_ACTUAL.nombre,
+    motivo: conf.value.motivo,
+    items: payloadItems,
+    devoluciones: (conf.value.devoluciones || []).map(function (d) {
+      return { id_metodo_pago: d.id_metodo_pago, codigo_metodo: d.codigo_metodo, monto: d.monto };
+    })
+  }, 'POST');
+
+  if (!resNc.success) {
+    await swalCj({ icon: 'error', title: 'No se pudo emitir', text: resNc.error || 'Intentá de nuevo.' });
+    return;
+  }
+
+  const dataNc = resNc.data || {};
+  const stockHtml = armarResumenStockHtml(dataNc.stock_restaurado || []);
+  const devsNc = Array.isArray(dataNc.devoluciones) ? dataNc.devoluciones : [];
+  let msg = `Nota de crédito #${parseInt(dataNc.id_nota_credito || 0, 10) || '-'} por <strong>$${fmt(dataNc.total || 0)}</strong>.`;
+  if (devsNc.length) {
+    msg += '<br>' + devsNc.map(function (d) {
+      const nombre = escapeHtmlTicket(d.nombre_metodo || (d.es_cta_cte ? 'Cuenta corriente' : 'Caja'));
+      return `Devolución ${nombre}: <strong>$${fmt(d.monto || 0)}</strong>`;
+    }).join('<br>');
+  } else {
+    if ((parseFloat(dataNc.monto_cta_cte || 0) || 0) > 0) {
+      msg += `<br>Cuenta corriente: se bajó <strong>$${fmt(dataNc.monto_cta_cte || 0)}</strong>`;
+      if (dataNc.saldo_cta_cte_nuevo !== null && dataNc.saldo_cta_cte_nuevo !== undefined) {
+        msg += ` · Nuevo saldo <strong>$${fmt(dataNc.saldo_cta_cte_nuevo)}</strong>`;
+      }
+      msg += '.';
+    }
+    if ((parseFloat(dataNc.monto_caja || 0) || 0) > 0) {
+      msg += `<br>Devolución en caja: <strong>$${fmt(dataNc.monto_caja || 0)}</strong> (egreso del turno).`;
+    }
+  }
+  if (devsNc.length && dataNc.saldo_cta_cte_nuevo !== null && dataNc.saldo_cta_cte_nuevo !== undefined && (parseFloat(dataNc.monto_cta_cte || 0) || 0) > 0) {
+    msg += `<br>Nuevo saldo cta. cte.: <strong>$${fmt(dataNc.saldo_cta_cte_nuevo)}</strong>.`;
+  }
+  if (stockHtml) {
+    msg += `<br><div style="margin-top:8px;text-align:left"><div style="font-size:11px;color:#8b95a8;margin-bottom:4px;">Stock devuelto:</div>${stockHtml}</div>`;
+  }
+
+  await swalCj({ icon: 'success', title: 'Nota de crédito emitida', html: msg, confirmButtonText: 'Ver ticket actualizado' });
+  cargarEstadoTurno();
+  const resTicketNc = await api('venta_detalle', { venta_id: dataNc.venta_id || ticket.venta_id || codigo });
+  if (resTicketNc.success && resTicketNc.data) {
+    await mostrarTicketVentaCobrada(resTicketNc.data);
+  }
 }
 
 async function obtenerDetalleLoteIngreso(idLote, idProveedor = 0) {
@@ -4733,13 +5472,70 @@ function prepararItemsTicketVenta(items) {
     const cantidad = parseFloat(it.cantidad || 0) || 0;
     const precio = parseFloat(it.precio || it.precio_unitario || 0) || 0;
     const subtotal = parseFloat(it.subtotal || it.totalLinea || (cantidad * precio) || 0) || 0;
-    return { codigo, nombre, cantidad, precio, subtotal };
+    const cantOrig = parseFloat(it.cantidad_original || 0) || 0;
+    const cantNc = parseFloat(it.cantidad_acreditada || 0) || 0;
+    return { codigo, nombre, cantidad, precio, subtotal, cantidad_original: cantOrig, cantidad_acreditada: cantNc };
   });
 }
 
+function itemsParaTicketVenta(ticket) {
+  if (Array.isArray(ticket && ticket.activos_netos)) {
+    return prepararItemsTicketVenta(ticket.activos_netos);
+  }
+  return prepararItemsTicketVenta(ticket && ticket.activos ? ticket.activos : []);
+}
+
+function etiquetaPagoTicket(p) {
+  const nombre = String((p && (p.nombre_metodo || p.metodo || p.codigo_metodo)) || '').trim();
+  return nombre !== '' && nombre !== '-' ? nombre : 'Pago';
+}
+
+function htmlPagosTicketPantalla(pagos, titulo) {
+  const list = Array.isArray(pagos) ? pagos : [];
+  if (!list.length) return '';
+  return `<div>
+    ${titulo ? `<div style="font-size:11px;color:#8b95a8;margin-bottom:4px;">${titulo}</div>` : ''}
+    ${list.map(function (p) {
+      const ref = String(p.referencia || '').trim();
+      const compId = parseInt(p.id_comprobante_pago || 0, 10) || 0;
+      const compTxt = compId > 0 ? ` · Comp #${compId}` : '';
+      return `<div style="font-size:12px;color:#cbd5e1;">${escapeHtmlTicket(etiquetaPagoTicket(p))}: <strong>$${fmt(p.monto)}</strong>${ref ? ` · Ref: ${escapeHtmlTicket(ref)}` : ''}${compTxt}</div>`;
+    }).join('')}
+  </div>`;
+}
+
+function htmlNotasCreditoTicketPantalla(ticket) {
+  const notas = Array.isArray(ticket && ticket.notas_credito) ? ticket.notas_credito : [];
+  if (!notas.length) return '';
+  return `<div style="font-size:12px;color:#fdba74;border:1px solid #9a3412;border-radius:8px;padding:8px;">
+    ${notas.map(function (nc) {
+      const itemsNc = Array.isArray(nc.items) ? nc.items : [];
+      const itemsTxt = itemsNc.length
+        ? itemsNc.map(function (it) {
+            return `${escapeHtmlTicket(it.nombre || it.codigo_producto || 'Ítem')} × ${fmtCantStock(it.cantidad || 0)}`;
+          }).join(' · ')
+        : '';
+      const devs = Array.isArray(nc.devoluciones) ? nc.devoluciones : [];
+      const devTxt = devs.length
+        ? '<br>' + devs.map(function (d) {
+            return `Dev. ${escapeHtmlTicket(d.nombre_metodo || 'Pago')}: $${fmt(d.monto || 0)}`;
+          }).join(' · ')
+        : '';
+      const ajusteNc = parseFloat(nc.monto_ajuste || 0) || 0;
+      const ajusteTxt = Math.abs(ajusteNc) >= 0.01
+        ? `<br>${ajusteNc < 0 ? 'Descuento' : 'Recargo'} método de pago: ${ajusteNc < 0 ? '-' : '+'}$${fmt(Math.abs(ajusteNc))}`
+        : '';
+      return `NC #${parseInt(nc.id_nota_credito || 0, 10) || '-'} · $${fmt(nc.total || 0)}${nc.motivo ? ' · ' + escapeHtmlTicket(nc.motivo) : ''}${itemsTxt ? '<br>' + itemsTxt : ''}${ajusteTxt}${devTxt}`;
+    }).join('<div style="height:6px;"></div>')}
+  </div>`;
+}
+
 async function mostrarTicketVentaCobrada(ticket) {
-  const items = prepararItemsTicketVenta(ticket.activos || []);
-  const pagos = Array.isArray(ticket.pagos) ? ticket.pagos : [];
+  const hayNc = Array.isArray(ticket.notas_credito) && ticket.notas_credito.length > 0;
+  const items = itemsParaTicketVenta(ticket);
+  const pagosOrig = Array.isArray(ticket.pagos) ? ticket.pagos : [];
+  const pagosNetos = Array.isArray(ticket.pagos_netos) ? ticket.pagos_netos : pagosOrig;
+  const pagos = hayNc ? pagosNetos : pagosOrig;
   const comprobantes = Array.isArray(ticket.comprobantes_asociados) ? ticket.comprobantes_asociados : [];
   const modoVenta = normalizarModoVentaTicket(ticket.modo_venta, ticket.id_cliente);
   const esMayorista = modoVenta === 'mayorista';
@@ -4752,18 +5548,24 @@ async function mostrarTicketVentaCobrada(ticket) {
   const saldoCtaCteNuevo = ticket.saldo_cta_cte_nuevo !== null && ticket.saldo_cta_cte_nuevo !== undefined
     ? (parseFloat(ticket.saldo_cta_cte_nuevo) || 0)
     : (parseFloat(clienteEstado?.saldoCtaCte || 0) || 0);
+  const totalOriginal = parseFloat(ticket.total_original != null ? ticket.total_original : ticket.total || 0) || 0;
+  const totalNc = parseFloat(ticket.total_notas_credito || 0) || 0;
+  const totalNeto = ticket.total_neto != null ? (parseFloat(ticket.total_neto) || 0) : Math.max(0, Math.round((totalOriginal - totalNc) * 100) / 100);
   const totalPagos = pagos.reduce(function (acc, p) { return acc + (parseFloat(p.monto || 0) || 0); }, 0);
   const rowsHtml = items.length
     ? items.map(function (it) {
+        const ncHint = (parseFloat(it.cantidad_acreditada || 0) || 0) > 0
+          ? ` <span style="color:#fdba74;font-size:10px;">(orig. ${fmtCantStock(it.cantidad_original || 0)})</span>`
+          : '';
         return `<tr>
           <td style="padding:6px 6px;border-bottom:1px solid #1f2937;color:#93c5fd;">${escapeHtmlTicket(it.codigo)}</td>
           <td style="padding:6px 6px;border-bottom:1px solid #1f2937;color:#e2e8f0;">${escapeHtmlTicket(it.nombre)}</td>
-          <td style="padding:6px 6px;border-bottom:1px solid #1f2937;color:#f8fafc;text-align:right;">${fmtCantStock(it.cantidad)}</td>
+          <td style="padding:6px 6px;border-bottom:1px solid #1f2937;color:#f8fafc;text-align:right;">${fmtCantStock(it.cantidad)}${ncHint}</td>
           <td style="padding:6px 6px;border-bottom:1px solid #1f2937;color:#f8fafc;text-align:right;">$${fmt(it.precio)}</td>
           <td style="padding:6px 6px;border-bottom:1px solid #1f2937;color:#facc15;text-align:right;font-weight:700;">$${fmt(it.subtotal)}</td>
         </tr>`;
       }).join('')
-    : '<tr><td colspan="5" style="padding:8px;color:#94a3b8;">Sin ítems</td></tr>';
+    : `<tr><td colspan="5" style="padding:8px;color:#94a3b8;">${hayNc ? 'Sin ítems pendientes (todo acreditado)' : 'Sin ítems'}</td></tr>`;
 
   const pagosHtml = ticketReparto
     ? `<div style="font-size:12px;color:#cbd5e1;border:1px solid #334155;border-radius:8px;padding:8px;display:grid;gap:4px;">
@@ -4774,26 +5576,26 @@ async function mostrarTicketVentaCobrada(ticket) {
         ${ticketReparto.forma_cobro === 'cuenta_corriente' && ticketReparto.saldo_cta_cte_anterior !== null && ticketReparto.saldo_cta_cte_anterior !== undefined ? `<div><strong>Saldo actual cta. cte.:</strong> $${fmt(ticketReparto.saldo_cta_cte_anterior || 0)}</div><div><strong>Nuevo saldo:</strong> $${fmt(ticketReparto.saldo_cta_cte_nuevo || 0)}</div>` : ''}
         ${ticketReparto.nota ? `<div><strong>Nota:</strong> ${escapeHtmlTicket(ticketReparto.nota)}</div>` : ''}
       </div>`
-    : pagos.length
-    ? pagos.map(function (p) {
-        const ref = String(p.referencia || '').trim();
-        const compId = parseInt(p.id_comprobante_pago || 0, 10) || 0;
-        const compTxt = compId > 0 ? ` · Comp #${compId}` : '';
-        return `<div style="font-size:12px;color:#cbd5e1;">Pago: <strong>$${fmt(p.monto)}</strong>${ref ? ` · Ref: ${escapeHtmlTicket(ref)}` : ''}${compTxt}</div>`;
-      }).join('')
-    : '<div style="font-size:12px;color:#94a3b8;">Sin pagos registrados</div>';
+    : (hayNc
+      ? (htmlPagosTicketPantalla(pagosOrig, 'Pagos originales') + htmlPagosTicketPantalla(ticket.devoluciones || [], 'Devoluciones') + htmlPagosTicketPantalla(pagosNetos, 'Pagos netos'))
+      : (pagosOrig.length ? htmlPagosTicketPantalla(pagosOrig, '') : '<div style="font-size:12px;color:#94a3b8;">Sin pagos registrados</div>'));
   const comprobantesHtml = armarResumenComprobantesHtml(comprobantes, 8);
   const transferenciasHtml = armarResumenTransferenciasHtml(ticket.transferencias_asociadas || [], 8);
+  const notasCreditoHtml = htmlNotasCreditoTicketPantalla(ticket);
+  const ncInfoTicket = ticket.nota_credito || {};
+  const puedeNcTicket = !ticketReparto && (ncInfoTicket.puede === true || (String(ticket.estado_cobro || '') === 'pagado' && ncInfoTicket.puede !== false));
 
   const estadoCobroLabel = ticketReparto
     ? (ticketReparto.forma_cobro === 'cuenta_corriente' ? 'Entrega por cuenta corriente' : 'A cobrar por chofer')
-    : String(ticket.estado_cobro || 'pagado');
+    : (hayNc && totalNeto <= 0.001 ? 'Acreditada' : String(ticket.estado_cobro || 'pagado'));
 
   const resumenTotalesHtml = ticketReparto
     ? `Total venta: <strong>$${fmt(ticket.total || 0)}</strong>${parseFloat(ticket.saldo_pendiente || 0) > 0 ? ` · Cobro al entregar: <strong>$${fmt(ticketReparto.monto_cobrar || ticket.saldo_pendiente || 0)}</strong>` : ''}`
-    : `Total venta: <strong>$${fmt(ticket.total || 0)}</strong> · Pagado ahora: <strong>$${fmt(totalPagos)}</strong>
+    : (hayNc
+      ? `Total original: <strong>$${fmt(totalOriginal)}</strong> · Notas de crédito: <strong>$${fmt(totalNc)}</strong> · Total neto: <strong>$${fmt(totalNeto)}</strong>`
+      : `Total venta: <strong>$${fmt(ticket.total || 0)}</strong> · Pagado ahora: <strong>$${fmt(totalPagos)}</strong>
         ${parseFloat(ticket.vuelto || 0) > 0 ? ` · Vuelto: <strong>$${fmt(ticket.vuelto || 0)}</strong>` : ''}
-        ${parseFloat(ticket.saldo_pendiente || 0) > 0 ? ` · Saldo pendiente: <strong>$${fmt(ticket.saldo_pendiente || 0)}</strong>` : ''}`;
+        ${parseFloat(ticket.saldo_pendiente || 0) > 0 ? ` · Saldo pendiente: <strong>$${fmt(ticket.saldo_pendiente || 0)}</strong>` : ''}`);
 
   const html = `
     <div style="text-align:left;display:flex;flex-direction:column;gap:8px;">
@@ -4827,6 +5629,7 @@ async function mostrarTicketVentaCobrada(ticket) {
       <div>${pagosHtml}</div>
       ${comprobantesHtml ? `<div><div style="font-size:11px;color:#8b95a8;margin-bottom:4px;">Comprobantes asociados:</div>${comprobantesHtml}</div>` : ''}
       ${transferenciasHtml ? `<div><div style="font-size:11px;color:#8b95a8;margin-bottom:4px;">Transferencias asociadas:</div>${transferenciasHtml}</div>` : ''}
+      ${notasCreditoHtml}
     </div>
   `;
 
@@ -4835,9 +5638,17 @@ async function mostrarTicketVentaCobrada(ticket) {
     html,
     width: 920,
     showCancelButton: true,
+    showDenyButton: puedeNcTicket,
     confirmButtonText: 'Imprimir 80mm',
+    denyButtonText: 'Nota de crédito',
+    denyButtonColor: '#c2410c',
     cancelButtonText: 'Cerrar'
   });
+
+  if (r.isDenied) {
+    await abrirNotaCreditoVenta(ticket.venta_id || ticket.numero_venta, ticket);
+    return;
+  }
 
   if (r.isConfirmed) {
     imprimirTicketVenta80mm(ticket, items, pagos, esMayorista, clienteEstado, montoCtaCte, saldoCtaCteAnterior, saldoCtaCteNuevo);
@@ -4846,6 +5657,10 @@ async function mostrarTicketVentaCobrada(ticket) {
 
 function imprimirTicketVenta80mm(ticket, items, pagos, esMayorista, clienteEstado, montoCtaCte, saldoCtaCteAnterior, saldoCtaCteNuevo) {
   const ticketReparto = ticket && ticket.ticket_contexto === 'reparto' ? (ticket.ticket_reparto || {}) : null;
+  const hayNc = Array.isArray(ticket && ticket.notas_credito) && ticket.notas_credito.length > 0;
+  const totalOriginal = parseFloat(ticket.total_original != null ? ticket.total_original : ticket.total || 0) || 0;
+  const totalNc = parseFloat(ticket.total_notas_credito || 0) || 0;
+  const totalNeto = ticket.total_neto != null ? (parseFloat(ticket.total_neto) || 0) : Math.max(0, Math.round((totalOriginal - totalNc) * 100) / 100);
   const lineas = (Array.isArray(items) ? items : []).map(function (it) {
     return `
       <div class="row item-top"><span>${escapeHtmlTicket(it.codigo)}</span><span>${fmtCantStock(it.cantidad)}</span></div>
@@ -4857,8 +5672,32 @@ function imprimirTicketVenta80mm(ticket, items, pagos, esMayorista, clienteEstad
 
   const pagosHtml = (Array.isArray(pagos) ? pagos : []).map(function (p) {
     const ref = String(p.referencia || '').trim();
-    return `<div class="row"><span>Pago</span><span>$${fmt(p.monto)}</span></div>${ref ? `<div class="item-meta">Ref: ${escapeHtmlTicket(ref)}</div>` : ''}`;
+    return `<div class="row"><span>${escapeHtmlTicket(etiquetaPagoTicket(p))}</span><span>$${fmt(p.monto)}</span></div>${ref ? `<div class="item-meta">Ref: ${escapeHtmlTicket(ref)}</div>` : ''}`;
   }).join('');
+
+  const pagosOrigHtml = hayNc
+    ? (Array.isArray(ticket.pagos) ? ticket.pagos : []).map(function (p) {
+        return `<div class="row"><span>${escapeHtmlTicket(etiquetaPagoTicket(p))}</span><span>$${fmt(p.monto)}</span></div>`;
+      }).join('')
+    : '';
+  const devolucionesHtml = hayNc
+    ? (Array.isArray(ticket.devoluciones) ? ticket.devoluciones : []).map(function (d) {
+        return `<div class="row"><span>Dev. ${escapeHtmlTicket(d.nombre_metodo || etiquetaPagoTicket(d))}</span><span>-$${fmt(d.monto)}</span></div>`;
+      }).join('')
+    : '';
+  const notasHtml = hayNc
+    ? ticket.notas_credito.map(function (nc) {
+        const itemsNc = Array.isArray(nc.items) ? nc.items : [];
+        const itemsTxt = itemsNc.map(function (it) {
+          return `<div class="item-meta">${escapeHtmlTicket(it.nombre || it.codigo_producto || 'Ítem')} x ${fmtCantStock(it.cantidad || 0)}</div>`;
+        }).join('');
+        const ajusteNc = parseFloat(nc.monto_ajuste || 0) || 0;
+        const ajusteTxt = Math.abs(ajusteNc) >= 0.01
+          ? `<div class="item-meta">${ajusteNc < 0 ? 'Desc.' : 'Recargo'} ${ajusteNc < 0 ? '-' : '+'}$${fmt(Math.abs(ajusteNc))}</div>`
+          : '';
+        return `<div class="row"><span>NC #${parseInt(nc.id_nota_credito || 0, 10) || '-'}</span><span>-$${fmt(nc.total || 0)}</span></div>${nc.motivo ? `<div class="item-meta">${escapeHtmlTicket(nc.motivo)}</div>` : ''}${itemsTxt}${ajusteTxt}`;
+      }).join('')
+    : '';
 
   const bloqueRepartoHtml = ticketReparto ? `
     <div><strong>Chofer:</strong> ${escapeHtmlTicket(ticketReparto.chofer_nombre || 'Chofer')}</div>
@@ -4907,7 +5746,7 @@ function imprimirTicketVenta80mm(ticket, items, pagos, esMayorista, clienteEstad
 </head>
 <body>
   <div class="wrap">
-    <div class="center title">${ticketReparto ? 'TICKET REPARTO' : `TICKET ${esMayorista ? 'MAYORISTA' : 'MINORISTA'}`}</div>
+    <div class="center title">${ticketReparto ? 'TICKET REPARTO' : (hayNc && totalNeto <= 0.001 ? 'TICKET NC' : `TICKET ${esMayorista ? 'MAYORISTA' : 'MINORISTA'}`)}</div>
     <div class="center">Venta ${ticket.numero_venta ? 'N° ' + ticket.numero_venta : ticket.venta_id}</div>
     <div class="center muted">${new Date(ticket.created_at || Date.now()).toLocaleString('es-AR')}</div>
     <div class="sep"></div>
@@ -4916,11 +5755,11 @@ function imprimirTicketVenta80mm(ticket, items, pagos, esMayorista, clienteEstad
     ${esMayorista && clienteEstado ? `<div><strong>${escapeHtmlTicket(normalizarTextoVisible(clienteEstado.estadoTexto || 'Cuenta corriente'))}</strong></div><div><strong>Saldo actual:</strong> $${fmt(saldoCtaCteAnterior)}</div>${montoCtaCte > 0 ? `<div><strong>Nuevo saldo:</strong> $${fmt(saldoCtaCteNuevo)}</div>` : ''}` : ''}
     <div class="sep"></div>
     ${bloqueRepartoHtml}
-    ${lineas || '<div>Sin ítems</div>'}
-    <div class="row"><strong>Total</strong><strong>$${fmt(ticket.total || 0)}</strong></div>
-    ${(Array.isArray(pagos) && pagos.length) ? `<div class="sep"></div>${pagosHtml}` : ''}
+    ${lineas || '<div>Sin ítems</div><div class="sep"></div>'}
+    ${hayNc ? `<div class="row"><span>Total orig.</span><span>$${fmt(totalOriginal)}</span></div>${notasHtml}<div class="row"><strong>Total neto</strong><strong>$${fmt(totalNeto)}</strong></div>` : `<div class="row"><strong>Total</strong><strong>$${fmt(ticket.total || 0)}</strong></div>`}
+    ${(pagosOrigHtml || pagosHtml) ? `<div class="sep"></div>${hayNc ? pagosOrigHtml + devolucionesHtml + (pagosHtml ? `<div class="item-meta">Pagos netos</div>${pagosHtml}` : '') : pagosHtml}` : ''}
     ${parseFloat(ticket.vuelto || 0) > 0 ? `<div class="row"><strong>Vuelto</strong><strong>$${fmt(ticket.vuelto || 0)}</strong></div>` : ''}
-    ${parseFloat(ticket.saldo_pendiente || 0) > 0 ? `<div class="row"><strong>Saldo pend.</strong><strong>$${fmt(ticket.saldo_pendiente || 0)}</strong></div>` : ''}
+    ${parseFloat(ticket.saldo_pendiente || 0) > 0 && !hayNc ? `<div class="row"><strong>Saldo pend.</strong><strong>$${fmt(ticket.saldo_pendiente || 0)}</strong></div>` : ''}
   </div>
 </body>
 </html>`;
@@ -7636,6 +8475,9 @@ async function crearVentaDirecta() {
 
 // ── Arranque ──────────────────────────────────────────────────
 init();
+document.body.classList.add('sidebar-collapse', 'cajero-compact');
+var _sbCajero = document.getElementById('main-sidebar');
+if (_sbCajero) _sbCajero.classList.add('sidebar-no-expand');
 
 // ── Modal nuevo lote manual: Enter navigation + producto search ────────────
 document.addEventListener('DOMContentLoaded', function () {
