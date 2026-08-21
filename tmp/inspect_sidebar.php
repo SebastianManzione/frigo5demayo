@@ -1,5 +1,6 @@
 <?php
-$pdo = new PDO('mysql:host=localhost;dbname=frigo5demayo;charset=utf8mb4', 'root', '');
+require_once dirname(__DIR__) . '/config_db_runtime.php';
+$pdo = frigoDbRuntimePdo();
 $cols = $pdo->query('DESCRIBE items_sidebar_sub')->fetchAll(PDO::FETCH_ASSOC);
 foreach($cols as $c) echo $c['Field'].' ['.$c['Type'].']'."\n";
 echo "\n--- muestra ---\n";

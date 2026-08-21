@@ -1,0 +1,919 @@
+# Reporte de portabilidad entre clientes
+
+- Fecha: 2026-05-21 17:19:51
+- Origen: C:\xampp\htdocs\frigo5demayo
+- Destino: C:\xampp\htdocs\sistemaxpollo
+
+## Resumen
+
+- Archivos solo en origen: 254
+- Archivos solo en destino: 457
+- Archivos compartidos con diferencias: 101
+- Candidatos de migraciÃ³n: 61
+
+## Bloque AFIP_MP_COMPROBANTES
+
+- deploy_integracion_afip_mp.ps1 | origen=si | destino=si | estado=distinto
+
+## Bloque BALMANZ_CAJA_CARRITO
+
+- balmanz/.htaccess | origen=si | destino=si | estado=distinto
+- balmanz/.instructions.md | origen=si | destino=si | estado=distinto
+- balmanz/api_caja.php | origen=si | destino=si | estado=distinto
+- balmanz/balanza_daemon_b2.ps1 | origen=si | destino=si | estado=distinto
+- balmanz/caja.css | origen=si | destino=si | estado=distinto
+- balmanz/caja.js | origen=si | destino=si | estado=distinto
+- balmanz/caja.php | origen=si | destino=si | estado=distinto
+- balmanz/config_servidor.local.json | origen=si | destino=si | estado=distinto
+- balmanz/config_servidor.php | origen=si | destino=si | estado=distinto
+- balmanz/debug_balanza.php | origen=si | destino=si | estado=distinto
+- balmanz/display_cliente.php | origen=si | destino=si | estado=distinto
+- balmanz/extraer_sql_server.php | origen=si | destino=si | estado=distinto
+- balmanz/fix_balanza2.ps1 | origen=si | destino=si | estado=distinto
+- balmanz/iniciar_balanza_2.ps1 | origen=si | destino=si | estado=distinto
+- balmanz/iniciar_balmanz_kiosco.ps1 | origen=si | destino=si | estado=distinto
+- balmanz/iniciar_balmanz_kiosco_1_monitor.ps1 | origen=si | destino=si | estado=distinto
+- balmanz/LEER_PRIMERO_Puerto_B1.txt | origen=si | destino=si | estado=distinto
+- balmanz/reiniciar_balanzas.ps1 | origen=si | destino=si | estado=distinto
+- balmanz/restaurar_bak.ps1 | origen=si | destino=si | estado=distinto
+- balmanz/scan_balanza_protocol.bat | origen=si | destino=si | estado=distinto
+- balmanz/scan_balanza_protocol.ps1 | origen=si | destino=si | estado=distinto
+- balmanz_config.json | origen=si | destino=si | estado=distinto
+- cajero.php | origen=si | destino=si | estado=distinto
+- carrito.php | origen=si | destino=si | estado=distinto
+- checkout.php | origen=si | destino=si | estado=distinto
+- config_balmanz.php | origen=si | destino=si | estado=distinto
+- configuracion_balmanz.php | origen=si | destino=si | estado=distinto
+- sistema/cajero.php | origen=si | destino=si | estado=distinto
+- sistema/carritos_cerrados.php | origen=si | destino=si | estado=distinto
+- sistema/clases/carrito.php | origen=si | destino=si | estado=distinto
+- tmp_balmanz_panel_central.png | origen=si | destino=no | estado=solo_origen
+
+## Bloque CTACTE_PROVEEDORES
+
+- @@@quilomb/importar_proveedores_txt.php | origen=si | destino=si | estado=distinto
+- sistema/ajax_precios_proveedor.php | origen=si | destino=si | estado=distinto
+- sistema/ajax_proveedor_lote_detalle.php | origen=si | destino=no | estado=solo_origen
+- sistema/ajax_proveedor_movimientos.php | origen=si | destino=no | estado=solo_origen
+- sistema/ctaCte.php | origen=si | destino=si | estado=distinto
+- sistema/ctaCte_proveedor.php | origen=si | destino=si | estado=distinto
+- sistema/proveedores.php | origen=si | destino=si | estado=distinto
+- tmp_check_ctacte_table.php | origen=si | destino=si | estado=distinto
+- tmp_verificar_ctacte.php | origen=si | destino=si | estado=distinto
+
+## Bloque INFRA_CONFIG
+
+- config_db_runtime.php | origen=si | destino=no | estado=solo_origen
+- sistema/clases/config.php | origen=si | destino=si | estado=distinto
+- sistema/config.php | origen=si | destino=si | estado=distinto
+
+## Bloque MENU_SIDEBAR
+
+- sidebar_sync.sql | origen=si | destino=si | estado=distinto
+- sistema/inc/mainSidebar.php | origen=si | destino=si | estado=distinto
+
+## Bloque OTROS
+
+- ejecutar_migraciones.php | origen=si | destino=si | estado=distinto
+- sistema/ejecutar_migracion_caja_movimientos.php | origen=si | destino=si | estado=distinto
+- sistema/migrations/crear_pedidos_preparacion.php | origen=si | destino=si | estado=distinto
+
+## Bloque REPARTO_CHOFERES
+
+- sistema/choferes.php | origen=si | destino=no | estado=solo_origen
+- sistema/conductor_alta.php | origen=si | destino=si | estado=distinto
+- sistema/conductor_ventas_mobile.php | origen=si | destino=si | estado=distinto
+- sistema/consulta_ventas_conductor.php | origen=si | destino=si | estado=distinto
+- sistema/inc/choferes_reparto.php | origen=si | destino=no | estado=solo_origen
+- sistema/rendicion_chofer.php | origen=si | destino=no | estado=solo_origen
+- sistema/vehiculo_generar_link.php | origen=si | destino=si | estado=distinto
+- sistema/vehiculo_movimientos.php | origen=si | destino=si | estado=distinto
+- sistema/vehiculos.php | origen=si | destino=si | estado=distinto
+
+## Bloque STOCK_MERCADERIA
+
+- balmanz/ingreso_stock.php | origen=si | destino=si | estado=distinto
+- sistema/clases/stockUbicaciones.php | origen=si | destino=si | estado=distinto
+- sistema/trazabilidad_stock.php | origen=si | destino=no | estado=solo_origen
+
+## Solo en origen
+
+- comparar_repos_mejoras.ps1
+- config_db_runtime.php
+- docs/manual_sistema.html
+- docs/PORTAR_MEJORAS_A_SISTEMAXPOLLO.md
+- producto_foto/101779106551565_img0.png
+- producto_foto/1051779208698392_img0.png
+- producto_foto/111779106598159_img0.png
+- producto_foto/1141779196339838_img0.png
+- producto_foto/1151779112744445_img0.png
+- producto_foto/1161779112860132_img0.png
+- producto_foto/1171779199961838_img0.png
+- producto_foto/11779126347925_img0.png
+- producto_foto/1181779113074900_img0.png
+- producto_foto/1191779113147002_img0.png
+- producto_foto/1201779113241628_img0.png
+- producto_foto/1211779113318238_img0.png
+- producto_foto/121779106637375_img0.png
+- producto_foto/1221779113389005_img0.png
+- producto_foto/1231779113450027_img0.png
+- producto_foto/1241779113477830_img0.png
+- producto_foto/1251779113557480_img0.png
+- producto_foto/1261779113622739_img0.png
+- producto_foto/1271779113705660_img0.png
+- producto_foto/1291779113785965_img0.png
+- producto_foto/1311779113941118_img0.png
+- producto_foto/131779106686234_img0.png
+- producto_foto/1331779114012856_img0.png
+- producto_foto/1351779114234762_img0.png
+- producto_foto/1371779114323492_img0.png
+- producto_foto/141779106730648_img0.png
+- producto_foto/1421779114449222_img0.png
+- producto_foto/1471779114602474_img0.png
+- producto_foto/1491779114797549_img0.png
+- producto_foto/1501779114866302_img0.png
+- producto_foto/1511779114926431_img0.png
+- producto_foto/151779106809535_img0.png
+- producto_foto/1541779115160116_img0.png
+- producto_foto/1551779114932319_img0.png
+- producto_foto/1561779114974613_img0.png
+- producto_foto/1571779115402357_img0.png
+- producto_foto/1581779115707747_img0.png
+- producto_foto/1591779115975403_img0.png
+- producto_foto/1601779116068955_img0.png
+- producto_foto/1611779116171276_img0.png
+- producto_foto/161779107027193_img0.png
+- producto_foto/1621779116227370_img0.png
+- producto_foto/1631779116292502_img0.png
+- producto_foto/1641779199941457_img0.png
+- producto_foto/1651779116455772_img0.png
+- producto_foto/1661779116545236_img0.png
+- producto_foto/1671779116594701_img0.png
+- producto_foto/1691779116760589_img0.png
+- producto_foto/1701779116804278_img0.png
+- producto_foto/1711779116860718_img0.png
+- producto_foto/171779107105420_img0.png
+- producto_foto/1721779117242614_img0.png
+- producto_foto/1731779117352013_img0.png
+- producto_foto/1741779117434973_img0.png
+- producto_foto/1751779117504729_img0.png
+- producto_foto/1761779117597209_img0.png
+- producto_foto/1771779117652112_img0.png
+- producto_foto/1781779118395678_img0.png
+- producto_foto/1791779118485997_img0.png
+- producto_foto/1801779196398308_img0.png
+- producto_foto/181779107406569_img0.png
+- producto_foto/1821779118885685_img0.png
+- producto_foto/1831779119704242_img0.png
+- producto_foto/1841779119787726_img0.png
+- producto_foto/1851779119869336_img0.png
+- producto_foto/1861779119943091_img0.png
+- producto_foto/1871779120085718_img0.png
+- producto_foto/1881779120268042_img0.png
+- producto_foto/1891779208864269_img0.png
+- producto_foto/1911779208921191_img0.png
+- producto_foto/191779107511574_img0.png
+- producto_foto/1921779120714793_img0.png
+- producto_foto/1941779120800597_img0.png
+- producto_foto/1951779120898749_img0.png
+- producto_foto/1961779194971864_img0.png
+- producto_foto/1971779121397520_img0.png
+- producto_foto/1981779121534767_img0.png
+- producto_foto/1991779121702255_img0.png
+- producto_foto/2001779121841161_img0.png
+- producto_foto/2011779122094655_img0.png
+- producto_foto/201779107578070_img0.png
+- producto_foto/2021779122360215_img0.png
+- producto_foto/2031779122516566_img0.png
+- producto_foto/2041779122646948_img0.png
+- producto_foto/2051779123885044_img0.png
+- producto_foto/2061779120127296_img0.png
+- producto_foto/2071779182218762_img0.png
+- producto_foto/2081779123811294_img0.png
+- producto_foto/2091779124728900_img0.png
+- producto_foto/2101779124986309_img0.png
+- producto_foto/2111779125315306_img0.png
+- producto_foto/211779107926883_img0.png
+- producto_foto/2131779125412117_img0.png
+- producto_foto/2141779125470845_img0.png
+- producto_foto/2151779125527860_img0.png
+- producto_foto/2161779125573515_img0.png
+- producto_foto/2171779125690825_img0.png
+- producto_foto/2181779125977717_img0.png
+- producto_foto/2191779126047151_img0.png
+- producto_foto/221779107998712_img0.png
+- producto_foto/2231779126398036_img0.png
+- producto_foto/2241779126489196_img0.png
+- producto_foto/2251779126659367_img0.png
+- producto_foto/2261779126741923_img0.png
+- producto_foto/2271779126809190_img0.png
+- producto_foto/2291779184821170_img0.png
+- producto_foto/2301779184758837_img0.png
+- producto_foto/231779108073817_img0.png
+- producto_foto/2341779184887337_img0.png
+- producto_foto/2351779185003569_img0.png
+- producto_foto/2361779126161858_img0.png
+- producto_foto/2371779198964161_img0.png
+- producto_foto/2391779185069263_img0.png
+- producto_foto/2401779185174488_img0.png
+- producto_foto/2411779185279088_img0.png
+- producto_foto/241779108130918_img0.png
+- producto_foto/2421779185752468_img0.png
+- producto_foto/2431779185845764_img0.png
+- producto_foto/2451779186038033_img0.png
+- producto_foto/2461779186482191_img0.png
+- producto_foto/2471779186858727_img0.png
+- producto_foto/2481779186955746_img0.png
+- producto_foto/2491779187052296_img0.png
+- producto_foto/2501779187147254_img0.png
+- producto_foto/2511779187458298_img0.png
+- producto_foto/251779108282937_img0.png
+- producto_foto/2521779187565992_img0.png
+- producto_foto/2531779187705424_img0.png
+- producto_foto/2561779189150858_img0.png
+- producto_foto/2571779189520518_img0.png
+- producto_foto/2601779189643004_img0.png
+- producto_foto/261779108324618_img0.png
+- producto_foto/2661779191210806_img0.png
+- producto_foto/2681779191317679_img0.png
+- producto_foto/2691779191441360_img0.png
+- producto_foto/2711779191726049_img0.png
+- producto_foto/271779106298517_img0.png
+- producto_foto/2721779191808832_img0.png
+- producto_foto/2731779192659252_img0.png
+- producto_foto/2741779192922860_img0.png
+- producto_foto/2751779193169759_img0.png
+- producto_foto/2761779193237294_img0.png
+- producto_foto/2771779193342915_img0.png
+- producto_foto/2801779193530157_img0.png
+- producto_foto/2811779193739443_img0.png
+- producto_foto/281779106403757_img0.png
+- producto_foto/2821779193928144_img0.png
+- producto_foto/2831779194010488_img0.png
+- producto_foto/2851779193674400_img0.png
+- producto_foto/2891779194094451_img0.png
+- producto_foto/2911779198843283_img0.png
+- producto_foto/291779106457216_img0.png
+- producto_foto/2951779194432929_img0.png
+- producto_foto/2961779194497502_img0.png
+- producto_foto/2971779194589796_img0.png
+- producto_foto/2981779194660167_img0.png
+- producto_foto/2991779193187346_img0.png
+- producto_foto/3001779193283067_img0.png
+- producto_foto/3011779193411020_img0.png
+- producto_foto/301779106533926_img0.png
+- producto_foto/3021779193521437_img0.png
+- producto_foto/3031779193589567_img0.png
+- producto_foto/3041779193643714_img0.png
+- producto_foto/3051779193696631_img0.png
+- producto_foto/3061779193786535_img0.png
+- producto_foto/3071779193845554_img0.png
+- producto_foto/3081779193903571_img0.png
+- producto_foto/3091779193960836_img0.png
+- producto_foto/3101779194048898_img0.png
+- producto_foto/3111779194115938_img0.png
+- producto_foto/311779107171504_img0.png
+- producto_foto/3121779194237562_img0.png
+- producto_foto/3131779194391726_img0.png
+- producto_foto/3161779194493070_img0.png
+- producto_foto/3171779194546702_img0.png
+- producto_foto/31779106167113_img0.png
+- producto_foto/3181779196107770_img0.png
+- producto_foto/3191779196199275_img0.png
+- producto_foto/3201779195972675_img0.png
+- producto_foto/321779107244147_img0.png
+- producto_foto/3311779196291032_img0.png
+- producto_foto/331779107293516_img0.png
+- producto_foto/3341779194985121_img0.png
+- producto_foto/3361779106103898_img0.png
+- producto_foto/341779107341749_img0.png
+- producto_foto/351779107384986_img0.png
+- producto_foto/361779107612536_img0.png
+- producto_foto/371779108895708_img0.png
+- producto_foto/381779108955406_img0.png
+- producto_foto/391779109107107_img0.png
+- producto_foto/401779109175356_img0.png
+- producto_foto/411779196748663_img0.png
+- producto_foto/41779106230201_img0.png
+- producto_foto/421779105907690_img0.png
+- producto_foto/431779109280711_img0.png
+- producto_foto/441779109359082_img0.png
+- producto_foto/451779109461594_img0.png
+- producto_foto/461779109511055_img0.png
+- producto_foto/471779109559906_img0.png
+- producto_foto/481779109613150_img0.png
+- producto_foto/491779109686268_img0.png
+- producto_foto/501779196492693_img0.png
+- producto_foto/51779106278564_img0.png
+- producto_foto/591779109810477_img0.png
+- producto_foto/611779109001349_img0.png
+- producto_foto/61779106327207_img0.png
+- producto_foto/631779287423332_img0.png
+- producto_foto/641779287361005_img0.png
+- producto_foto/651779109418857_img0.png
+- producto_foto/661779287127551_img0.png
+- producto_foto/671779287202643_img0.png
+- producto_foto/691779109812204_img0.png
+- producto_foto/711779109990401_img0.png
+- producto_foto/71779106383196_img0.png
+- producto_foto/721779110062355_img0.png
+- producto_foto/731779110307266_img0.png
+- producto_foto/741779110414277_img0.png
+- producto_foto/81779106452499_img0.png
+- producto_foto/821779110705130_img0.png
+- producto_foto/831779110761636_img0.png
+- producto_foto/841779207237860_img0.png
+- producto_foto/851779111689806_img0.png
+- producto_foto/861779111774658_img0.png
+- producto_foto/871779208816673_img0.png
+- producto_foto/881779208682558_img0.png
+- producto_foto/901779111975625_img0.png
+- producto_foto/911779110021257_img0.png
+- producto_foto/91779106506787_img0.png
+- producto_foto/951779200037632_img0.png
+- reporte_portabilidad_20260521_171639.md
+- sincronizar_transferencias_email.php
+- sistema/ajax_producto_ventas.php
+- sistema/ajax_proveedor_lote_detalle.php
+- sistema/ajax_proveedor_movimientos.php
+- sistema/caja_reporte_metodo.php
+- sistema/caja_reporte_turno.php
+- sistema/choferes.php
+- sistema/clases/transferencias_email.php
+- sistema/inc/choferes_reparto.php
+- sistema/rendicion_chofer.php
+- sistema/transferencias_email.php
+- sistema/trazabilidad_stock.php
+- sistema/uploads/tv_spotlight/global/WhatsApp_Video_2026-05-18_at_11_48_50_AM_20260518_190135_0.mp4
+- sistema/uploads/tv_spotlight/global/WhatsApp_Video_2026-05-18_at_11_48_55_AM__1_20260518_184505_0.mp4
+- sistema/uploads/tv_spotlight/global/WhatsApp_Video_2026-05-18_at_11_48_55_AM__2_20260518_184528_0.mp4
+- sistema/uploads/tv_spotlight/global/WhatsApp_Video_2026-05-18_at_11_48_55_AM__3_20260518_184632_0.mp4
+- sistema/uploads/tv_spotlight/global/WhatsApp_Video_2026-05-18_at_11_48_55_AM__4_20260518_190049_0.mp4
+- sistema/uploads/tv_spotlight/global/WhatsApp_Video_2026-05-18_at_11_48_57_AM__1_20260518_184331_0.mp4
+- test_query.php
+- tmp_balmanz_panel_central.png
+
+## Diferentes entre origen y destino
+
+- .gitignore
+- @@@quilomb/check_nombres.php
+- @@@quilomb/fix_nombres_especiales.php
+- @@@quilomb/importar_clientes_txt.php
+- @@@quilomb/importar_proveedores_txt.php
+- @@@quilomb/renumerar_ids.php
+- api_servidor.php
+- balmanz/.htaccess
+- balmanz/.instructions.md
+- balmanz/api_caja.php
+- balmanz/balanza_daemon_b2.ps1
+- balmanz/caja.css
+- balmanz/caja.js
+- balmanz/caja.php
+- balmanz/config_servidor.local.json
+- balmanz/config_servidor.php
+- balmanz/debug_balanza.php
+- balmanz/display_cliente.php
+- balmanz/extraer_sql_server.php
+- balmanz/fix_balanza2.ps1
+- balmanz/ingreso_stock.php
+- balmanz/iniciar_balanza_2.ps1
+- balmanz/iniciar_balmanz_kiosco.ps1
+- balmanz/iniciar_balmanz_kiosco_1_monitor.ps1
+- balmanz/LEER_PRIMERO_Puerto_B1.txt
+- balmanz/reiniciar_balanzas.ps1
+- balmanz/restaurar_bak.ps1
+- balmanz/scan_balanza_protocol.bat
+- balmanz/scan_balanza_protocol.ps1
+- balmanz_config.json
+- cajero.php
+- carrito.php
+- checkout.php
+- conexion_prod.php
+- config_balmanz.php
+- configuracion_balmanz.php
+- datos_completos.sql
+- deploy_integracion_afip_mp.ps1
+- ejecutar_migraciones.php
+- frigo5demayo.code-workspace
+- panel_central.php
+- producto.php
+- productos_insert.sql
+- productos_simple.sql
+- sidebar_sync.sql
+- sistema/ajax_precios_proveedor.php
+- sistema/buzon_admin.php
+- sistema/buzon_admin_historico.php
+- sistema/caja_admin.php
+- sistema/caja_reportes.php
+- sistema/cajero.php
+- sistema/carritos_cerrados.php
+- sistema/clases/carrito.php
+- sistema/clases/conexion.php
+- sistema/clases/config.php
+- sistema/clases/productos.php
+- sistema/clases/sql.php
+- sistema/clases/stockUbicaciones.php
+- sistema/clases/usuario.php
+- sistema/clases/ventas.php
+- sistema/cliente.php
+- sistema/conductor_alta.php
+- sistema/conductor_ventas_mobile.php
+- sistema/config.php
+- sistema/consulta_ventas_conductor.php
+- sistema/ctaCte.php
+- sistema/ctaCte_proveedor.php
+- sistema/ctrl/ctrl_productos.php
+- sistema/ejecutar_migracion_caja_movimientos.php
+- sistema/img/logo.png
+- sistema/importar_rescate_sqlserver.php
+- sistema/inc/mainSidebar.php
+- sistema/includes.php
+- sistema/index.php
+- sistema/lista_precios_tv.php
+- sistema/migrations/crear_pedidos_preparacion.php
+- sistema/movimiento_alta.php
+- sistema/producto.php
+- sistema/productos.php
+- sistema/productos_precios.php
+- sistema/promedio.php
+- sistema/promedio_aplicar.php
+- sistema/promedio_exportar.php
+- sistema/promedio_historial.php
+- sistema/promedio_historial_ver.php
+- sistema/promedio_tipo.php
+- sistema/proveedores.php
+- sistema/reorganizar_menu_reparto.php
+- sistema/tmp_pedidos_preparacion_error.log
+- sistema/tvs_admin.php
+- sistema/usuarios.php
+- sistema/vehiculo_generar_link.php
+- sistema/vehiculo_movimientos.php
+- sistema/vehiculos.php
+- sistema/verificar_tablas_prod.php
+- sistema_clases_conexion.php
+- tablas_faltantes.sql
+- test_print_ticket.php
+- tmp_check_ctacte_table.php
+- tmp_check_pagos_reportes.php
+- tmp_verificar_ctacte.php
+
+## Solo en destino
+
+- @@@quilomb/clientes.txt
+- @@@quilomb/importar_productos_txt.php
+- @@@quilomb/productos.txt
+- balmanz/__pycache__/balanza_daemon.cpython-314.pyc
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/98_ME_2K/DRemover98_2K.exe
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/98_ME_2K/ser2pl.sys
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/98_ME_2K/SER9PL.sys
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/98_ME_2K/SERSPL.INF
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/98_ME_2K/SERSPL.VXD
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/98_ME_2K/SERWPL.INF
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/iMac OS X/driver for os x.hqx
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/iMac OS X/iMac OS X.txt
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/Linux/Redhat73/Makefile
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/Linux/Redhat73/pl2303.c
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/Linux/Redhat73/ReadMe.txt
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/Linux/Redhat8/Makefile
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/Linux/Redhat8/pl2303.c
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/Linux/Redhat8/ReadMe.txt
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/Linux/Redhat9/Makefile
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/Linux/Redhat9/pl2303.c
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/Linux/Redhat9/ReadMe.txt
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/Linux/user guide.doc
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/Vista/2303 Vista Driver Installer.exe
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/WIN10/LogoVerificationReport.pdf
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/WIN10/PL2303 Windows Driver User Manual v1.10.0.pdf
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/WIN10/PL2303_DriverInstallerv1.10.0_ReleaseNote.txt
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/WIN10/PL2303_Prolific_DriverInstaller_v1.10.0.exe
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/WIN7_X32_X64/2303 Win7(X32)(X64) Driver Installer.exe
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/WIN8/LogoVerificationReport.pdf
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/WIN8/PL2303 Windows Driver User Manual v1.10.0.pdf
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/WIN8/PL2303_DriverInstallerv1.10.0_ReleaseNote.txt
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/WIN8/PL2303_Prolific_DriverInstaller_v1.10.0.exe
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/WIN8_X32_X64/2303 Win8 Driver Installer.exe
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/X32 SYS/driverback.dat
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/X32 SYS/Prolific USB-to-Serial Comm Port/oem36.inf
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/X32 SYS/Prolific USB-to-Serial Comm Port/oem36.pnf
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/X32 SYS/Prolific USB-to-Serial Comm Port/pl2303.cat
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/X32 SYS/Prolific USB-to-Serial Comm Port/ser2pl.sys
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/X64 SYS/driverback.dat
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/X64 SYS/Prolific USB-to-Serial Comm Port/oem16.inf
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/X64 SYS/Prolific USB-to-Serial Comm Port/oem16.pnf
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/X64 SYS/Prolific USB-to-Serial Comm Port/ser2pl.cat
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/X64 SYS/Prolific USB-to-Serial Comm Port/ser2pl64.sys
+- balmanz/AAA usbcom/2303 all driver/2303 all driver/XP_NT_2K/2303 Driver Installer.exe
+- balmanz/AAA usbcom/2303 all driver/WIN7_8_10_11.rar
+- balmanz/AAA usbcom/FT232/FT232/FT232/amd64/ftbusui.dll
+- balmanz/AAA usbcom/FT232/FT232/FT232/amd64/ftcserco.dll
+- balmanz/AAA usbcom/FT232/FT232/FT232/amd64/ftd2xx.lib
+- balmanz/AAA usbcom/FT232/FT232/FT232/amd64/ftd2xx64.dll
+- balmanz/AAA usbcom/FT232/FT232/FT232/amd64/ftdibus.sys
+- balmanz/AAA usbcom/FT232/FT232/FT232/amd64/ftlang.dll
+- balmanz/AAA usbcom/FT232/FT232/FT232/amd64/ftser2k.sys
+- balmanz/AAA usbcom/FT232/FT232/FT232/amd64/ftserui2.dll
+- balmanz/AAA usbcom/FT232/FT232/FT232/ftd2xx.h
+- balmanz/AAA usbcom/FT232/FT232/FT232/ftdibus.cat
+- balmanz/AAA usbcom/FT232/FT232/FT232/ftdibus.inf
+- balmanz/AAA usbcom/FT232/FT232/FT232/ftdiport.cat
+- balmanz/AAA usbcom/FT232/FT232/FT232/ftdiport.inf
+- balmanz/AAA usbcom/FT232/FT232/FT232/i386/ftbusui.dll
+- balmanz/AAA usbcom/FT232/FT232/FT232/i386/ftcserco.dll
+- balmanz/AAA usbcom/FT232/FT232/FT232/i386/ftd2xx.dll
+- balmanz/AAA usbcom/FT232/FT232/FT232/i386/ftd2xx.lib
+- balmanz/AAA usbcom/FT232/FT232/FT232/i386/ftdibus.sys
+- balmanz/AAA usbcom/FT232/FT232/FT232/i386/ftlang.dll
+- balmanz/AAA usbcom/FT232/FT232/FT232/i386/ftser2k.sys
+- balmanz/AAA usbcom/FT232/FT232/FT232/i386/ftserui2.dll
+- balmanz/AAA usbcom/FT232/FT232/FTBUSUI.dll
+- balmanz/AAA usbcom/FT232/FT232/ftcserco.dll
+- balmanz/AAA usbcom/FT232/FT232/FTD2XX.dll
+- balmanz/AAA usbcom/FT232/FT232/FTD2XX.H
+- balmanz/AAA usbcom/FT232/FT232/FTD2XX.lib
+- balmanz/AAA usbcom/FT232/FT232/ftdibus.cat
+- balmanz/AAA usbcom/FT232/FT232/FTDIBUS.INF
+- balmanz/AAA usbcom/FT232/FT232/FTDIBUS.sys
+- balmanz/AAA usbcom/FT232/FT232/ftdiport.cat
+- balmanz/AAA usbcom/FT232/FT232/FTDIPORT.INF
+- balmanz/AAA usbcom/FT232/FT232/FTDIUNIN.exe
+- balmanz/AAA usbcom/FT232/FT232/FTLang.dll
+- balmanz/AAA usbcom/FT232/FT232/ftser2k.sys
+- balmanz/AAA usbcom/FT232/FT232/ftserui2.dll
+- balmanz/AAA usbcom/R340/R340/CH341SER/CH341PT.DLL
+- balmanz/AAA usbcom/R340/R340/CH341SER/CH341S64.SYS
+- balmanz/AAA usbcom/R340/R340/CH341SER/CH341S98.SYS
+- balmanz/AAA usbcom/R340/R340/CH341SER/ch341SER.CAT
+- balmanz/AAA usbcom/R340/R340/CH341SER/CH341SER.INF
+- balmanz/AAA usbcom/R340/R340/CH341SER/CH341SER.SYS
+- balmanz/AAA usbcom/R340/R340/CH341SER/CH341SER.VXD
+- balmanz/AAA usbcom/R340/R340/CH341SER/DRVSETUP64/DRVSETUP64.exe
+- balmanz/AAA usbcom/R340/R340/CH341SER/SETUP.EXE
+- balmanz/AAA usbcom/R340/R340/CH341SER_MAC/ch34xInstall.pkg
+- balmanz/AAA usbcom/R340/R340/CH341SER_MAC/readme.pdf
+- balmanz/AAA usbcom/R340/R340/CH341SER_MAC/串口340安装说明.rtf
+- balmanz/AAA usbcom/R340/R340/win_XP/SETUP.EXE
+- balmanz/AAA usbcom/R340/R340/win_XP/USBSER34.INF
+- balmanz/AAA usbcom/R340/R340/win_XP/USBSER34.SYS
+- balmanz/AAA usbcom/R340/R340/win_XP/USBSER34.VXD
+- balmanz/AAA usbcom/R340/R340/win_XP/USBSER98.SYS
+- balmanz/AAA usbcom/R340/R340/WIN10/340.exe
+- balmanz/AAA usbcom/R340/R340/WIN10/SETUP.EXE
+- balmanz/AAA usbcom/R340/R340/win7_win8/340.exe
+- balmanz/AAA usbcom/R340/R340/win7_win8/SETUP.EXE
+- balmanz/AAA usbcom/USB-1284/1284a(USB-PARALLEL2305)/WIN2000&XP (NO DRIVER NEEDED)/MANUAL(中文,无需另行安装驱.DOC
+- balmanz/AAA usbcom/USB-1284/1284a(USB-PARALLEL2305)/WIN2000&XP (NO DRIVER NEEDED)/WIN2000&XP MANUAL.DOC
+- balmanz/AAA usbcom/USB-1284/1284a(USB-PARALLEL2305)/WIN98&ME/MANUAL(中文).DOC
+- balmanz/AAA usbcom/USB-1284/1284a(USB-PARALLEL2305)/WIN98&ME/PARPPL.INF
+- balmanz/AAA usbcom/USB-1284/1284a(USB-PARALLEL2305)/WIN98&ME/PARPPL.VXD
+- balmanz/AAA usbcom/USB-1284/1284a(USB-PARALLEL2305)/WIN98&ME/PARUPL.INF
+- balmanz/AAA usbcom/USB-1284/1284a(USB-PARALLEL2305)/WIN98&ME/PARUPL.SYS
+- balmanz/AAA usbcom/USB-1284/1284a(USB-PARALLEL2305)/WIN98&ME/UNINST.TXT
+- balmanz/AAA usbcom/USB-1284/1284a(USB-PARALLEL2305)/WIN98&ME/UNINSTALL.EXE
+- balmanz/AAA usbcom/USB-1284/1284a(USB-PARALLEL2305)/WIN98&ME/WIN98&ME MANUAL.DOC
+- balmanz/AAA usbcom/USB-1284/1284b(USB-PARALLEL)/PRINT/WIN98/SETUP.EXE
+- balmanz/AAA usbcom/USB-1284/1284b(USB-PARALLEL)/PRINT/WIN98/USBPAR34.INF
+- balmanz/AAA usbcom/USB-1284/1284b(USB-PARALLEL)/PRINT/WIN98/USBPAR34.VXD
+- balmanz/AAA usbcom/USB-1284/1284b(USB-PARALLEL)/PRINT/WIN98/USBPAR98.SYS
+- balmanz/AAA usbcom/USB-1284/1284b(USB-PARALLEL)/PRINT/WINME/SETUP.EXE
+- balmanz/AAA usbcom/USB-1284/1284b(USB-PARALLEL)/PRINT/WINME/USBMON.DLL
+- balmanz/AAA usbcom/USB-1284/1284b(USB-PARALLEL)/PRINT/WINME/USBPRINT.INF
+- balmanz/AAA usbcom/USB-1284/1284b(USB-PARALLEL)/PRINT/WINME/USBPRINT.SYS
+- balmanz/AAA usbcom/USB-1284/1284b(USB-PARALLEL)/SERIAL/SETUP.EXE
+- balmanz/AAA usbcom/USB-1284/1284b(USB-PARALLEL)/SERIAL/USBSER34.INF
+- balmanz/AAA usbcom/USB-1284/1284b(USB-PARALLEL)/SERIAL/USBSER34.SYS
+- balmanz/AAA usbcom/USB-1284/1284b(USB-PARALLEL)/SERIAL/USBSER34.VXD
+- balmanz/AAA usbcom/USB-1284/1284b(USB-PARALLEL)/SERIAL/USBSER98.SYS
+- balmanz/AAA usbcom/USB-1284/1284b(USB-PARALLEL)/WIN98&ME/WIN98/USBPAR34.INF
+- balmanz/AAA usbcom/USB-1284/1284b(USB-PARALLEL)/WIN98&ME/WIN98/USBPAR34.VXD
+- balmanz/AAA usbcom/USB-1284/1284b(USB-PARALLEL)/WIN98&ME/WIN98/USBPAR98.SYS
+- balmanz/AAA usbcom/USB-1284/1284b(USB-PARALLEL)/WIN98&ME/WINME/USBMON.DLL
+- balmanz/AAA usbcom/USB-1284/1284b(USB-PARALLEL)/WIN98&ME/WINME/USBPRINT.INF
+- balmanz/AAA usbcom/USB-1284/1284b(USB-PARALLEL)/WIN98&ME/WINME/USBPRINT.SYS
+- balmanz/AAA usbcom/USB-1284/1284b(USB-PARALLEL)/安装说明.doc
+- balmanz/apagar_balanza_2.bat
+- balmanz/apagar_balanza_2.ps1
+- balmanz/BalanzaSystelChroma.php
+- balmanz/build/balanza_daemon/Analysis-00.toc
+- balmanz/build/balanza_daemon/balanza_daemon.pkg
+- balmanz/build/balanza_daemon/base_library.zip
+- balmanz/build/balanza_daemon/EXE-00.toc
+- balmanz/build/balanza_daemon/localpycs/pyimod01_archive.pyc
+- balmanz/build/balanza_daemon/localpycs/pyimod02_importers.pyc
+- balmanz/build/balanza_daemon/localpycs/pyimod03_ctypes.pyc
+- balmanz/build/balanza_daemon/localpycs/pyimod04_pywin32.pyc
+- balmanz/build/balanza_daemon/localpycs/struct.pyc
+- balmanz/build/balanza_daemon/PKG-00.toc
+- balmanz/build/balanza_daemon/PYZ-00.pyz
+- balmanz/build/balanza_daemon/PYZ-00.toc
+- balmanz/build/balanza_daemon/warn-balanza_daemon.txt
+- balmanz/build/balanza_daemon/xref-balanza_daemon.html
+- balmanz/build/balanza_daemon_v3/Analysis-00.toc
+- balmanz/build/balanza_daemon_v3/balanza_daemon_v3.pkg
+- balmanz/build/balanza_daemon_v3/base_library.zip
+- balmanz/build/balanza_daemon_v3/EXE-00.toc
+- balmanz/build/balanza_daemon_v3/localpycs/pyimod01_archive.pyc
+- balmanz/build/balanza_daemon_v3/localpycs/pyimod02_importers.pyc
+- balmanz/build/balanza_daemon_v3/localpycs/pyimod03_ctypes.pyc
+- balmanz/build/balanza_daemon_v3/localpycs/pyimod04_pywin32.pyc
+- balmanz/build/balanza_daemon_v3/localpycs/struct.pyc
+- balmanz/build/balanza_daemon_v3/PKG-00.toc
+- balmanz/build/balanza_daemon_v3/PYZ-00.pyz
+- balmanz/build/balanza_daemon_v3/PYZ-00.toc
+- balmanz/build/balanza_daemon_v3/warn-balanza_daemon_v3.txt
+- balmanz/build/balanza_daemon_v3/xref-balanza_daemon_v3.html
+- balmanz/build_b2/balanza_daemon_b2/Analysis-00.toc
+- balmanz/build_b2/balanza_daemon_b2/balanza_daemon_b2.pkg
+- balmanz/build_b2/balanza_daemon_b2/base_library.zip
+- balmanz/build_b2/balanza_daemon_b2/EXE-00.toc
+- balmanz/build_b2/balanza_daemon_b2/localpycs/pyimod01_archive.pyc
+- balmanz/build_b2/balanza_daemon_b2/localpycs/pyimod02_importers.pyc
+- balmanz/build_b2/balanza_daemon_b2/localpycs/pyimod03_ctypes.pyc
+- balmanz/build_b2/balanza_daemon_b2/localpycs/pyimod04_pywin32.pyc
+- balmanz/build_b2/balanza_daemon_b2/localpycs/struct.pyc
+- balmanz/build_b2/balanza_daemon_b2/PKG-00.toc
+- balmanz/build_b2/balanza_daemon_b2/PYZ-00.pyz
+- balmanz/build_b2/balanza_daemon_b2/PYZ-00.toc
+- balmanz/build_b2/balanza_daemon_b2/warn-balanza_daemon_b2.txt
+- balmanz/build_b2/balanza_daemon_b2/xref-balanza_daemon_b2.html
+- balmanz/caja_atajos_directos.png
+- balmanz/caja_carrito_abierto.png
+- balmanz/caja_carrito_activo.png
+- balmanz/detener_solo_daemons_balanzas.bat
+- balmanz/display_cliente_carrito_real.png
+- balmanz/display_cliente_cierre_real.png
+- balmanz/display_cliente_vendedor_real.png
+- balmanz/dist_b2/balanza_daemon_b2.exe
+- balmanz/iniciar_daemon_balanza_2.bat
+- balmanz/iniciar_solo_daemons_balanzas.bat
+- balmanz/logs/scan_balanza_protocol_20260515_131022.json
+- balmanz/logs/scan_balanza_protocol_20260521_140532.json
+- balmanz/logs/scan_balanza_protocol_20260521_140557.json
+- balmanz/logs/scan_balanza_protocol_20260521_140749.json
+- balmanz/logs/scan_balanza_protocol_20260521_140753.json
+- balmanz/logsscan_balanza_protocol_20260515_125838.json
+- balmanz/logsscan_balanza_protocol_20260515_130010.json
+- balmanz/tmp_balanza_daemon_b1.log
+- balmanz/tmp_balanza_daemon_b2.log
+- balmanz/tmp_balanza_launcher_b2.log
+- balmanz/tmp_balanza_worker_b1.lock
+- balmanz/tmp_balanza_worker_b1.pid
+- balmanz/tmp_balanza_worker_status_b1.json
+- balmanz/tmp_caja_atajos_harness.php
+- balmanz/tmp_caja_carrito_activo_harness.php
+- balmanz/tmp_caja_carrito_harness.php
+- balmanz/tmp_display_estado_b1.json
+- balmanz/tmp_peso_cache_b1.json
+- balmanz/tmp_peso_lock_b1.lock
+- balmanz/tmp_ss.png
+- balmanz_sucursal/.htaccess
+- balmanz_sucursal/.instructions.md
+- balmanz_sucursal/__pycache__/balanza_daemon.cpython-314.pyc
+- balmanz_sucursal/api_caja.php
+- balmanz_sucursal/autodetectar_puerto_b1.ps1
+- balmanz_sucursal/balanza_daemon.exe
+- balmanz_sucursal/balanza_daemon.py
+- balmanz_sucursal/balanza_daemon.spec
+- balmanz_sucursal/balanza_daemon_b2.exe
+- balmanz_sucursal/balanza_daemon_b2.ps1
+- balmanz_sucursal/balanza_daemon_b2.spec
+- balmanz_sucursal/balanza_daemon_v2.exe
+- balmanz_sucursal/balanza_daemon_v3.exe
+- balmanz_sucursal/balanza_daemon_v3.spec
+- balmanz_sucursal/balanza_worker.php
+- balmanz_sucursal/BalanzaCuoraMax.php
+- balmanz_sucursal/balmanz_peso_manual_shared.js
+- balmanz_sucursal/balmanz_version.txt
+- balmanz_sucursal/build/balanza_daemon/Analysis-00.toc
+- balmanz_sucursal/build/balanza_daemon/balanza_daemon.pkg
+- balmanz_sucursal/build/balanza_daemon/base_library.zip
+- balmanz_sucursal/build/balanza_daemon/EXE-00.toc
+- balmanz_sucursal/build/balanza_daemon/localpycs/pyimod01_archive.pyc
+- balmanz_sucursal/build/balanza_daemon/localpycs/pyimod02_importers.pyc
+- balmanz_sucursal/build/balanza_daemon/localpycs/pyimod03_ctypes.pyc
+- balmanz_sucursal/build/balanza_daemon/localpycs/pyimod04_pywin32.pyc
+- balmanz_sucursal/build/balanza_daemon/localpycs/struct.pyc
+- balmanz_sucursal/build/balanza_daemon/PKG-00.toc
+- balmanz_sucursal/build/balanza_daemon/PYZ-00.pyz
+- balmanz_sucursal/build/balanza_daemon/PYZ-00.toc
+- balmanz_sucursal/build/balanza_daemon/warn-balanza_daemon.txt
+- balmanz_sucursal/build/balanza_daemon/xref-balanza_daemon.html
+- balmanz_sucursal/build/balanza_daemon_v3/Analysis-00.toc
+- balmanz_sucursal/build/balanza_daemon_v3/balanza_daemon_v3.pkg
+- balmanz_sucursal/build/balanza_daemon_v3/base_library.zip
+- balmanz_sucursal/build/balanza_daemon_v3/EXE-00.toc
+- balmanz_sucursal/build/balanza_daemon_v3/localpycs/pyimod01_archive.pyc
+- balmanz_sucursal/build/balanza_daemon_v3/localpycs/pyimod02_importers.pyc
+- balmanz_sucursal/build/balanza_daemon_v3/localpycs/pyimod03_ctypes.pyc
+- balmanz_sucursal/build/balanza_daemon_v3/localpycs/pyimod04_pywin32.pyc
+- balmanz_sucursal/build/balanza_daemon_v3/localpycs/struct.pyc
+- balmanz_sucursal/build/balanza_daemon_v3/PKG-00.toc
+- balmanz_sucursal/build/balanza_daemon_v3/PYZ-00.pyz
+- balmanz_sucursal/build/balanza_daemon_v3/PYZ-00.toc
+- balmanz_sucursal/build/balanza_daemon_v3/warn-balanza_daemon_v3.txt
+- balmanz_sucursal/build/balanza_daemon_v3/xref-balanza_daemon_v3.html
+- balmanz_sucursal/build_b2/balanza_daemon_b2/Analysis-00.toc
+- balmanz_sucursal/build_b2/balanza_daemon_b2/balanza_daemon_b2.pkg
+- balmanz_sucursal/build_b2/balanza_daemon_b2/base_library.zip
+- balmanz_sucursal/build_b2/balanza_daemon_b2/EXE-00.toc
+- balmanz_sucursal/build_b2/balanza_daemon_b2/localpycs/pyimod01_archive.pyc
+- balmanz_sucursal/build_b2/balanza_daemon_b2/localpycs/pyimod02_importers.pyc
+- balmanz_sucursal/build_b2/balanza_daemon_b2/localpycs/pyimod03_ctypes.pyc
+- balmanz_sucursal/build_b2/balanza_daemon_b2/localpycs/pyimod04_pywin32.pyc
+- balmanz_sucursal/build_b2/balanza_daemon_b2/localpycs/struct.pyc
+- balmanz_sucursal/build_b2/balanza_daemon_b2/PKG-00.toc
+- balmanz_sucursal/build_b2/balanza_daemon_b2/PYZ-00.pyz
+- balmanz_sucursal/build_b2/balanza_daemon_b2/PYZ-00.toc
+- balmanz_sucursal/build_b2/balanza_daemon_b2/warn-balanza_daemon_b2.txt
+- balmanz_sucursal/build_b2/balanza_daemon_b2/xref-balanza_daemon_b2.html
+- balmanz_sucursal/caja.css
+- balmanz_sucursal/caja.js
+- balmanz_sucursal/caja.php
+- balmanz_sucursal/cerrar_balmanz_kiosco.bat
+- balmanz_sucursal/compilar_balanza_daemon_b2.bat
+- balmanz_sucursal/compilar_balanza_daemon_b2.ps1
+- balmanz_sucursal/config_servidor.local.json
+- balmanz_sucursal/config_servidor.php
+- balmanz_sucursal/CONFIGURACION_MANUAL_PUERTOS.txt
+- balmanz_sucursal/configurar_puerto_b1.bat
+- balmanz_sucursal/configurar_puerto_b1.ps1
+- balmanz_sucursal/configurar_puertos_b1_b2.bat
+- balmanz_sucursal/configurar_puertos_b1_b2.ps1
+- balmanz_sucursal/debug_balanza.php
+- balmanz_sucursal/diagnostico_b1_puertos.ps1
+- balmanz_sucursal/diagnostico_b2.ps1
+- balmanz_sucursal/diagnostico_com5_completo.ps1
+- balmanz_sucursal/diagnostico_systel_nexa_b2.ps1
+- balmanz_sucursal/display_cliente.php
+- balmanz_sucursal/dist/balanza_daemon.exe
+- balmanz_sucursal/dist/balanza_daemon_v3.exe
+- balmanz_sucursal/dist_b2/balanza_daemon_b2.exe
+- balmanz_sucursal/extraer_sql_server.php
+- balmanz_sucursal/fix_balanza2.ps1
+- balmanz_sucursal/index.php
+- balmanz_sucursal/ingreso_revision.js
+- balmanz_sucursal/ingreso_revision.php
+- balmanz_sucursal/ingreso_stock.js
+- balmanz_sucursal/ingreso_stock.php
+- balmanz_sucursal/iniciar_balanza_2.bat
+- balmanz_sucursal/iniciar_balanza_2.ps1
+- balmanz_sucursal/iniciar_balmanz_kiosco.bat
+- balmanz_sucursal/iniciar_balmanz_kiosco.ps1
+- balmanz_sucursal/iniciar_balmanz_kiosco_1_monitor.bat
+- balmanz_sucursal/iniciar_balmanz_kiosco_1_monitor.ps1
+- balmanz_sucursal/LEER_PRIMERO_Puerto_B1.txt
+- balmanz_sucursal/logo_check.php
+- balmanz_sucursal/logo_frigo5demayo.png
+- balmanz_sucursal/probador_pantalla.php
+- balmanz_sucursal/reiniciar_balanzas.ps1
+- balmanz_sucursal/reiniciar_balmanz_kiosco.bat
+- balmanz_sucursal/restaurar_bak.ps1
+- balmanz_sucursal/scan_balanza_protocol.bat
+- balmanz_sucursal/scan_balanza_protocol.ps1
+- balmanz_sucursal/tmp_balanza_daemon_b1.log
+- balmanz_sucursal/tmp_balanza_daemon_b2.log
+- balmanz_sucursal/tmp_balanza_launcher_b2.log
+- balmanz_sucursal/tmp_balanza_worker_b1.lock
+- balmanz_sucursal/tmp_balanza_worker_b1.pid
+- balmanz_sucursal/tmp_balanza_worker_status_b1.json
+- balmanz_sucursal/tmp_display_estado_b1.json
+- balmanz_sucursal/tmp_peso_lock_b1.lock
+- balmanz_sucursal/updater.php
+- check_sidebar.php
+- check_tables.php
+- debug_output.txt
+- docs/balmanz_multisucursal_online_local.md
+- producto_foto/1021773506400392_img0.png
+- producto_foto/1091773505667427_img0.png
+- producto_foto/1101773503581402_img0.png
+- producto_foto/1111773666427777_img0.png
+- producto_foto/111773503345148_img0.png
+- producto_foto/1131773506579975_img0.png
+- producto_foto/1141773504010911_img0.png
+- producto_foto/1171773504208429_img0.png
+- producto_foto/1191773497669980_img0.png
+- producto_foto/121773509152081_img0.png
+- producto_foto/1221773505997153_img0.png
+- producto_foto/1231773506018217_img0.png
+- producto_foto/1241773503794259_img0.png
+- producto_foto/1251773503841097_img0.png
+- producto_foto/1291773509626328_img0.png
+- producto_foto/1301773509654626_img0.png
+- producto_foto/131773666031459_img0.png
+- producto_foto/1351773503671839_img0.png
+- producto_foto/1361773502724507_img0.png
+- producto_foto/1391773507652872_img0.png
+- producto_foto/1451773496309618_img0.png
+- producto_foto/1471773503497605_img0.png
+- producto_foto/151773500627976_img0.png
+- producto_foto/1561773508405437_img0.png
+- producto_foto/1571773505603827_img0.png
+- producto_foto/161773499823562_img0.png
+- producto_foto/1631773506904631_img0.png
+- producto_foto/1641773504229980_img0.png
+- producto_foto/1661773497989794_img0.png
+- producto_foto/1671773497711189_img0.png
+- producto_foto/1701773497043400_img0.png
+- producto_foto/1711773508497176_img0.png
+- producto_foto/171773499720530_img0.png
+- producto_foto/1771773509027608_img0.png
+- producto_foto/1801773503283296_img0.png
+- producto_foto/181773496727889_img0.png
+- producto_foto/1831773509100257_img0.png
+- producto_foto/1841773509822708_img0.png
+- producto_foto/1871773503518646_img0.png
+- producto_foto/1881773505631514_img0.png
+- producto_foto/1981773506120934_img0.png
+- producto_foto/2021773507708699_img0.png
+- producto_foto/2031773500477198_img0.png
+- producto_foto/2101773666519621_img0.png
+- producto_foto/211773506452326_img0.png
+- producto_foto/2131773498394747_img0.png
+- producto_foto/2171773508987530_img0.png
+- producto_foto/2181773504440847_img0.png
+- producto_foto/2201773499133375_img0.png
+- producto_foto/221773496951736_img0.png
+- producto_foto/2231773497595999_img0.png
+- producto_foto/2241773504151489_img0.png
+- producto_foto/2251773498118029_img0.png
+- producto_foto/2261773496629324_img0.png
+- producto_foto/231773507493056_img0.png
+- producto_foto/2351773506352636_img0.png
+- producto_foto/2411773508599168_img0.png
+- producto_foto/2421773508646082_img0.png
+- producto_foto/2431773498242809_img0.png
+- producto_foto/2491773505297895_img0.png
+- producto_foto/2531773506817771_img0.png
+- producto_foto/261773506758058_img0.png
+- producto_foto/2681773507075432_img0.png
+- producto_foto/271773506105196_img0.png
+- producto_foto/2771773407166278_img0.png
+- producto_foto/2801773502860755_img0.png
+- producto_foto/2811773500512499_img0.png
+- producto_foto/281773508667845_img0.png
+- producto_foto/2831773506150175_img0.png
+- producto_foto/2841773506165933_img0.png
+- producto_foto/2881773507517234_img0.png
+- producto_foto/2921773505087449_img0.png
+- producto_foto/2961773503824807_img0.png
+- producto_foto/2971773503377393_img0.png
+- producto_foto/2981773503102989_img0.png
+- producto_foto/2991773505924592_img0.png
+- producto_foto/3011773504048912_img0.png
+- producto_foto/301773509751466_img0.png
+- producto_foto/3021773505393277_img0.png
+- producto_foto/3031773503157485_img0.png
+- producto_foto/3041773509078512_img0.png
+- producto_foto/3051773503618696_img0.png
+- producto_foto/3071773503939846_img0.png
+- producto_foto/3081773504546842_img0.png
+- producto_foto/3091773505521965_img0.png
+- producto_foto/3101773503726118_img0.png
+- producto_foto/3111773504361444_img0.png
+- producto_foto/3161773505697211_img0.png
+- producto_foto/3171773505763660_img0.png
+- producto_foto/3311773497895597_img0.png
+- producto_foto/331773496343959_img0.png
+- producto_foto/341773495429699_img0.png
+- producto_foto/351773504212646_img0.png
+- producto_foto/371773505209411_img0.png
+- producto_foto/381773503560474_img0.png
+- producto_foto/391773666260634_img0.png
+- producto_foto/401773509355725_img0.png
+- producto_foto/421773506022896_img0.png
+- producto_foto/461773507939807_img0.png
+- producto_foto/471773505745030_img0.png
+- producto_foto/511773509535671_img0.png
+- producto_foto/531773506007973_img0.png
+- producto_foto/551773507952882_img0.png
+- producto_foto/561773505766214_img0.png
+- producto_foto/591773407780778_img0.png
+- producto_foto/61773505022355_img0.png
+- producto_foto/631773506743022_img0.png
+- producto_foto/641773506472893_img0.png
+- producto_foto/671773506280846_img0.png
+- producto_foto/681773506300407_img0.png
+- producto_foto/751773666092927_img0.png
+- producto_foto/761773509549506_img0.png
+- producto_foto/771773503440926_img0.png
+- producto_foto/801773497376548_img0.png
+- producto_foto/81773507636846_img0.png
+- producto_foto/821773502720535_img0.png
+- producto_foto/851773504279705_img0.png
+- producto_foto/861773499539503_img0.png
+- producto_foto/951773508807729_img0.png
+- producto_foto/981773506519346_img0.png
+- producto_foto/991773500649480_img0.png
+- sistema/clases/promedios.php
+- sistema/logo.png
+- sistema/logo2.png
+- sistema/migrations/2026_05_14_fix_tv_precio_campos.php
+- sistema/uploads/tv_spotlight/11_20260315_185144_2.jpg
+- sistema/uploads/tv_spotlight/2222_20260315_185144_1.jpg
+- sistema/uploads/tv_spotlight/3333_20260315_185144_0.jpg
+- sistema/uploads/tv_spotlight/Copia_de_Post_de_Instagram_Medios_de_pago_Minimalista_Crema_y_Negro__13_20260314_173320_0.png
+- sistema/uploads/tv_spotlight/palomita2__1_20260314_173424_0.jpg
+- sistema/uploads/tv_spotlight/Post_de_Instagram_Medios_de_pago_Minimalista_Crema_y_Negro_20260314_173424_1.png
+- sistema/uploads/tv_spotlight/Tu_historia_medios_de_pago_moderno_azul_y_gris_20260314_173424_2.png
+- sistema/uploads/tv_spotlight/WhatsApp_Image_2024-10-18_at_13_17_50_20260314_173424_3.jpeg
+- temp_task_3.php
+

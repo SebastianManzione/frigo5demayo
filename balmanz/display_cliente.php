@@ -6,19 +6,15 @@
  */
 require_once __DIR__ . '/config_servidor.php';
 
-$nombreEmpresa = defined('BALMANZ_NOMBRE_EMPRESA') ? (string)BALMANZ_NOMBRE_EMPRESA : 'Balmanz';
+$nombreEmpresa = 'Frigorífico 5 de Mayo';
 $logoEmpresaPath = __DIR__ . '/logo_frigo5demayo.png';
-$logoEmpresaFallbackUrl = is_file($logoEmpresaPath) ? 'logo_frigo5demayo.png' : '';
-$logoEmpresaUrl = defined('BALMANZ_LOGO_URL') ? (string)BALMANZ_LOGO_URL : '';
-if ($logoEmpresaUrl === '') {
-    $logoEmpresaUrl = $logoEmpresaFallbackUrl;
-}
+$logoEmpresaUrl = is_file($logoEmpresaPath) ? 'logo_frigo5demayo.png' : '';
 
 $tvIdDefault = defined('BALMANZ_DISPLAY_TV_ID') ? (string)BALMANZ_DISPLAY_TV_ID : 'tvsecundaria';
 $tvIdRaw = strtolower(trim((string)($_GET['tv_id'] ?? $tvIdDefault)));
 $tvId = preg_match('/^[a-z0-9_-]{1,60}$/', $tvIdRaw) ? $tvIdRaw : '';
 
-$tvBaseUrl = '../sistema/lista_precios_tv.php';
+$tvBaseUrl = '../frigo5demayo/sistema/lista_precios_tv.php';
 if (defined('SERVIDOR_URL')) {
     $parsedServidor = @parse_url((string)SERVIDOR_URL);
     if (is_array($parsedServidor) && !empty($parsedServidor['scheme']) && !empty($parsedServidor['host'])) {
@@ -189,23 +185,25 @@ body.is-standby .dc-header-standby {
 }
 
 .dc-peso-panel {
-    position: absolute;
-    right: 22px;
-    bottom: 22px;
-    z-index: 20;
-    min-width: 320px;
-    padding: 18px 20px;
-    border-radius: 22px;
+    flex-shrink: 0;
+    overflow: hidden;
+    max-width: 260px;
+    padding: 8px 16px;
+    border-radius: 16px;
     background: linear-gradient(180deg, rgba(14,14,14,.92), rgba(9,9,9,.88));
     border: 1px solid rgba(217,180,95,.26);
-    box-shadow: 0 18px 42px rgba(0,0,0,.42);
+    box-shadow: 0 8px 22px rgba(0,0,0,.42);
     backdrop-filter: blur(10px);
-    transition: opacity .25s ease, transform .25s ease, border-color .25s ease;
+    text-align: center;
+    transition: opacity .25s ease, max-width .3s ease, padding .3s ease, border-color .25s ease;
 }
 
 .dc-peso-panel.is-hidden {
     opacity: 0;
-    transform: translateY(-8px);
+    max-width: 0;
+    padding-left: 0;
+    padding-right: 0;
+    border-color: transparent;
     pointer-events: none;
 }
 
@@ -222,8 +220,8 @@ body.is-standby .dc-header-standby {
 }
 
 .dc-peso-valor {
-    margin-top: 6px;
-    font-size: clamp(2.8rem, 5vw, 4.8rem);
+    margin-top: 4px;
+    font-size: clamp(1.5rem, 2.8vw, 2.2rem);
     font-weight: 900;
     line-height: 1;
     color: var(--gold-bright);
@@ -258,10 +256,8 @@ body.is-standby .dc-header-standby {
 
 @media (max-width: 900px) {
     .dc-peso-panel {
-        left: 14px;
-        right: 14px;
-        bottom: 14px;
-        min-width: 0;
+        max-width: 200px;
+        padding: 6px 12px;
     }
 }
 
@@ -908,14 +904,6 @@ body.dc-low-resource *::after {
 
     <!-- Contenido principal -->
     <main class="dc-main">
-        <aside class="dc-peso-panel is-hidden" id="pesoPanelEl">
-            <div class="dc-peso-label">Peso actual balanza</div>
-            <div class="dc-peso-valor u-num" id="pesoValorEl">0.000 kg</div>
-            <div class="dc-peso-meta">
-                <span class="dc-peso-estado" id="pesoEstadoEl">Inestable</span>
-                <span class="dc-peso-ayuda">Lectura en vivo</span>
-            </div>
-        </aside>
 
         <!-- ── STANDBY ───────────────────────────────────── -->
         <section class="dc-screen screen-standby active" id="screenStandby">
@@ -934,7 +922,7 @@ body.dc-low-resource *::after {
                 <div class="vendedor-avatar">👤</div>
                 <div class="vendedor-nombre" id="vendedorNombreEl">—</div>
             </div>
-            <p class="vendedor-gracias">Gracias por su preferencia · <?= htmlspecialchars($nombreEmpresa) ?></p>
+            <p class="vendedor-gracias">Gracias por su preferencia · Frigorífico 5 de Mayo</p>
         </section>
 
         <!-- ── CARRITO ───────────────────────────────────── -->
@@ -951,6 +939,14 @@ body.dc-low-resource *::after {
                 <div class="cf-stats" id="cfStatsEl">
                     <!-- generado por JS -->
                 </div>
+                <aside class="dc-peso-panel is-hidden" id="pesoPanelEl">
+                    <div class="dc-peso-label">Peso balanza</div>
+                    <div class="dc-peso-valor u-num" id="pesoValorEl">0.000 kg</div>
+                    <div class="dc-peso-meta">
+                        <span class="dc-peso-estado" id="pesoEstadoEl">Inestable</span>
+                        <span class="dc-peso-ayuda">Lectura en vivo</span>
+                    </div>
+                </aside>
                 <div class="cf-total-wrap">
                     <div class="cf-total-label">Total</div>
                     <div class="cf-total-monto u-num" id="cfTotalEl">$0,00</div>

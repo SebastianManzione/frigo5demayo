@@ -171,7 +171,8 @@ function prioridadSidebar($nombre){
 
 
   <!-- Main Sidebar Container -->
-  <aside class="main-sidebar sidebar-dark-primary elevation-4" id="main-sidebar" style="<?=$GLOBALS['navbarActivada']?>">
+  <?php $sidebarCajeroClass = ($archivoActualNorm === 'cajero') ? ' sidebar-no-expand' : ''; ?>
+  <aside class="main-sidebar sidebar-dark-primary elevation-4<?=$sidebarCajeroClass?>" id="main-sidebar" style="<?=$GLOBALS['navbarActivada']?>">
     <!-- Sidebar -->
     <div class="sidebar">
       <!-- Sidebar user panel (optional) -->
@@ -224,6 +225,7 @@ if (is_array($itemsSidebar)){
   $itemsSidebar = $norm;
 }
 
+      $sidebarCajaSplitRenderizado = false;
       foreach ($itemsSidebar as $key => $value) {
         $idItemSidebar=$value['idItemSidebar'];
 
@@ -234,6 +236,28 @@ if (is_array($itemsSidebar)){
             $tmp= archivoActual($archivo,$archivo_actual); //pasamos el filename y $archivo_actual y devuelve archivoActual()['filename'], archivoActual['active']
             if (strlen($archivo)>0) { //si  tiene nombre de archivos desplegamos una li
               if (!permitidoParaRol($archivo, $esRolCajero, $paginasPermitidasCajero)) { continue; }
+              $archivoNormItem = normalizarArchivo((string)$archivo);
+              if (in_array($archivoNormItem, ['caja_reportes', 'caja_actual', 'caja_historica'], true)) {
+                if (!empty($sidebarCajaSplitRenderizado)) { continue; }
+                $sidebarCajaSplitRenderizado = true;
+                $itemsCajaSplit = [
+                  ['archivo' => 'caja_actual', 'nombre' => 'Caja actual', 'icono' => '<i class="nav-icon fas fa-cash-register"></i>'],
+                  ['archivo' => 'caja_historica', 'nombre' => 'Caja histórica', 'icono' => '<i class="nav-icon fas fa-history"></i>'],
+                ];
+                foreach ($itemsCajaSplit as $itemCaja) {
+                  if (!permitidoParaRol($itemCaja['archivo'], $esRolCajero, $paginasPermitidasCajero)) { continue; }
+                  $activeCaja = $archivoActualNorm === $itemCaja['archivo'] ? 'active' : '';
+                  ?>
+ <li class="nav-item " data-menu-label="<?=htmlspecialchars($itemCaja['nombre'], ENT_QUOTES, 'UTF-8')?>">
+  <a href="<?=$itemCaja['archivo']?>" class="nav-link <?=$activeCaja?>">
+        <?=colorizarIconoSidebar($itemCaja['nombre'],$itemCaja['icono'])?>
+              <p><?=$itemCaja['nombre']?> </p>
+            </a>
+          </li>
+                  <?php
+                }
+                continue;
+              }
               // code...
            
       ?>
@@ -287,6 +311,39 @@ if (is_array($itemsSidebar)){
               }
               if (in_array('productos_precios', $archivosSubItems, true)) {
                 $sidebarTieneProductosPrecios = true;
+              }
+              $tieneCajaReportesSplit = in_array('caja_reportes', $archivosSubItems, true)
+                || in_array('caja_actual', $archivosSubItems, true)
+                || in_array('caja_historica', $archivosSubItems, true);
+              if ($tieneCajaReportesSplit) {
+                foreach ($subItems as &$siCaja) {
+                  if (normalizarArchivo((string)($siCaja['nombre_archivo'] ?? '')) === 'caja_reportes') {
+                    $siCaja['nombre_archivo'] = 'caja_actual';
+                    $siCaja['nombre'] = 'Caja actual';
+                  }
+                }
+                unset($siCaja);
+                $archivosSubItems = array_map(fn($si) => normalizarArchivo((string)($si['nombre_archivo'] ?? '')), $subItems);
+                if (!in_array('caja_actual', $archivosSubItems, true) && permitidoParaRol('caja_actual', $esRolCajero, $paginasPermitidasCajero)) {
+                  $subItems[] = [
+                    'nombre_archivo' => 'caja_actual',
+                    'nombre' => 'Caja actual',
+                    'icono' => '<i class="nav-icon fas fa-cash-register"></i>',
+                    'orden' => 10,
+                    'activo' => 1,
+                  ];
+                  $archivosSubItems[] = 'caja_actual';
+                }
+                if (!in_array('caja_historica', $archivosSubItems, true) && permitidoParaRol('caja_historica', $esRolCajero, $paginasPermitidasCajero)) {
+                  $subItems[] = [
+                    'nombre_archivo' => 'caja_historica',
+                    'nombre' => 'Caja histórica',
+                    'icono' => '<i class="nav-icon fas fa-history"></i>',
+                    'orden' => 11,
+                    'activo' => 1,
+                  ];
+                  $archivosSubItems[] = 'caja_historica';
+                }
               }
               // Forzar ítems de entrega bajo Preparación (tablet + historial)
               if ($esGrupoPreparacion) {
@@ -428,6 +485,12 @@ if (is_array($itemsSidebar)){
   }
   if ($archivoSubItem === 'estadisticas_proveedores') {
     $nombreSubItem = 'Estadísticas de Proveedores';
+  }
+  if ($archivoSubItem === 'caja_actual') {
+    $nombreSubItem = 'Caja actual';
+  }
+  if ($archivoSubItem === 'caja_historica') {
+    $nombreSubItem = 'Caja histórica';
   }
  ?>
     <li class="nav-item" data-menu-label="<?=htmlspecialchars((string)$nombreSubItem, ENT_QUOTES, 'UTF-8')?>">

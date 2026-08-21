@@ -531,7 +531,7 @@ $(function () {
   $('#tablaMovimientosStock').DataTable({
     order: [[0, 'desc']],
     pageLength: 50,
-    language: { url: '//cdn.datatables.net/plug-ins/1.13.6/i18n/es-ES.json' }
+    language: { url: 'plugins/datatables-i18n/es-AR.json' }
   });
 });
 </script>

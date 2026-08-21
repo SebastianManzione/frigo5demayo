@@ -63,8 +63,6 @@ if($resu1){
 
 }*/
 ?>
- <script src="https://unpkg.com/htmx.org@1.9.2"></script>
-    <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
   <!-- Content Wrapper. Contains page content -->
   <div class="content-wrapper">
     <!-- Content Header (Page header) -->
@@ -112,28 +110,6 @@ if($resu1){
                        <button class="btn btn-success"><i class="fa-solid fa-floppy-disk"></i> Guardar </button>
                   </form>
 
-<script type="text/javascript" src="https://cdn.jsdelivr.net/npm/@shopify/draggable@1.0.0-beta.8/lib/draggable.bundle.js"></script>
-  <script>
-const sortable = new Draggable.Sortable(
-    document.querySelector('#xxx'), {
-      draggable: 'span',
-    }
-  )
-  sortable.on('sortable:start', () => {
-    console.log('sortable:start')
-  })
-  sortable.on('sortable:sort', () => {
-    console.log('sortable:sort')
-  })
-  sortable.on('sortable:sorted', () => {
-    console.log('sortable:sorted')
-  })
-  sortable.on('sortable:stop', () => {
-    console.log('sortable:stop')
-  })
-
-
-</script>
                 <?php $fotos=getBanners();
                
              

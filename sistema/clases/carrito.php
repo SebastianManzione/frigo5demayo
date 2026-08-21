@@ -53,6 +53,11 @@ function insertarEnCarritoUsuario($idCarrito, $idProducto, $cantidad){
 }
 
 function obtenerPrecioBaseMayoristaProducto($producto){
+  $precioOferta = (float)($producto['precioOferta'] ?? 0);
+  if ($precioOferta > 0) {
+    return $precioOferta;
+  }
+
   global $config;
 
   $precioBase = (float)($producto['precioMayorista'] ?? 0);
@@ -70,6 +75,11 @@ function obtenerPrecioBaseMayoristaProducto($producto){
 }
 
 function obtenerPrecioUnitarioMayoristaPorCantidad($producto, $cantidad){
+  $precioOferta = (float)($producto['precioOferta'] ?? 0);
+  if ($precioOferta > 0) {
+    return $precioOferta;
+  }
+
   $cantidad = (float)$cantidad;
   if ($cantidad <= 0) {
     $cantidad = 1;

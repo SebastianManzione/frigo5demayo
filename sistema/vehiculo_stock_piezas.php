@@ -217,7 +217,7 @@ $piezasDisponibles = getStockGeneral(); // Reutilizamos la función existente
     $(document).ready(function() {
         $('#tablaPiezas').DataTable({
             "language": {
-                "url": "//cdn.datatables.net/plug-ins/1.10.24/i18n/Spanish.json"
+                "url": "plugins/datatables-i18n/es-AR.json"
             },
             "pageLength": 25,
             "order": [[5, 'desc']] // Ordenar por fecha

@@ -4,7 +4,9 @@ param(
     [int[]]$BaudRates = @(2400, 4800, 9600, 19200, 38400, 115200),
     [int]$TimeoutMs = 700,
     [switch]$Json,
-    [int]$Top = 10
+    [int]$Top = 10,
+    [string]$OutJsonFile = '',
+    [switch]$ShowProgress
 )
 
 $ErrorActionPreference = 'Stop'
@@ -126,6 +128,41 @@ function Parse-CuoraFrame {
     }
 }
 
+function Parse-SystelNexaFrame {
+    param([byte[]]$Bytes)
+
+    if (-not $Bytes -or $Bytes.Length -lt 9) {
+        return $null
+    }
+
+    for ($i = 0; $i -le ($Bytes.Length - 9); $i++) {
+        if ([int]$Bytes[$i] -ne 0x02) { continue }
+        if ([int]$Bytes[$i + 7] -ne 0x03) { continue }
+
+        $allDigits = $true
+        for ($j = 1; $j -le 6; $j++) {
+            $b = [int]$Bytes[$i + $j]
+            if ($b -lt 48 -or $b -gt 57) {
+                $allDigits = $false
+                break
+            }
+        }
+        if (-not $allDigits) { continue }
+
+        $pesoStr = -join ($Bytes[($i + 1)..($i + 6)] | ForEach-Object { [char]$_ })
+        $pesoRaw = 0
+        if (-not [int]::TryParse($pesoStr, [ref]$pesoRaw)) { continue }
+
+        return [PSCustomObject]@{
+            peso_kg = [math]::Round($pesoRaw / 10.0, 3)
+            estable = $true
+            peso_ascii = $pesoStr
+        }
+    }
+
+    return $null
+}
+
 function Probe-PortProfile {
     param(
         [Parameter(Mandatory = $true)][string]$Port,
@@ -179,8 +216,18 @@ function Probe-PortProfile {
             if ($_ -ge 32 -and $_ -le 126) { [char]$_ } else { '.' }
         }) -join ''
 
-        $parsed = Parse-CuoraFrame -Bytes $bytes
-        $protocol = if ($parsed) { 'CUORA_MAX_V6.2 (probable)' } elseif ($bytes.Length -gt 0) { 'RESPUESTA_SERIAL_DESCONOCIDA' } else { 'SIN_RESPUESTA' }
+        $parsedSystel = Parse-SystelNexaFrame -Bytes $bytes
+        $parsedCuora = Parse-CuoraFrame -Bytes $bytes
+        $parsed = if ($parsedSystel) { $parsedSystel } else { $parsedCuora }
+        $protocol = if ($parsedSystel) {
+            'SYSTEL_NEXA (probable)'
+        } elseif ($parsedCuora) {
+            'CUORA_MAX_V6.2 (probable)'
+        } elseif ($bytes.Length -gt 0) {
+            'RESPUESTA_SERIAL_DESCONOCIDA'
+        } else {
+            'SIN_RESPUESTA'
+        }
 
         $printRatio = Get-AsciiPrintableRatio -Bytes $bytes
         $score = [double]0
@@ -257,25 +304,56 @@ $payloads = @(
 )
 
 $results = New-Object System.Collections.Generic.List[object]
+$totalSteps = [Math]::Max(1, ($targetPorts.Count * $BaudRates.Count * $profiles.Count))
+$currentStep = 0
+
+if ($ShowProgress) {
+    Write-Host ('Escaneando {0} combinaciones...' -f $totalSteps) -ForegroundColor DarkGray
+}
+
 foreach ($p in $targetPorts) {
     foreach ($b in $BaudRates) {
         foreach ($cfg in $profiles) {
+            $currentStep++
+            if ($ShowProgress) {
+                $frameDesc = '{0}{1}{2}' -f $cfg.dataBits, (([string]$cfg.parity).Substring(0,1).ToUpperInvariant()), $(if ($cfg.stopBits -eq 'One') { '1' } elseif ($cfg.stopBits -eq 'Two') { '2' } else { '1.5' })
+                $pct = [int](($currentStep * 100) / $totalSteps)
+                Write-Progress -Activity 'Escaneo de balanza' -Status ("{0}/{1} {2} @ {3} [{4}]" -f $currentStep, $totalSteps, $p, $b, $frameDesc) -PercentComplete $pct
+            }
             $results.Add((Probe-PortProfile -Port $p -Baud $b -Timeout $TimeoutMs -DataBits $cfg.dataBits -Parity $cfg.parity -StopBits $cfg.stopBits -Payloads $payloads))
         }
     }
 }
 
+if ($ShowProgress) {
+    Write-Progress -Activity 'Escaneo de balanza' -Completed
+}
+
 $sorted = $results | Sort-Object -Property @{Expression='score';Descending=$true}, @{Expression='bytes_count';Descending=$true}
 $topResults = $sorted | Select-Object -First $Top
 
+$jsonObject = [PSCustomObject]@{
+    scanned_ports = $targetPorts
+    baudrates = $BaudRates
+    profiles = $profiles
+    top = $topResults
+    all = $results
+}
+
+if ($OutJsonFile -and ([string]$OutJsonFile).Trim() -ne '') {
+    try {
+        $parent = [System.IO.Path]::GetDirectoryName($OutJsonFile)
+        if ($parent -and -not (Test-Path -LiteralPath $parent)) {
+            New-Item -ItemType Directory -Path $parent -Force | Out-Null
+        }
+        $jsonObject | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $OutJsonFile -Encoding UTF8
+    } catch {
+        Write-Host ('Aviso: no se pudo guardar JSON en {0}: {1}' -f $OutJsonFile, $_.Exception.Message) -ForegroundColor DarkYellow
+    }
+}
+
 if ($Json) {
-    [PSCustomObject]@{
-        scanned_ports = $targetPorts
-        baudrates = $BaudRates
-        profiles = $profiles
-        top = $topResults
-        all = $results
-    } | ConvertTo-Json -Depth 6
+    $jsonObject | ConvertTo-Json -Depth 6
     exit 0
 }
 

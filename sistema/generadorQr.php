@@ -5,8 +5,7 @@
 	<meta charset="UTF-8">
 	<meta http-equiv="X-UA-Compatible" content="IE=edge">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<!--Puedes descargar el script e incluirlo de manera local si así prefieres-->
-	<script src="https://unpkg.com/qrious@4.0.2/dist/qrious.js"></script>
+	<script src="js/qrious.js"></script>
 	<title>Generar códigos QR - By Parzibyte</title>
 </head>
 

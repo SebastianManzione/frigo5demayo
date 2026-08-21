@@ -35,10 +35,11 @@ try {
 
 <script src="sistema/js/sweetalert2.all.min.js"></script> 
 
-<link href="https://cdn.jsdelivr.net/npm/sweetalert2@11.7.12/dist/sweetalert2.min.css
-" rel="stylesheet">
+<link href="sistema/js/sweetalert2.min.css" rel="stylesheet">
 
 <?php 
+
+$recaptchaActiva = function_exists('appRecaptchaActiva') ? appRecaptchaActiva() : true;
 
 
 
@@ -151,10 +152,8 @@ if ($resul) {
                           <div class="row">
                             <div class="text-center col-12 col-sm-12 col-md-12 col-lg-12">
                        
-                                                <button class="btn btn-lg g-recaptcha" style="background:var(--sm-primary); color:var(--sm-primary-contrast); border:none; border-radius:8px; padding:.75rem 1.25rem; font-weight:700;" 
-        data-sitekey="6Ld0NBUqAAAAAD4DQBR6llVd4JJqfU-d0GU72E-g" 
-        data-callback='onSubmit' 
-        data-action='submit'>Cambiar mi contraseña</button>
+                                                <button class="btn btn-lg<?= $recaptchaActiva ? ' g-recaptcha' : '' ?>" type="button" style="background:var(--sm-primary); color:var(--sm-primary-contrast); border:none; border-radius:8px; padding:.75rem 1.25rem; font-weight:700;" 
+        <?= $recaptchaActiva ? 'data-sitekey="6Ld0NBUqAAAAAD4DQBR6llVd4JJqfU-d0GU72E-g" data-callback="onSubmit" data-action="submit"' : 'onclick="return onSubmit();"' ?>>Cambiar mi contraseña</button>
                       
                             </div>
                          </div>
@@ -170,7 +169,9 @@ if ($resul) {
     <!--End Body Content-->
     <?php include('includes/footer.php'); ?>
 
+<?php if ($recaptchaActiva): ?>
               <script src="https://www.google.com/recaptcha/api.js"></script>
+<?php endif; ?>
 
     <script>
    function onSubmit(token) {

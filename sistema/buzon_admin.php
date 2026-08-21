@@ -1,4 +1,5 @@
 <?php include('includes.php');
+require_once dirname(__DIR__) . '/config_db_runtime.php';
 
 $rolActual = (int)($_SESSION['login']['rol'] ?? 0);
 $idAdminActual = (int)($_SESSION['login']['idUsuario'] ?? 0);
@@ -24,10 +25,7 @@ function fmtMoneyBuzon($v)
 }
 
 try {
-  $pdoCaja = new PDO('mysql:host=localhost;dbname=frigo5demayo;charset=utf8mb4', 'root', '', [
-    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-  ]);
+  $pdoCaja = frigoDbRuntimePdo();
 } catch (Exception $e) {
   $pdoCaja = null;
   $errores[] = 'No se pudo conectar a la base de caja.';

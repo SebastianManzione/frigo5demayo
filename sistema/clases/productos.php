@@ -427,6 +427,42 @@ function getFotosProducto($idProducto){
     }
   }
 
+  function asegurarColumnaAlicuotaIva(){
+    asegurarColumnasPreciosProducto();
+  }
+
+  function asegurarColumnasPreciosProducto(){
+    static $asegurado = false;
+    if ($asegurado) {
+      return;
+    }
+
+    require __DIR__ . "/conexion.php";
+
+    $columnas = [
+      'diasVencimiento' => 'INT(11) NOT NULL DEFAULT 0',
+      'diasConsumirPreferentemente' => 'INT(11) NOT NULL DEFAULT 0',
+      'unidadesMayorista1' => 'DECIMAL(12,3) NOT NULL DEFAULT 0',
+      'precioMayorista1' => 'DECIMAL(12,2) NOT NULL DEFAULT 0',
+      'unidadesMayorista2' => 'DECIMAL(12,3) NOT NULL DEFAULT 0',
+      'precioMayorista2' => 'DECIMAL(12,2) NOT NULL DEFAULT 0',
+      'unidadesMayorista3' => 'DECIMAL(12,3) NOT NULL DEFAULT 0',
+      'precioMayorista3' => 'DECIMAL(12,2) NOT NULL DEFAULT 0',
+      'precioOferta' => 'DECIMAL(12,2) NOT NULL DEFAULT 0',
+      'alicuota_iva' => 'DECIMAL(5,2) NOT NULL DEFAULT 10.50',
+    ];
+
+    foreach ($columnas as $columna => $definicion) {
+      $stmt = $pdo->query("SHOW COLUMNS FROM productos LIKE " . $pdo->quote($columna));
+      $existe = $stmt ? $stmt->fetch(PDO::FETCH_ASSOC) : false;
+      if (!$existe) {
+        $pdo->exec("ALTER TABLE productos ADD COLUMN `$columna` $definicion");
+      }
+    }
+
+    $asegurado = true;
+  }
+
   function setProductoEnTv($enTv, $idProducto){
     asegurarColumnaProductoTv();
     $data=["en_tv" => ((int)$enTv > 0 ? 1 : 0)];

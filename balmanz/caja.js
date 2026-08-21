@@ -34,10 +34,25 @@
     const USE_REMOTE_DISPLAY_SYNC = true;
     const USE_STORAGE_DISPLAY_SYNC = false;
     const BALANZA_ERROR_TIMEOUT_MS = 2500;
-    const BALANZA_POLL_INTERVAL_MS = 500;
+    const BALANZA_POLL_INTERVAL_MS = 100;
     const DISPLAY_PESO_EMIT_MIN_MS = 1200;
     const claveSupervisorIngreso = String((window.BALMANZ_BOOT && window.BALMANZ_BOOT.claveSupervisorIngreso) || '');
     const supervisorUnlockDurationMs = 60 * 1000;
+
+    function normalizarPesoManualModo(modo) {
+        const valor = String(modo || '').toLowerCase();
+        if (valor === 'deshabilitado' || valor === 'con_clave' || valor === 'siempre') {
+            return valor;
+        }
+        if (window.BALMANZ_BOOT && Number(window.BALMANZ_BOOT.pesoManualDefault) === 1) {
+            return 'siempre';
+        }
+        return 'con_clave';
+    }
+
+    const pesoManualModo = normalizarPesoManualModo(
+        window.BALMANZ_BOOT && window.BALMANZ_BOOT.pesoManualModo
+    );
     const ULTIMO_TICKET_STORAGE_KEY = 'balmanz_ultimo_ticket_cobro';
     let ultimoTicketCobro = null;
 
@@ -173,7 +188,11 @@
         ? pesoManualShared.createComboTracker(COMBO_TIMEOUT_MS, COMBO_SUPERVISOR)
         : null;
     const manualAuth = (pesoManualShared && typeof pesoManualShared.createManualAuthManager === 'function')
-        ? pesoManualShared.createManualAuthManager({ defaultAllowed: false, oneShot: true, durationMs: supervisorUnlockDurationMs })
+        ? pesoManualShared.createManualAuthManager({
+            defaultAllowed: pesoManualModo === 'siempre',
+            oneShot: true,
+            durationMs: supervisorUnlockDurationMs
+        })
         : null;
     let modoVenta = (() => {
         if (window.BALMANZ_BOOT && window.BALMANZ_BOOT.modoVenta) {
@@ -255,15 +274,15 @@
             pesoDisplay.style.textShadow = '0 2px 2px rgba(0,0,0,.75), 0 0 14px rgba(0,0,0,.35)';
         }
 
-        const btn1 = document.getElementById('btnSelBalanza1');
-        const btn2 = document.getElementById('btnSelBalanza2');
-        if (btn1) btn1.classList.toggle('activa', balanzaNumero === 1);
-        if (btn2) btn2.classList.toggle('activa', balanzaNumero === 2);
+        balanzasDisponibles.forEach((n) => {
+            const btn = document.getElementById('btnSelBalanza' + n);
+            if (btn) btn.classList.toggle('activa', balanzaNumero === n);
+        });
     }
 
     function asegurarSelectorBalanzas() {
         if (balanzasDisponibles.length < 2) return;
-        if (document.getElementById('btnSelBalanza1') && document.getElementById('btnSelBalanza2')) return;
+        if (document.querySelector('.weight-balanza-selector')) return;
 
         const panel = document.querySelector('.weight-panel');
         const label = document.getElementById('weightLabel') || (panel ? panel.querySelector('.weight-label') : null);
@@ -275,9 +294,10 @@
         wrap.style.gap = '8px';
         wrap.style.justifyContent = 'center';
         wrap.style.margin = '6px 0 8px';
-        wrap.innerHTML = '' +
-            '<button type="button" id="btnSelBalanza1" class="producto-touch-quick-btn" style="min-width:120px;">B1 <span id="miniPesoB1">0,000</span></button>' +
-            '<button type="button" id="btnSelBalanza2" class="producto-touch-quick-btn" style="min-width:120px;">B2 <span id="miniPesoB2">0,000</span></button>';
+        wrap.innerHTML = balanzasDisponibles.map((n) => (
+            `<button type="button" id="btnSelBalanza${n}" class="producto-touch-quick-btn" style="min-width:120px;" data-balanza="${n}">` +
+            `B${n} <span id="miniPesoB${n}">0,000</span></button>`
+        )).join('');
 
         if (label.nextSibling) {
             label.parentNode.insertBefore(wrap, label.nextSibling);
@@ -287,7 +307,15 @@
     }
 
     function asegurarPanelPesosDual() {
-        if (balanzasDisponibles.length < 2) return;
+        // Panel dual solo para hardware B1+B2 real
+        const esDualB1B2 = balanzasDisponibles.length === 2
+            && balanzasDisponibles.includes(1)
+            && balanzasDisponibles.includes(2);
+        if (!esDualB1B2) {
+            const viejo = document.getElementById('panelPesosDual');
+            if (viejo) viejo.remove();
+            return;
+        }
         if (document.getElementById('panelPesosDual')) return;
 
         const panel = document.querySelector('.weight-panel');
@@ -326,35 +354,26 @@
         if (!balanzasDisponibles.includes(n)) return;
         balanzaNumero = n;
         renderBalanzaNumero();
+        if (typeof refrescarUltimoTurnero === 'function') {
+            refrescarUltimoTurnero();
+        }
     }
 
     function enlazarControlesBalanzas() {
-        const btnB1 = document.getElementById('btnSelBalanza1');
-        const btnB2 = document.getElementById('btnSelBalanza2');
-        const dualCardB1 = document.getElementById('dualCardB1');
-        const dualCardB2 = document.getElementById('dualCardB2');
-
-        if (btnB1 && !btnB1.dataset.boundBalanza) {
-            btnB1.dataset.boundBalanza = '1';
-            btnB1.addEventListener('click', () => setBalanzaActiva(1));
-        }
-        if (btnB2 && !btnB2.dataset.boundBalanza) {
-            btnB2.dataset.boundBalanza = '1';
-            btnB2.addEventListener('click', () => setBalanzaActiva(2));
-        }
-
-        if (dualCardB1 && !dualCardB1.dataset.boundBalanza) {
-            dualCardB1.dataset.boundBalanza = '1';
-            dualCardB1.style.cursor = 'pointer';
-            dualCardB1.title = 'Seleccionar balanza 1';
-            dualCardB1.addEventListener('click', () => setBalanzaActiva(1));
-        }
-        if (dualCardB2 && !dualCardB2.dataset.boundBalanza) {
-            dualCardB2.dataset.boundBalanza = '1';
-            dualCardB2.style.cursor = 'pointer';
-            dualCardB2.title = 'Seleccionar balanza 2';
-            dualCardB2.addEventListener('click', () => setBalanzaActiva(2));
-        }
+        balanzasDisponibles.forEach((n) => {
+            const btn = document.getElementById('btnSelBalanza' + n);
+            if (btn && !btn.dataset.boundBalanza) {
+                btn.dataset.boundBalanza = '1';
+                btn.addEventListener('click', () => setBalanzaActiva(n));
+            }
+            const dualCard = document.getElementById('dualCardB' + n);
+            if (dualCard && !dualCard.dataset.boundBalanza) {
+                dualCard.dataset.boundBalanza = '1';
+                dualCard.style.cursor = 'pointer';
+                dualCard.title = 'Seleccionar balanza ' + n;
+                dualCard.addEventListener('click', () => setBalanzaActiva(n));
+            }
+        });
     }
 
     function actualizarMiniPesos(pesosPorBalanza) {
@@ -445,13 +464,36 @@
         loteGarronPendiente = '';
     }
 
+    function pesoManualDisponible() {
+        return pesoManualModo !== 'deshabilitado';
+    }
+
     function pesoManualHabilitado() {
+        if (pesoManualModo === 'deshabilitado') {
+            permitePesoManualTemporal = false;
+            return false;
+        }
+        if (pesoManualModo === 'siempre') {
+            permitePesoManualTemporal = true;
+            return true;
+        }
         if (manualAuth) {
             permitePesoManualTemporal = manualAuth.isEnabled();
             return permitePesoManualTemporal;
         }
         permitePesoManualTemporal = Date.now() < supervisorUnlockUntil;
         return permitePesoManualTemporal;
+    }
+
+    function actualizarVisibilidadPesoManual() {
+        const ocultar = !pesoManualDisponible();
+        ['btnPesoManualVisible'].forEach(function (id) {
+            const el = document.getElementById(id);
+            if (el) el.style.display = ocultar ? 'none' : '';
+        });
+        document.querySelectorAll('[onclick*="peso_manual"]').forEach(function (btn) {
+            btn.style.display = ocultar ? 'none' : '';
+        });
     }
 
     function articuloPesoEnConfirmacion() {
@@ -662,7 +704,36 @@
         const mensajeError = String(opciones.mensajeError || 'Contraseña incorrecta');
         const retornarClave = !!opciones.retornarClave;
 
+        if (esModoTouch() && pesoManualShared && typeof pesoManualShared.solicitarClaveSupervisorTouch === 'function') {
+            const resultadoTouch = await pesoManualShared.solicitarClaveSupervisorTouch({
+                titulo,
+                subtitulo: placeholder,
+                claveEsperada,
+                validarClave: !retornarClave,
+                retornarValor: retornarClave,
+                onError: swalError,
+            });
+            if (retornarClave) {
+                return resultadoTouch ? String(resultadoTouch) : false;
+            }
+            return !!resultadoTouch;
+        }
+
         if (!window.Swal) {
+            if (pesoManualShared && typeof pesoManualShared.solicitarClaveSupervisorTouch === 'function') {
+                const resultadoTouch = await pesoManualShared.solicitarClaveSupervisorTouch({
+                    titulo,
+                    subtitulo: placeholder,
+                    claveEsperada,
+                    validarClave: !retornarClave,
+                    retornarValor: retornarClave,
+                    onError: swalError,
+                });
+                if (retornarClave) {
+                    return resultadoTouch ? String(resultadoTouch) : false;
+                }
+                return !!resultadoTouch;
+            }
             const clave = window.prompt(mensajePrompt);
             if (clave === null) return false;
             // Si retornarClave, el servidor valida — solo verificar localmente cuando usamos clave local
@@ -784,21 +855,23 @@
         if (pesoManualShared && typeof pesoManualShared.solicitarClaveSupervisorPrompt === 'function') {
             const ok = await pesoManualShared.solicitarClaveSupervisorPrompt({
                 titulo: 'Habilitar peso manual',
-                placeholder: 'Clave supervisor',
+                placeholder: 'Clave numérica de supervisor',
                 claveEsperada,
+                preferTouch: esModoTouch(),
                 onError: swalError,
                 Swal: window.Swal,
             });
             if (!ok) return false;
-        } else 
-
-        if (!window.Swal) {
-            const clave = window.prompt('Clave supervisor para peso manual:');
-            if (clave === null) return false;
-            if (String(clave) !== claveEsperada) {
-                swalError('Clave incorrecta');
-                return false;
-            }
+        } else if (pesoManualShared && typeof pesoManualShared.solicitarClaveSupervisorTouch === 'function') {
+            const ok = await pesoManualShared.solicitarClaveSupervisorTouch({
+                titulo: 'Habilitar peso manual',
+                subtitulo: 'Clave numérica de supervisor',
+                claveEsperada,
+                onError: swalError,
+            });
+            if (!ok) return false;
+        } else if (!window.Swal) {
+            return false;
         } else {
             const resultado = await Swal.fire({
                 title: 'Habilitar peso manual',
@@ -916,6 +989,10 @@
     }
 
     async function activarPesoManualDesdeUI() {
+        if (!pesoManualDisponible()) {
+            await swalError('Peso manual deshabilitado en Config Balmanz');
+            return false;
+        }
         if (!vendedorActivo) {
             await swalError('Primero abrí vendedor');
             return false;
@@ -1033,7 +1110,7 @@
     }
 
     async function guiarSeleccionClienteMayorista(mensaje = 'Seleccioná cliente antes de cargar productos en mayorista.') {
-        await swalNotify('info', 'Cliente', 'La selección de cliente se realiza en sistemaxpollo/cajero.');
+        await swalNotify('info', 'Cliente', 'La selección de cliente se realiza en frigo5demayo/cajero.');
     }
 
     function renderBotonVolverVendedor() {
@@ -1154,7 +1231,6 @@
                         <div class="neo-carrito-modal-item-nombre">${item.nombre || 'Producto'}</div>
                         <div class="neo-carrito-modal-item-meta">${cantidadTexto} · $${formatearMoneda(subtotal)}</div>
                     </div>
-                    <button type="button" class="neo-carrito-modal-item-edit" onclick="editarItemCarrito(${item.id || idx}, ${idx}); setTimeout(() => renderCarritoNeoModal(carrito), 120);">✎</button>
                     <button type="button" class="neo-carrito-modal-item-remove" onclick="removerDelCarrito(${idx}); setTimeout(() => renderCarritoNeoModal(carrito), 120);">×</button>
                 </div>
             `;
@@ -1324,6 +1400,12 @@
             case 'cambiar_vendedor':
                 limpiarVendedorActivo();
                 return;
+            case 'llamar_cliente':
+                await llamarClienteTurnero();
+                return;
+            case 'repetir_cliente':
+                await repetirClienteTurnero();
+                return;
             case 'buscar_producto':
                 await abrirModalProductos();
                 return;
@@ -1350,6 +1432,146 @@
                 return;
         }
     }
+
+    let turneroLlamando = false;
+    let turneroUltimoLocal = null;
+
+    function actualizarUltimoTurneroUI(numero) {
+        turneroUltimoLocal = (numero === null || numero === undefined || numero === '')
+            ? null
+            : Number(numero);
+        const texto = turneroUltimoLocal != null && !Number.isNaN(turneroUltimoLocal)
+            ? ('Último: ' + turneroUltimoLocal)
+            : 'Último: —';
+        const ids = [
+            'btnLlamarClienteUltimo',
+            'btnLlamarClienteUltimoNeo',
+            'btnLlamarClienteUltimoClassic',
+        ];
+        ids.forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) el.textContent = texto;
+        });
+        const headerBtn = document.getElementById('btnLlamarClienteHeader');
+        if (headerBtn) {
+            headerBtn.title = turneroUltimoLocal != null
+                ? ('Último llamado en esta balanza: ' + turneroUltimoLocal)
+                : 'Llama el próximo número del rollo en esta balanza';
+        }
+    }
+
+    function extraerTurnoDeEstaBalanza(data) {
+        const balanza = Number(balanzaNumero) > 0 ? Number(balanzaNumero) : 1;
+        if (!data) return null;
+        if (data.numero_llamado != null && Number(data.ventanilla_llamada || balanza) === balanza) {
+            return Number(data.numero_llamado);
+        }
+        const ventanillas = Array.isArray(data.ventanillas) ? data.ventanillas : [];
+        const mia = ventanillas.find((v) => Number(v.ventanilla) === balanza);
+        if (mia && mia.turno_actual != null) return Number(mia.turno_actual);
+        return null;
+    }
+
+    async function refrescarUltimoTurnero() {
+        try {
+            const data = await fetchJsonConTimeout('api_caja.php?action=turnero_estado', {}, 4500);
+            if (!data || !data.success || !data.data) return;
+            const num = extraerTurnoDeEstaBalanza(data.data);
+            actualizarUltimoTurneroUI(num);
+        } catch (e) {
+            // silencioso
+        }
+    }
+
+    async function llamarClienteTurnero() {
+        if (turneroLlamando) return;
+        turneroLlamando = true;
+        const btns = [
+            document.getElementById('btnLlamarClienteHeader'),
+            document.getElementById('btnLlamarClienteNeo'),
+            document.getElementById('btnLlamarCliente'),
+        ];
+        btns.forEach((b) => { if (b) b.disabled = true; });
+        const balanza = Number(balanzaNumero) > 0 ? Number(balanzaNumero) : 1;
+        try {
+            const data = await fetchJsonConTimeout('api_caja.php?action=turnero_siguiente', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ balanza: balanza, balanza_numero: balanza }),
+            }, 5000);
+
+            if (!data || !data.success) {
+                throw new Error((data && data.error) ? data.error : 'No se pudo llamar al cliente');
+            }
+
+            const numero = data.data && data.data.numero_llamado != null
+                ? data.data.numero_llamado
+                : extraerTurnoDeEstaBalanza(data.data);
+            actualizarUltimoTurneroUI(numero);
+
+            const msg = numero != null
+                ? `Turno ${numero} → Balanza ${balanza}`
+                : `Cliente llamado en Balanza ${balanza}`;
+
+            mostrarNotificacion(msg);
+            reproducirSonido();
+
+            if (window.Swal) {
+                Swal.fire({
+                    icon: 'success',
+                    title: 'Llamando cliente',
+                    html: `<div style="font-size:3rem;font-weight:900;color:#0f766e;">${numero != null ? numero : '—'}</div>
+                           <div style="margin-top:.4rem;font-weight:700;">Balanza ${balanza}</div>`,
+                    timer: 1800,
+                    showConfirmButton: false,
+                });
+            }
+        } catch (e) {
+            swalError(e.message || 'Error al llamar cliente');
+        } finally {
+            turneroLlamando = false;
+            btns.forEach((b) => { if (b) b.disabled = false; });
+        }
+    }
+
+    async function repetirClienteTurnero() {
+        if (turneroLlamando) return;
+        turneroLlamando = true;
+        const balanza = Number(balanzaNumero) > 0 ? Number(balanzaNumero) : 1;
+        try {
+            const data = await fetchJsonConTimeout('api_caja.php?action=turnero_repetir', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ balanza: balanza, balanza_numero: balanza }),
+            }, 5000);
+
+            if (!data || !data.success) {
+                throw new Error((data && data.error) ? data.error : 'No hay turno para repetir');
+            }
+
+            const numero = data.data && data.data.numero_llamado != null
+                ? data.data.numero_llamado
+                : extraerTurnoDeEstaBalanza(data.data);
+            actualizarUltimoTurneroUI(numero);
+            mostrarNotificacion(numero != null ? `Repitiendo turno ${numero}` : 'Llamado repetido');
+            reproducirSonido();
+        } catch (e) {
+            swalError(e.message || 'Error al repetir llamado');
+        } finally {
+            turneroLlamando = false;
+        }
+    }
+
+    window.llamarClienteTurnero = llamarClienteTurnero;
+    window.repetirClienteTurnero = repetirClienteTurnero;
+    window.refrescarUltimoTurnero = refrescarUltimoTurnero;
+
+    // Cargar y mantener sincronizado el último llamado de ESTA balanza
+    actualizarUltimoTurneroUI(null);
+    refrescarUltimoTurnero();
+    setInterval(() => {
+        if (document.visibilityState === 'visible') refrescarUltimoTurnero();
+    }, 8000);
 
     function hayPanelAbierto() {
         const overlay = document.getElementById('neoModalOverlay');
@@ -2483,6 +2705,12 @@
             const estaActivo = itemsActivos > 0;
             const etiquetaEstado = estaActivo ? 'Activo' : 'Libre';
             const ultimoUso = estado.ultimoUsoTexto || 'Sin actividad reciente';
+            const tipoV = String(vendedor.tipo || 'ambos').trim();
+            const tipoBadge = tipoV === 'mayorista'
+                ? '<span style="font-size:0.7em;font-weight:700;background:#1e3a8a;color:#fff;border-radius:4px;padding:1px 5px;margin-left:4px;">MAY</span>'
+                : tipoV === 'minorista'
+                    ? '<span style="font-size:0.7em;font-weight:700;background:#166534;color:#fff;border-radius:4px;padding:1px 5px;margin-left:4px;">MIN</span>'
+                    : '';
 
             return `
                 <div class="espera-vendedor-card ${compacto ? 'compacto' : ''}" data-codigo-vendedor="${codigoAttr}" style="--vendor-card-color:${color}; --vendor-card-rgb:${r}, ${g}, ${b};">
@@ -2491,7 +2719,7 @@
                         <div class="espera-vendedor-dot"></div>
                     </div>
                     <div class="espera-vendedor-estado ${estaActivo ? 'activo' : 'libre'}">${etiquetaEstado}</div>
-                    <div class="espera-vendedor-nombre">${nombre}</div>
+                    <div class="espera-vendedor-nombre">${nombre}${tipoBadge}</div>
                     <div class="espera-vendedor-detalle">Color asignado para identificar rápidamente su caja.</div>
                     <div class="espera-vendedor-metricas">
                         <span class="espera-vendedor-meta-chip">🧺 ${formatearEntero(itemsActivos)} items</span>
@@ -2695,6 +2923,7 @@
             });
         }
         renderBalanzaNumero();
+        actualizarVisibilidadPesoManual();
         iniciarRelojHeader();
         actualizarPeso();
         setInterval(actualizarPeso, BALANZA_POLL_INTERVAL_MS);
@@ -2713,7 +2942,7 @@
 
         document.getElementById('codigoInput').addEventListener('keydown', (e) => {
             if (registrarComboNumerico(e)) {
-                if (!pesoManualHabilitado() && articuloPesoEnConfirmacion()) {
+                if (pesoManualDisponible() && !pesoManualHabilitado() && articuloPesoEnConfirmacion()) {
                     e.preventDefault();
                     activarPesoManualDesdeUI();
                 }
@@ -2721,7 +2950,7 @@
             }
 
             if (e.key === 'F6') {
-                if (!pesoManualHabilitado() && vendedorActivo && articuloPesoEnConfirmacion()) {
+                if (pesoManualDisponible() && !pesoManualHabilitado() && vendedorActivo && articuloPesoEnConfirmacion()) {
                     e.preventDefault();
                     activarPesoManualDesdeUI();
                 }
@@ -3242,6 +3471,27 @@
             vendedorIdActivo = data.data.id_vendedor;
             vendedorColorActivo = data.data.color_hex || '#667EEA';
             modoAnulacion = false;
+
+            // Auto-switch de modo de venta si el vendedor tiene tipo fijo (mayorista/minorista)
+            const tipoVendedor = String(data.data.tipo || 'ambos').trim();
+            if (tipoVendedor === 'mayorista' || tipoVendedor === 'minorista') {
+                try {
+                    const modoResp = await fetch('api_caja.php?action=set_modo_desde_vendedor', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ codigo_vendedor: vendedorCodigoActivo })
+                    });
+                    const modoData = await modoResp.json();
+                    if (modoData.success && modoData.data && modoData.data.modo_venta) {
+                        modoVenta = normalizarModoVenta(modoData.data.modo_venta);
+                        renderModoVentaBadge();
+                        await cargarProductosAccesoDirecto();
+                    }
+                } catch (e) {
+                    console.warn('[caja] No se pudo aplicar modo desde vendedor:', e);
+                }
+            }
+
             actualizarModoEntrada();
             limpiarCodigo();
             avisarVendedorAbierto(vendedorActivo, vendedorCodigoActivo);
@@ -3382,12 +3632,11 @@
         }
 
         try {
-            const balanzasAConsultar = Array.from(new Set([
-                ...balanzasDisponibles,
-                1,
-                2,
-                Number.isInteger(Number(balanzaNumero)) ? Number(balanzaNumero) : 1,
-            ]));
+            const balanzasAConsultar = Array.from(new Set(
+                balanzasDisponibles.length
+                    ? balanzasDisponibles
+                    : [Number.isInteger(Number(balanzaNumero)) ? Number(balanzaNumero) : 1]
+            ));
 
             const consultas = balanzasAConsultar.map(async (n) => {
                 try {
@@ -3828,7 +4077,6 @@
             const cantidadTexto = esUnidad ? `${formatearEntero(cantidad)} ${unidad}` : `${formatearPeso(cantidad)} ${unidad}`;
             const iconoItem = esUnidad ? '◫' : '⚖';
             const tipoLabel = esUnidad ? 'Por unidad' : 'Por peso';
-            const itemId = item && item.id ? item.id : idx;
             
             div.innerHTML = `
                 <div class="item-icono">${iconoItem}</div>
@@ -3845,7 +4093,6 @@
                     <div class="item-precio">$${formatearMoneda(subtotal)}</div>
                     <div class="item-subtexto">subtotal</div>
                 </div>
-                <button class="item-edit" onclick="editarItemCarrito(${itemId}, ${idx}); event.stopPropagation();" title="Editar cantidad">✎</button>
                 <button class="item-remove" onclick="removerDelCarrito(${idx}); event.stopPropagation();" title="Eliminar item">×</button>
             `;
             itemsDiv.appendChild(div);
@@ -3947,114 +4194,6 @@
             return false;
         }
     }
-
-    async function editarItemCarrito(itemId, indiceFallback = -1) {
-        if (!vendedorActivo || !vendedorCodigoActivo) {
-            swalError('Ingresá código de vendedor primero');
-            return false;
-        }
-
-        const itemActual = (Array.isArray(carrito) ? carrito : []).find(function (item) {
-            return String(item && item.id ? item.id : '') === String(itemId);
-        }) || (indiceFallback >= 0 && carrito[indiceFallback] ? carrito[indiceFallback] : null);
-
-        if (!itemActual) {
-            swalError('Item no encontrado');
-            return false;
-        }
-
-        const unidad = String(itemActual.unidad || 'KG').toUpperCase();
-        const esUnidad = unidad === 'UN' || unidad === 'U' || unidad === 'UND' || unidad === 'UNIDAD';
-        const cantidadActual = numeroSeguro(itemActual.cantidad);
-        const cantidadInicial = esUnidad ? String(Math.max(1, Math.round(cantidadActual || 1))) : cantidadActual.toFixed(3);
-
-        if (!window.Swal) {
-            const ingresada = window.prompt(`Nueva cantidad para ${String(itemActual.nombre || 'el item')}:`, cantidadInicial);
-            if (ingresada === null) return false;
-            const cantidadPrompt = Number(String(ingresada).replace(',', '.'));
-            if (!Number.isFinite(cantidadPrompt) || cantidadPrompt <= 0) {
-                swalError('La cantidad debe ser mayor a cero');
-                return false;
-            }
-            if (esUnidad && Math.round(cantidadPrompt) !== cantidadPrompt) {
-                swalError('La cantidad debe ser entera');
-                return false;
-            }
-            return editarItemCarritoConfirmar(itemActual, cantidadPrompt);
-        }
-
-        const result = await Swal.fire({
-            title: 'Editar cantidad',
-            html: `<div style="text-align:left;line-height:1.35"><strong>${escapeHtml(itemActual.nombre || 'Producto')}</strong><br><span style="color:#64748b">Cantidad actual: ${escapeHtml(esUnidad ? formatearEntero(cantidadActual) : formatearPeso(cantidadActual))} ${escapeHtml(unidad)}</span></div>`,
-            input: 'number',
-            inputValue: cantidadInicial,
-            inputAttributes: {
-                step: esUnidad ? '1' : '0.001',
-                min: esUnidad ? '1' : '0.001',
-                inputmode: esUnidad ? 'numeric' : 'decimal'
-            },
-            showCancelButton: true,
-            confirmButtonText: 'Guardar cambio',
-            cancelButtonText: 'Cancelar',
-            background: '#121212',
-            color: '#f0f0f0',
-            focusConfirm: false,
-            preConfirm: (value) => {
-                const cantidad = Number(String(value).replace(',', '.'));
-                if (!Number.isFinite(cantidad) || cantidad <= 0) {
-                    Swal.showValidationMessage('La cantidad debe ser mayor a cero');
-                    return false;
-                }
-                if (esUnidad && Math.round(cantidad) !== cantidad) {
-                    Swal.showValidationMessage('La cantidad debe ser entera');
-                    return false;
-                }
-                return cantidad;
-            }
-        });
-
-        if (!result || !result.isConfirmed) {
-            return false;
-        }
-
-        return editarItemCarritoConfirmar(itemActual, Number(result.value));
-    }
-
-    async function editarItemCarritoConfirmar(itemActual, cantidadNueva) {
-        try {
-            const precioBase = numeroSeguro(itemActual.precio || itemActual.precio_unitario || 0);
-            const data = await fetchJsonConTimeout('api_caja.php?action=editar_carrito', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    id_item: Number(itemActual.id || 0),
-                    codigo_vendedor: vendedorCodigoActivo,
-                    cantidad_nueva: cantidadNueva,
-                    precio_nuevo: precioBase,
-                    modo_venta: normalizarModoVenta(modoVenta),
-                    id_cliente: Number(clienteVenta && clienteVenta.id_cliente || 0) || 0,
-                    motivo: 'Edición manual del cajero'
-                })
-            }, 5200);
-
-            if (data && data.success) {
-                swalSuccess('Item actualizado');
-                if (data.data && data.data.carrito) {
-                    carrito = data.data.carrito.items || [];
-                    mostrarCarrito(carrito);
-                } else {
-                    await actualizarCarrito();
-                }
-                return true;
-            }
-
-            swalError((data && data.error) || 'Error al actualizar item');
-            return false;
-        } catch (e) {
-            swalError('Error de conexión');
-            return false;
-        }
-    }
     
     async function finalizarVenta() {
         if (carrito.length === 0) {
@@ -4125,6 +4264,27 @@
                     vendedor_cierre: vendedorActivo || '',
                     items: itemsTicketCierre
                 });
+                try {
+                    const bridgePayload = {
+                        type: 'balmanz:venta_finalizada',
+                        payload: {
+                            venta_id: ventaId,
+                            numero_venta: numeroVenta,
+                            ticket_codigo: ticketCodigo,
+                            total: totalCarritoCierre,
+                            vendedor: vendedorActivo || '',
+                            codigo_vendedor: vendedorCodigoActivo || '',
+                            modo_venta: (data && data.data && data.data.modo_venta) ? data.data.modo_venta : modoVenta,
+                        }
+                    };
+                    if (window.parent && window.parent !== window) {
+                        window.parent.postMessage(bridgePayload, '*');
+                    }
+                    if (window.opener && !window.opener.closed) {
+                        window.opener.postMessage(bridgePayload, '*');
+                    }
+                } catch (bridgeError) {
+                }
                 await swalVentaFinalizada('✓ Venta cerrada', textoFinal);
                 await limpiarClienteVentaSeleccionado({ forzar: true, notificar: false });
                 carrito = [];

@@ -225,7 +225,7 @@ require($_GLOBALS['path']."/sistema/inc/header.php");
 					}
 				}
 				if (count($_paginasPermitidas) <= 2 && $rolUsuario === 5) {
-					$_paginasPermitidas = ['cajero', 'caja_reportes', 'caja_reporte_turno', 'caja_reporte_metodo', 'logout', 'panel_central', 'carritos_cerrados', 'pedidos_preparacion', 'pedidos_preparacion_cocina', 'pedidos_preparacion_panel', 'pedidos_preparacion_historial', 'pedidos_entrega', 'pedidos_entrega_historial', 'ventas', 'venta', 'venta_ticket', 'imprimeVenta', 'venta_alta', 'lista_precios_tv', 'tvs_admin', 'turnero_operador', 'turnero_pantalla'];
+					$_paginasPermitidas = ['cajero', 'caja_reportes', 'caja_actual', 'caja_historica', 'caja_reporte_turno', 'caja_reporte_metodo', 'logout', 'panel_central', 'carritos_cerrados', 'pedidos_preparacion', 'pedidos_preparacion_cocina', 'pedidos_preparacion_panel', 'pedidos_preparacion_historial', 'pedidos_entrega', 'pedidos_entrega_historial', 'ventas', 'venta', 'venta_ticket', 'imprimeVenta', 'venta_alta', 'lista_precios_tv', 'tvs_admin', 'turnero_operador', 'turnero_pantalla'];
 				}
 				if (!in_array($archivoNorm, $_paginasPermitidas, true)) {
 					alertar('Acceso restringido', "warning");

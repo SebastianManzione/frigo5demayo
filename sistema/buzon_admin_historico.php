@@ -2,6 +2,7 @@
 // ── Handler AJAX (ANTES de includes.php para evitar salida HTML) ──────────
 if (isset($_GET['action']) && $_GET['action'] === 'detalle_caja') {
   session_start();
+  require_once dirname(__DIR__) . '/config_db_runtime.php';
   $rolAjax = (int)($_SESSION['login']['rol'] ?? 0);
   if ($rolAjax === 0) { header('HTTP/1.1 403 Forbidden'); echo json_encode(['error' => 'Sin sesión']); exit(); }
   if ($rolAjax === 5) { header('HTTP/1.1 403 Forbidden'); echo json_encode(['error' => 'Sin permisos']); exit(); }
@@ -11,52 +12,123 @@ if (isset($_GET['action']) && $_GET['action'] === 'detalle_caja') {
   if ($idCaja <= 0) { echo json_encode(['error' => 'ID inválido']); exit(); }
 
   try {
-    $pdoD = new PDO('mysql:host=localhost;dbname=frigo5demayo;charset=utf8mb4', 'root', '', [
-      PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-      PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-    ]);
+    $pdoD = frigoDbRuntimePdo();
   } catch (Exception $e) { echo json_encode(['error' => 'Sin conexión']); exit(); }
 
-  $idAdminAjax = (int)($_SESSION['login']['idUsuario'] ?? 0);
-  $soloPropia   = ($rolAjax !== 22); // solo admin (22) ve todo
+  try {
+    // Cualquier admin con acceso a esta pantalla puede ver el detalle
+    $sqlTurnoAjax = "SELECT t.*, COALESCE(u.nombre, CONCAT('Admin #', t.id_cajero)) AS admin_nombre
+      FROM balmanz_caja_turnos t LEFT JOIN usuario u ON u.idUsuario = t.id_cajero
+      WHERE t.id_turno_caja = :id
+        AND COALESCE(t.tipo_turno,'cajero') = 'admin_buzon'
+      LIMIT 1";
+    $stT = $pdoD->prepare($sqlTurnoAjax);
+    $stT->execute([':id' => $idCaja]);
+    $turnoD = $stT->fetch(PDO::FETCH_ASSOC);
+    if (!$turnoD) { echo json_encode(['error' => 'Caja admin no encontrada']); exit(); }
 
-  $sqlTurnoAjax = "SELECT t.*, COALESCE(u.nombre, CONCAT('Admin #', t.id_cajero)) AS admin_nombre
-    FROM balmanz_caja_turnos t LEFT JOIN usuario u ON u.idUsuario = t.id_cajero
-    WHERE t.id_turno_caja = :id";
-  if ($soloPropia) { $sqlTurnoAjax .= ' AND t.id_cajero = :idAdmin'; }
-  $stT = $pdoD->prepare($sqlTurnoAjax);
-  $paramsT = [':id' => $idCaja];
-  if ($soloPropia) { $paramsT[':idAdmin'] = $idAdminAjax; }
-  $stT->execute($paramsT);
-  $turnoD = $stT->fetch();
-  if (!$turnoD) { echo json_encode(['error' => 'Caja no encontrada o sin permisos']); exit(); }
+    $stTir = $pdoD->prepare("SELECT
+        m.id_movimiento, m.id_turno_caja, m.numero_sobre, m.monto, m.estado,
+        m.referencia, m.descripcion, m.observacion_control, m.created_at, m.controlado_at,
+        COALESCE(tc.nombre_cajero, CONCAT('Cajero #', m.id_cajero)) AS nombre_cajero,
+        COALESCE(tc.codigo_vendedor, '') AS codigo_cajero
+      FROM balmanz_movimientos_caja m
+      LEFT JOIN balmanz_caja_turnos tc ON tc.id_turno_caja = m.id_turno_caja
+      WHERE m.tipo = 'tirada_buzon' AND m.id_turno_admin_control = :id
+      ORDER BY COALESCE(m.controlado_at, m.created_at) ASC");
+    $stTir->execute([':id' => $idCaja]);
+    $tiradas = $stTir->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
-  $stTir = $pdoD->prepare("SELECT
-      m.id_movimiento, m.id_turno_caja, m.numero_sobre, m.monto, m.estado,
-      m.referencia, m.descripcion, m.observacion_control, m.created_at, m.controlado_at,
-      COALESCE(tc.nombre_cajero, CONCAT('Cajero #', m.id_cajero)) AS nombre_cajero,
-      COALESCE(tc.codigo_vendedor, '') AS codigo_cajero
-    FROM balmanz_movimientos_caja m
-    LEFT JOIN balmanz_caja_turnos tc ON tc.id_turno_caja = m.id_turno_caja
-    WHERE m.tipo = 'tirada_buzon' AND m.id_turno_admin_control = :id
-    ORDER BY COALESCE(m.controlado_at, m.created_at) ASC");
-  $stTir->execute([':id' => $idCaja]);
-  $tiradas = $stTir->fetchAll();
+    // Tiradas pendientes (aun no asociadas al turno admin) utiles si la caja esta abierta
+    $pendientes = [];
+    if ((string)($turnoD['estado'] ?? '') === 'abierto') {
+      $stPend = $pdoD->prepare("SELECT
+          m.id_movimiento, m.id_turno_caja, m.numero_sobre, m.monto, m.estado,
+          m.referencia, m.descripcion, m.observacion_control, m.created_at, m.controlado_at,
+          COALESCE(tc.nombre_cajero, CONCAT('Cajero #', m.id_cajero)) AS nombre_cajero,
+          COALESCE(tc.codigo_vendedor, '') AS codigo_cajero
+        FROM balmanz_movimientos_caja m
+        LEFT JOIN balmanz_caja_turnos tc ON tc.id_turno_caja = m.id_turno_caja
+        WHERE m.tipo = 'tirada_buzon' AND m.estado = 'pendiente'
+        ORDER BY m.created_at ASC
+        LIMIT 200");
+      $stPend->execute();
+      $pendientes = $stPend->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    }
 
-  $stMov = $pdoD->prepare("SELECT m.id_movimiento, m.tipo, m.monto, m.descripcion, m.referencia, m.created_at,
-      COALESCE(mp.nombre, '') AS metodo_pago
-    FROM balmanz_movimientos_caja m
-    LEFT JOIN metodos_pago mp ON mp.idMetodoPago = m.id_metodo_pago
-    WHERE m.id_turno_caja = :id AND m.tipo IN ('ingreso','egreso')
-    ORDER BY m.created_at ASC");
-  $stMov->execute([':id' => $idCaja]);
-  $movsDir = $stMov->fetchAll();
+    $stMov = $pdoD->prepare("SELECT m.id_movimiento, m.tipo, m.monto, m.descripcion, m.referencia, m.created_at,
+        COALESCE(mp.nombre, mp2.nombre, '') AS metodo_pago
+      FROM balmanz_movimientos_caja m
+      LEFT JOIN metodos_pago mp ON mp.idMetodoPago = m.id_metodo_pago
+      LEFT JOIN balmanz_metodos_pago mp2 ON mp2.id_metodo_pago = m.id_metodo_pago
+      WHERE m.id_turno_caja = :id AND m.tipo IN ('ingreso','egreso')
+      ORDER BY m.created_at ASC");
+    $stMov->execute([':id' => $idCaja]);
+    $movsDir = $stMov->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
-  echo json_encode(['turno' => $turnoD, 'tiradas' => $tiradas, 'movimientos' => $movsDir], JSON_UNESCAPED_UNICODE);
+    $pagosProv = [];
+    $cobrosCli = [];
+
+    // Asegurar columnas de anulacion si faltan (por si no abrieron caja_admin aún)
+    try {
+      $colsCob = $pdoD->query("SHOW COLUMNS FROM cobros_clientes")->fetchAll(PDO::FETCH_ASSOC);
+      $mapCob = array_column($colsCob, 'Field');
+      if (!in_array('estado', $mapCob, true)) {
+        $pdoD->exec("ALTER TABLE cobros_clientes ADD COLUMN estado VARCHAR(20) NOT NULL DEFAULT 'activo'");
+      }
+      if (!in_array('anulado_at', $mapCob, true)) {
+        $pdoD->exec("ALTER TABLE cobros_clientes ADD COLUMN anulado_at DATETIME NULL DEFAULT NULL");
+      }
+      if (!in_array('anulado_por', $mapCob, true)) {
+        $pdoD->exec("ALTER TABLE cobros_clientes ADD COLUMN anulado_por INT(11) NULL DEFAULT NULL");
+      }
+      if (!in_array('anulado_por_nombre', $mapCob, true)) {
+        $pdoD->exec("ALTER TABLE cobros_clientes ADD COLUMN anulado_por_nombre VARCHAR(150) NULL DEFAULT NULL");
+      }
+      if (!in_array('motivo_anulacion', $mapCob, true)) {
+        $pdoD->exec("ALTER TABLE cobros_clientes ADD COLUMN motivo_anulacion VARCHAR(500) NULL DEFAULT NULL");
+      }
+    } catch (Exception $eEns) {}
+
+    try {
+      $stPag = $pdoD->prepare("SELECT pp.idPago AS id, pp.monto, pp.concepto, pp.metodo_pago, pp.fecha, pp.nombre_usuario,
+          COALESCE(p.nombre, CONCAT('Proveedor #', pp.idProveedor)) AS proveedor_nombre
+        FROM pagos_proveedores pp
+        LEFT JOIN proveedores p ON p.idProveedor = pp.idProveedor
+        WHERE pp.id_turno_admin = :id
+        ORDER BY pp.fecha ASC");
+      $stPag->execute([':id' => $idCaja]);
+      $pagosProv = $stPag->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    } catch (Exception $ePag) { $pagosProv = []; }
+
+    try {
+      $stCob = $pdoD->prepare("SELECT cc.idCobro AS id, cc.monto, cc.concepto, cc.metodo_pago, cc.fecha, cc.nombre_usuario,
+          COALESCE(cc.estado,'activo') AS estado, cc.motivo_anulacion, cc.anulado_at, cc.anulado_por_nombre,
+          COALESCE(c.nombre, CONCAT('Cliente #', cc.idCliente)) AS cliente_nombre
+        FROM cobros_clientes cc
+        LEFT JOIN clientes c ON c.idCliente = cc.idCliente
+        WHERE cc.id_turno_admin = :id
+        ORDER BY cc.fecha ASC");
+      $stCob->execute([':id' => $idCaja]);
+      $cobrosCli = $stCob->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    } catch (Exception $eCob) { $cobrosCli = []; }
+
+    echo json_encode([
+      'turno' => $turnoD,
+      'tiradas' => $tiradas,
+      'pendientes' => $pendientes,
+      'movimientos' => $movsDir,
+      'pagos_proveedores' => $pagosProv,
+      'cobros_clientes' => $cobrosCli,
+    ], JSON_UNESCAPED_UNICODE);
+  } catch (Exception $e) {
+    echo json_encode(['error' => 'Error al cargar detalle: ' . $e->getMessage()]);
+  }
   exit();
 }
 
 include('includes.php');
+require_once dirname(__DIR__) . '/config_db_runtime.php';
 
 $rolActual = (int)($_SESSION['login']['rol'] ?? 0);
 $idAdminActual = (int)($_SESSION['login']['idUsuario'] ?? 0);
@@ -73,6 +145,7 @@ $desdeSql = $desde . ' 00:00:00';
 $hastaSql = $hasta . ' 23:59:59';
 
 $errores = [];
+$cajasAbiertas = [];
 $cajasCerradas = [];
 $movimientosDetalle = [];
 
@@ -82,10 +155,7 @@ function fmtMoneyBuzon($v)
 }
 
 try {
-  $pdoCaja = new PDO('mysql:host=localhost;dbname=frigo5demayo;charset=utf8mb4', 'root', '', [
-    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-  ]);
+  $pdoCaja = frigoDbRuntimePdo();
 } catch (Exception $e) {
   $pdoCaja = null;
   $errores[] = 'No se pudo conectar a la base de caja.';
@@ -93,8 +163,30 @@ try {
 
 if ($pdoCaja) {
   try {
-    // Obtener cajas cerradas en el rango
+    // Obtener cajas admin abiertas (actuales)
     $soloPropiaCaja = ($rolActual !== 22);
+    $sqlAbiertas = "SELECT
+                                      t.id_turno_caja,
+                                      t.opened_at,
+                                      t.id_cajero,
+                                      COALESCE(u.nombre, CONCAT('Admin #', t.id_cajero)) AS admin_nombre,
+                                      t.observaciones_apertura,
+                                      COUNT(DISTINCT CASE WHEN m.estado='confirmado' THEN m.id_movimiento END) AS confirmadas,
+                                      COUNT(DISTINCT CASE WHEN m.estado='pendiente' THEN m.id_movimiento END) AS pendientes,
+                                      COALESCE(SUM(CASE WHEN m.estado='confirmado' THEN m.monto ELSE 0 END), 0) AS total_confirmado
+                                   FROM balmanz_caja_turnos t
+                                   LEFT JOIN usuario u ON u.idUsuario = t.id_cajero
+                                   LEFT JOIN balmanz_movimientos_caja m ON m.id_turno_admin_control = t.id_turno_caja
+                                   WHERE t.estado='abierto'
+                                     AND COALESCE(t.tipo_turno,'cajero')='admin_buzon'";
+    // Las abiertas se muestran a todos los admins con acceso a esta pantalla
+    $sqlAbiertas .= ' GROUP BY t.id_turno_caja ORDER BY t.opened_at DESC LIMIT 50';
+    $paramsAbiertas = [];
+    $stmtAbiertas = $pdoCaja->prepare($sqlAbiertas);
+    $stmtAbiertas->execute($paramsAbiertas);
+    $cajasAbiertas = $stmtAbiertas->fetchAll() ?: [];
+
+    // Obtener cajas cerradas en el rango
     $sqlCajas = "SELECT
                                       t.id_turno_caja,
                                       t.opened_at,
@@ -184,6 +276,48 @@ if ($pdoCaja) {
         </div>
       <?php endif; ?>
 
+      <div class="card card-outline card-success">
+        <div class="card-header">
+          <h3 class="card-title">Cajas Admin Abiertas</h3>
+          <div class="card-tools">
+            <a href="buzon_admin" class="btn btn-sm btn-dark"><i class="fas fa-lock-open"></i> Ir a Control Buzón</a>
+            <a href="caja_admin" class="btn btn-sm btn-outline-dark"><i class="fas fa-briefcase"></i> Caja Admin</a>
+          </div>
+        </div>
+        <div class="card-body table-responsive p-0">
+          <table class="table table-sm table-hover mb-0">
+            <thead>
+              <tr>
+                <th></th><th>Turno</th><th>Admin</th><th>Apertura</th><th>Confirmadas</th><th>Pendientes</th><th>Total Confirmado</th><th>Obs Apertura</th><th></th>
+              </tr>
+            </thead>
+            <tbody>
+              <?php if (empty($cajasAbiertas)): ?>
+                <tr><td colspan="9" class="text-center text-muted py-3">No hay cajas admin de buzón abiertas ahora.</td></tr>
+              <?php else: foreach ($cajasAbiertas as $ca): ?>
+                <tr>
+                  <td>
+                    <button type="button" class="btn btn-xs btn-info btn-ver-caja"
+                      data-id="<?= (int)$ca['id_turno_caja'] ?>"
+                      title="Ver movimientos detallados">
+                      <i class="fas fa-eye"></i> Ver
+                    </button>
+                  </td>
+                  <td><strong>#<?= (int)$ca['id_turno_caja'] ?></strong> <span class="badge badge-success">abierto</span></td>
+                  <td><?= htmlspecialchars((string)($ca['admin_nombre'] ?? 'Sin admin')) ?></td>
+                  <td><small><?= htmlspecialchars((string)($ca['opened_at'] ?? '-')) ?></small></td>
+                  <td><span class="badge badge-success"><?= (int)($ca['confirmadas'] ?? 0) ?></span></td>
+                  <td><span class="badge badge-warning"><?= (int)($ca['pendientes'] ?? 0) ?></span></td>
+                  <td><strong><?= fmtMoneyBuzon($ca['total_confirmado'] ?? 0) ?></strong></td>
+                  <td><small><?= htmlspecialchars((string)($ca['observaciones_apertura'] ?? '-')) ?></small></td>
+                  <td><a class="btn btn-xs btn-dark" href="buzon_admin">Gestionar</a></td>
+                </tr>
+              <?php endforeach; endif; ?>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
       <div class="card card-outline card-warning">
         <div class="card-header">
           <h3 class="card-title">Cajas Cerradas</h3>
@@ -212,7 +346,7 @@ if ($pdoCaja) {
               </thead>
               <tbody>
                 <?php if (empty($cajasCerradas)): ?>
-                  <tr><td colspan="12" class="text-center text-muted">Sin cajas cerradas en el rango</td></tr>
+                  <tr><td colspan="12" class="text-center text-muted">Sin cajas cerradas en el rango de fechas. Probá ampliar Desde/Hasta.</td></tr>
                 <?php else: foreach ($cajasCerradas as $cc): ?>
                   <tr>
                     <td>
@@ -417,9 +551,36 @@ if ($pdoCaja) {
       }
       html += '</tbody></table></div></div></div>';
 
+      // ── Pendientes (solo caja abierta) ───────────────────────────────────
+      var pendientes = d.pendientes || [];
+      if (pendientes.length > 0 || String(t.estado || '') === 'abierto') {
+        html += '<div class="card card-outline card-warning mb-3">';
+        html += '<div class="card-header"><h3 class="card-title"><i class="fas fa-hourglass-half mr-1"></i>Tiradas pendientes de aprobación (' + pendientes.length + ')</h3>';
+        html += '<div class="card-tools"><button type="button" class="btn btn-tool" data-card-widget="collapse"><i class="fas fa-minus"></i></button></div></div>';
+        html += '<div class="card-body p-0"><div class="table-responsive"><table class="table table-sm table-hover mb-0">';
+        html += '<thead class="thead-dark"><tr><th>#Mov</th><th>Cajero</th><th>Turno</th><th>Sobre</th><th>Monto</th><th>Estado</th><th>Creado</th><th>Ref/Desc</th></tr></thead><tbody>';
+        if (pendientes.length === 0) {
+          html += '<tr><td colspan="8" class="text-center text-muted">Sin tiradas pendientes</td></tr>';
+        } else {
+          pendientes.forEach(function (m) {
+            html += '<tr>';
+            html += '<td><small>#' + m.id_movimiento + '</small></td>';
+            html += '<td>' + esc(m.nombre_cajero) + '</td>';
+            html += '<td><small>#' + m.id_turno_caja + '</small></td>';
+            html += '<td>' + (m.numero_sobre ? '#' + m.numero_sobre : '-') + '</td>';
+            html += '<td><strong>' + fmt(m.monto) + '</strong></td>';
+            html += '<td>' + badgeEstado(m.estado) + '</td>';
+            html += '<td><small>' + esc(m.created_at) + '</small></td>';
+            html += '<td><small>' + esc(m.referencia || m.descripcion) + '</small></td>';
+            html += '</tr>';
+          });
+        }
+        html += '</tbody></table></div></div></div>';
+      }
+
       // ── Ingresos / Egresos directos ──────────────────────────────────────
       var movs = d.movimientos || [];
-      html += '<div class="card card-outline card-secondary mb-2">';
+      html += '<div class="card card-outline card-secondary mb-3">';
       html += '<div class="card-header"><h3 class="card-title"><i class="fas fa-exchange-alt mr-1"></i>Ingresos/Egresos directos (' + movs.length + ')</h3>';
       html += '<div class="card-tools"><button type="button" class="btn btn-tool" data-card-widget="collapse"><i class="fas fa-minus"></i></button></div></div>';
       html += '<div class="card-body p-0"><div class="table-responsive"><table class="table table-sm table-hover mb-0">';
@@ -445,13 +606,53 @@ if ($pdoCaja) {
       }
       html += '</tbody></table></div></div></div>';
 
+      // ── Pagos proveedores / Cobros clientes ──────────────────────────────
+      var pagos = d.pagos_proveedores || [];
+      var cobros = d.cobros_clientes || [];
+      html += '<div class="row mb-2">';
+      html += '<div class="col-md-6"><div class="card card-outline card-danger mb-2">';
+      html += '<div class="card-header"><h3 class="card-title">Pagos proveedores (' + pagos.length + ')</h3></div>';
+      html += '<div class="card-body p-0"><div class="table-responsive"><table class="table table-sm mb-0"><thead><tr><th>Proveedor</th><th>Monto</th><th>Método</th><th>Fecha</th></tr></thead><tbody>';
+      if (pagos.length === 0) html += '<tr><td colspan="4" class="text-center text-muted">Sin pagos</td></tr>';
+      else pagos.forEach(function(pp){
+        html += '<tr><td>' + esc(pp.proveedor_nombre) + '<br><small>' + esc(pp.concepto) + '</small></td><td><strong>' + fmt(pp.monto) + '</strong></td><td>' + esc(pp.metodo_pago) + '</td><td><small>' + esc(pp.fecha) + '</small></td></tr>';
+      });
+      html += '</tbody></table></div></div></div></div>';
+      var cobrosActivos = cobros.filter(function(cc){ return String(cc.estado || 'activo') !== 'anulado'; });
+      var totCobrosActivos = 0;
+      cobrosActivos.forEach(function(cc){ totCobrosActivos += parseFloat(cc.monto || 0); });
+      html += '<div class="col-md-6"><div class="card card-outline card-success mb-2">';
+      html += '<div class="card-header"><h3 class="card-title">Cobros clientes (' + cobros.length + ')';
+      html += ' <span class="badge badge-success">Activos: ' + fmt(totCobrosActivos) + '</span></h3></div>';
+      html += '<div class="card-body p-0"><div class="table-responsive"><table class="table table-sm mb-0"><thead><tr><th>Cliente</th><th>Monto</th><th>Método</th><th>Estado</th><th>Fecha</th></tr></thead><tbody>';
+      if (cobros.length === 0) html += '<tr><td colspan="5" class="text-center text-muted">Sin cobros</td></tr>';
+      else cobros.forEach(function(cc){
+        var anulado = String(cc.estado || 'activo') === 'anulado';
+        html += '<tr class="' + (anulado ? 'table-secondary text-muted' : '') + '">';
+        html += '<td>' + esc(cc.cliente_nombre) + '<br><small>' + esc(cc.concepto) + '</small>';
+        if (anulado && cc.motivo_anulacion) html += '<br><small class="text-danger">Motivo: ' + esc(cc.motivo_anulacion) + '</small>';
+        html += '</td>';
+        html += '<td><strong' + (anulado ? ' style="text-decoration:line-through"' : '') + '>' + fmt(cc.monto) + '</strong></td>';
+        html += '<td>' + esc(cc.metodo_pago) + '</td>';
+        html += '<td>' + (anulado ? '<span class="badge badge-danger">Anulado</span>' : '<span class="badge badge-success">Activo</span>') + '</td>';
+        html += '<td><small>' + esc(cc.fecha) + '</small></td></tr>';
+      });
+      html += '</tbody></table></div></div></div></div>';
+      html += '</div>';
+
       $('#modalDetalleCajaBody').html(html);
       // Activar card-widget de AdminLTE en el nuevo contenido
       if ($.fn.CardWidget) {
         $('#modalDetalleCajaBody [data-card-widget="collapse"]').CardWidget();
       }
-    }).fail(function () {
-      $('#modalDetalleCajaBody').html('<div class="alert alert-danger">Error al cargar el detalle. Intente de nuevo.</div>');
+    }).fail(function (xhr) {
+      var msg = 'Error al cargar el detalle. Intente de nuevo.';
+      try {
+        var parsed = JSON.parse(xhr.responseText || '{}');
+        if (parsed && parsed.error) msg = parsed.error;
+      } catch (e) {}
+      if (xhr.status === 403) msg = 'Sin permisos para ver esta caja.';
+      $('#modalDetalleCajaBody').html('<div class="alert alert-danger">' + esc(msg) + '</div>');
     });
   });
 }());

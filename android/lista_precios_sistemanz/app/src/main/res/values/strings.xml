@@ -3,10 +3,14 @@
     <string name="app_name">lista_precios_sistemanz</string>
     <string name="default_url">https://manzftp.ddns.net/frigo5demayo/sistema/lista_precios_tv</string>
     <string name="dialog_title">Configurar URL</string>
-    <string name="dialog_message">Mantene presionado OK (o toque largo) para abrir esta configuracion.</string>
+    <string name="dialog_title_first_start">Configura la URL inicial</string>
+    <string name="dialog_message">Atajos: boton Menu, Back largo, o 5 toques en OK/CENTER para abrir esta configuracion.</string>
+    <string name="dialog_message_first_start">Primer inicio: ingresa la URL de esta TV o usa la URL por defecto.</string>
     <string name="save">Guardar</string>
     <string name="cancel">Cancelar</string>
+    <string name="use_default">Usar URL por defecto</string>
     <string name="reset_default">Restaurar URL por defecto</string>
     <string name="invalid_url">URL invalida</string>
     <string name="url_saved">URL guardada</string>
+    <string name="config_hint">Config URL: Menu, Back largo o 5 veces OK/CENTER.</string>
 </resources>

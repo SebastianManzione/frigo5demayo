@@ -22,6 +22,7 @@ if ($rolUsuario === 5) {
 }
 
 require_once __DIR__ . '/../clases/conexion.php';
+require_once __DIR__ . '/../clases/pedidosPreparacion.php';
 
 $action = trim($_POST['action'] ?? '');
 
@@ -56,26 +57,32 @@ try {
         // ------------------------------------------------------------------
         case 'cancelar_pedido':
             $idPedidoPrep = (int)($_POST['idPedidoPrep'] ?? 0);
-            if ($idPedidoPrep <= 0) throw new InvalidArgumentException('idPedidoPrep requerido');
-
-            // Ampliar ENUM si aún no incluye 'cancelado'
             try {
-                $pdo->exec("ALTER TABLE pedidos_preparacion
-                            MODIFY COLUMN estado
-                            ENUM('pendiente','en_preparacion','preparado','vendido','cancelado')
-                            NOT NULL DEFAULT 'pendiente'");
-            } catch (Throwable $ignored) {}
+                pedidosPrepAsegurarEsquema($pdo);
+                $data = pedidosPrepCancelar($pdo, $idPedidoPrep);
+                echo json_encode(['success' => true] + $data);
+            } catch (InvalidArgumentException $e) {
+                http_response_code(400);
+                echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+            } catch (RuntimeException $e) {
+                http_response_code(422);
+                echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+            }
+            break;
 
-            $chk = $pdo->prepare("SELECT estado FROM pedidos_preparacion WHERE idPedidoPrep = ? LIMIT 1");
-            $chk->execute([$idPedidoPrep]);
-            $row = $chk->fetch(PDO::FETCH_ASSOC);
-            if (!$row) throw new RuntimeException('Pedido no encontrado');
-            if ($row['estado'] === 'vendido') throw new RuntimeException('El pedido ya fue vendido y no puede cancelarse');
-
-            $stmt = $pdo->prepare("UPDATE pedidos_preparacion SET estado = 'cancelado' WHERE idPedidoPrep = ?");
-            $stmt->execute([$idPedidoPrep]);
-
-            echo json_encode(['success' => true, 'idPedidoPrep' => $idPedidoPrep]);
+        case 'reactivar_pedido':
+            $idPedidoPrep = (int)($_POST['idPedidoPrep'] ?? 0);
+            try {
+                pedidosPrepAsegurarEsquema($pdo);
+                $data = pedidosPrepReactivar($pdo, $idPedidoPrep);
+                echo json_encode(['success' => true] + $data);
+            } catch (InvalidArgumentException $e) {
+                http_response_code(400);
+                echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+            } catch (RuntimeException $e) {
+                http_response_code(422);
+                echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+            }
             break;
 
         default:

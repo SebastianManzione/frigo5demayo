@@ -17,6 +17,9 @@
     "tv_scroll_speed": "lento",
     "tv_spotlight_interval_ms": 15000,
     "tv_spotlight_duration_ms": 5000,
+    "tv_spotlight_zoom_speed": "medio",
+    "tv_spotlight_media_every": 2,
+    "tv_media_fuente": "propia",
     "tv_clima_activo": true,
     "tv_clima_label": "Buenos Aires",
     "tv_clima_lat": -34.6867,
@@ -39,14 +42,14 @@
         "tvsecundaria": {
             "tv_id": "tvsecundaria",
             "config": {
-                "tv_tema": "claro",
+                "tv_tema": "oscuro",
                 "tv_refresh_ms": 60000,
                 "tv_scroll_speed": "rapido",
-                "tv_spotlight_interval_ms": 20000,
-                "tv_spotlight_duration_ms": 19000,
+                "tv_spotlight_interval_ms": 15000,
+                "tv_spotlight_duration_ms": 5000,
                 "tv_spotlight_media_every": 2,
-                "tv_clima_activo": 1,
-                "tv_noticias_activo": 1,
+                "tv_clima_activo": false,
+                "tv_noticias_activo": false,
                 "tv_noticias_fuente": "auto",
                 "tv_noticias_cantidad": 4,
                 "tv_noticias_refresh_ms": 900000,
@@ -56,8 +59,26 @@
                     "Los Mejores Precios",
                     "Frigorifrico 5 de Mayo",
                     "Powered by SisteMANZ    www.sistemanz.com.ar"
-                ]
-            }
+                ],
+                "tv_spotlight_zoom_speed": "medio",
+                "tv_media_fuente": "propia",
+                "tv_modo": "precios",
+                "tv_turnero_activo": false,
+                "tv_turnero_sonido_tipo": "triple",
+                "tv_turnero_spotlight_ms": 6000
+            },
+            "producto_precio_modos": [],
+            "producto_ids_configurados": true,
+            "destacado_ids": [
+                4,
+                6,
+                9,
+                33,
+                45,
+                46
+            ],
+            "destacado_labels": [],
+            "destacado_ids_configurados": true
         },
         "50": {
             "tv_id": "50",
@@ -68,8 +89,8 @@
                 "tv_spotlight_interval_ms": 15000,
                 "tv_spotlight_duration_ms": 5000,
                 "tv_spotlight_media_every": 2,
-                "tv_clima_activo": 0,
-                "tv_noticias_activo": 0,
+                "tv_clima_activo": false,
+                "tv_noticias_activo": false,
                 "tv_noticias_fuente": "auto",
                 "tv_noticias_cantidad": 4,
                 "tv_noticias_refresh_ms": 900000,
@@ -79,7 +100,13 @@
                     "Los Mejores Precios",
                     "Frigorifrico 5 de Mayo",
                     "Powered by SisteMANZ    www.sistemanz.com.ar"
-                ]
+                ],
+                "tv_spotlight_zoom_speed": "medio",
+                "tv_media_fuente": "propia",
+                "tv_modo": "precios",
+                "tv_turnero_activo": false,
+                "tv_turnero_sonido_tipo": "triple",
+                "tv_turnero_spotlight_ms": 6000
             },
             "producto_ids_configurados": true
         },
@@ -93,8 +120,8 @@
                 "tv_spotlight_interval_ms": 15000,
                 "tv_spotlight_duration_ms": 5000,
                 "tv_spotlight_media_every": 2,
-                "tv_clima_activo": 1,
-                "tv_noticias_activo": 0,
+                "tv_clima_activo": true,
+                "tv_noticias_activo": false,
                 "tv_noticias_fuente": "auto",
                 "tv_noticias_cantidad": 4,
                 "tv_noticias_refresh_ms": 900000,
@@ -105,7 +132,12 @@
                     "Frigorifrico 5 de Mayo",
                     "Powered by SisteMANZ    www.sistemanz.com.ar"
                 ],
-                "tv_media_fuente": "propia"
+                "tv_media_fuente": "propia",
+                "tv_spotlight_zoom_speed": "medio",
+                "tv_modo": "precios",
+                "tv_turnero_activo": false,
+                "tv_turnero_sonido_tipo": "triple",
+                "tv_turnero_spotlight_ms": 6000
             },
             "producto_precio_modos": [],
             "destacado_ids": [
@@ -119,17 +151,96 @@
         },
         "default": {
             "producto_ids_configurados": true,
-            "destacado_ids": [
-                3,
-                4,
-                5
-            ],
+            "destacado_ids": [],
             "destacado_ids_configurados": true,
             "producto_precio_modos": {
                 "4": "minorista"
-            }
+            },
+            "config": {
+                "producto_ids_configurados": true,
+                "destacado_ids": [
+                    3,
+                    4,
+                    5
+                ],
+                "destacado_ids_configurados": true,
+                "producto_precio_modos": {
+                    "4": "minorista"
+                },
+                "tv_tema": "oscuro",
+                "tv_refresh_ms": 60000,
+                "tv_scroll_speed": "lento",
+                "tv_spotlight_interval_ms": 15000,
+                "tv_spotlight_duration_ms": 5000,
+                "tv_spotlight_zoom_speed": "medio",
+                "tv_spotlight_media_every": 2,
+                "tv_media_fuente": "propia",
+                "tv_clima_activo": true,
+                "tv_noticias_activo": true,
+                "tv_noticias_fuente": "auto",
+                "tv_noticias_cantidad": 4,
+                "tv_noticias_refresh_ms": 900000,
+                "tv_marquesina_mensajes": [
+                    "Bienvenidos a Frigorifrico 5 de Mayo",
+                    "Consultá nuestras ofertas del día",
+                    "Los Mejores Precios",
+                    "Frigorifrico 5 de Mayo",
+                    "Powered by SisteMANZ    www.sistemanz.com.ar"
+                ],
+                "tv_spotlight_label_destacado": "OFERTA!!!",
+                "tv_modo": "ambos",
+                "tv_turnero_activo": true,
+                "tv_turnero_sonido_tipo": "triple",
+                "tv_turnero_spotlight_ms": 6000
+            },
+            "tv_id": "default",
+            "destacado_labels": []
+        },
+        "terceratv": {
+            "tv_id": "terceratv",
+            "config": {
+                "tv_tema": "oscuro",
+                "tv_refresh_ms": 60000,
+                "tv_scroll_speed": "lento",
+                "tv_spotlight_interval_ms": 15000,
+                "tv_spotlight_duration_ms": 5000,
+                "tv_spotlight_media_every": 3,
+                "tv_media_fuente": "ambas",
+                "tv_clima_activo": false,
+                "tv_noticias_activo": false,
+                "tv_noticias_fuente": "auto",
+                "tv_noticias_cantidad": 4,
+                "tv_noticias_refresh_ms": 900000,
+                "tv_marquesina_mensajes": [
+                    "Bienvenidos a Frigorifrico 5 de Mayo",
+                    "Consultá nuestras ofertas del día",
+                    "Los Mejores Precios",
+                    "Frigorifrico 5 de Mayo",
+                    "Powered by SisteMANZ    www.sistemanz.com.ar"
+                ],
+                "tv_spotlight_zoom_speed": "medio",
+                "tv_modo": "precios",
+                "tv_turnero_activo": false,
+                "tv_turnero_sonido_tipo": "triple",
+                "tv_turnero_spotlight_ms": 6000
+            },
+            "producto_precio_modos": [],
+            "producto_ids_configurados": true,
+            "destacado_ids": [
+                3,
+                6,
+                8,
+                11,
+                12
+            ],
+            "destacado_labels": [],
+            "destacado_ids_configurados": true
         }
     },
-    "tv_spotlight_zoom_speed": "medio",
-    "tv_spotlight_media_every": 2
+    "turnero_refresh_ms": 2500,
+    "turnero_sonido_activo": true,
+    "turnero_sonido_tipo": "campana",
+    "turnero_spotlight_ms": 10000,
+    "turnero_cantidad_ventanillas": 4,
+    "turnero_en_lista_precios": false
 }

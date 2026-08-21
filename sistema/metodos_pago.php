@@ -13,8 +13,7 @@ alertar('cambios guardados con exito','success');
 $marcas=getMarcas();
  ?>
 
-    <script src="https://cdn.ckeditor.com/ckeditor5/38.1.1/super-build/ckeditor.js"></script>
-          <script src="https://cdn.ckeditor.com/ckeditor5/38.1.1/classic/translations/es.js"></script>
+    <script src="js/ckeditor.js"></script>
   <!-- Content Wrapper. Contains page content -->
   <div class="content-wrapper">
     <!-- Content Header (Page header) -->

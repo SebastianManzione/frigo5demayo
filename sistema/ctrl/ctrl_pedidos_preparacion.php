@@ -20,6 +20,10 @@ header('X-Content-Type-Options: nosniff');
 
 // Conexión (PDO) – sube 2 niveles desde ctrl/
 require_once __DIR__ . '/../clases/conexion.php';
+// Alinear con MySQL (America/Buenos_Aires). Sin esto, time()/strtotime inflan minutos ~5h.
+if (function_exists('date_default_timezone_set')) {
+    @date_default_timezone_set('America/Argentina/Buenos_Aires');
+}
 require_once __DIR__ . '/../clases/precios.php';
 require_once __DIR__ . '/../clases/pedidosPreparacion.php';
 require_once __DIR__ . '/../clases/entregaLocal.php';
@@ -31,7 +35,7 @@ $accionesTabletToken = ['obtener_listos_entregar', 'marcar_entregado'];
 $accionesConSesion = [
     'crear_pedido', 'actualizar_pedido', 'obtener_pedido', 'crear_balmanz_venta',
     'vincular_venta', 'obtener_precios_carrito', 'buscar_por_codigo',
-    'obtener_historial_entregas',
+    'obtener_historial_entregas', 'obtener_detalle_entrega',
 ];
 
 $tabletTokenReq = trim((string)($_REQUEST['tablet_token'] ?? $_REQUEST['k'] ?? $_SERVER['HTTP_X_ENTREGA_TOKEN'] ?? ''));
@@ -620,9 +624,10 @@ try {
         case 'marcar_entregado':
             $idPedidoPrep = (int)($_POST['idPedidoPrep'] ?? $_POST['id_pedido_prep'] ?? 0);
             $ventaId = trim((string)($_POST['venta_id'] ?? $_POST['ventaId'] ?? ''));
-            $idUsuario = 0;
-            $nombreUsuario = '';
-            if (session_status() === PHP_SESSION_ACTIVE && !empty($_SESSION['login']['idUsuario'])) {
+            // Preferir carnicero elegido en tablet (chips); si no, sesión logueada
+            $nombreUsuario = trim((string)($_POST['entregado_por_nombre'] ?? $_POST['nombre_operador'] ?? ''));
+            $idUsuario = (int)($_POST['entregado_por_id'] ?? 0);
+            if ($nombreUsuario === '' && session_status() === PHP_SESSION_ACTIVE && !empty($_SESSION['login']['idUsuario'])) {
                 $idUsuario = (int)$_SESSION['login']['idUsuario'];
                 $nombreUsuario = trim((string)($_SESSION['login']['nombre'] ?? ''));
                 if ($nombreUsuario === '') {
@@ -630,11 +635,7 @@ try {
                 }
             }
             if ($nombreUsuario === '') {
-                $nombreUsuario = trim((string)($_POST['entregado_por_nombre'] ?? $_POST['nombre_operador'] ?? ''));
-                $idUsuario = (int)($_POST['entregado_por_id'] ?? 0);
-            }
-            if ($nombreUsuario === '') {
-                salir(false, null, 'Indicá quién entrega (nombre del operador)');
+                salir(false, null, 'Indicá quién entrega (elegí un carnicero)');
             }
             $res = entregaLocalMarcarEntregado($pdo, $idPedidoPrep, $ventaId, $idUsuario, $nombreUsuario);
             if (empty($res['exito'])) {
@@ -651,6 +652,16 @@ try {
             $limite = (int)($_GET['limite'] ?? $_POST['limite'] ?? 200);
             $data = entregaLocalObtenerHistorial($pdo, $desde, $hasta, $estado, $q, $limite);
             salir(true, $data);
+            break;
+
+        case 'obtener_detalle_entrega':
+            $idPrep = (int)($_GET['idPedidoPrep'] ?? $_POST['idPedidoPrep'] ?? 0);
+            $ventaId = trim((string)($_GET['venta_id'] ?? $_POST['venta_id'] ?? ''));
+            $det = entregaLocalObtenerDetalleOperacion($pdo, $idPrep, $ventaId);
+            if (empty($det['exito'])) {
+                salir(false, null, (string)($det['mensaje'] ?? 'No encontrado'));
+            }
+            salir(true, $det['item'] ?? $det);
             break;
 
         // ------------------------------------------------------------------

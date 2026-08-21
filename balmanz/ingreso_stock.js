@@ -11,6 +11,16 @@
     let estado = 'escaneo';
     let actualizandoPeso = false;
     let pesoActual = 0;
+    let ultimosPesosPorBalanza = {};
+    let ultimosPesosTsPorBalanza = {};
+    let ultimoPesoTimestamp = 0;
+    let primerIntentoPesoTimestamp = 0;
+    /** Tras cargar un KG: hay que llevar la balanza a cero antes de pesar de nuevo. */
+    let esperandoCeroBalanza = false;
+    let ultimoPesoCargadoKg = null;
+    const BALANZA_CERO_TOL_KG = 0.0005;
+    const BALANZA_MISMO_PESO_TOL_KG = 0.001;
+    const BALANZA_ERROR_TIMEOUT_MS = 2500;
     let comboNumericoBuffer = [];
     let comboNumericoLastTs = 0;
     let neoModalTipo = '';
@@ -61,10 +71,10 @@
             label.textContent = `BALANZA #${balanzaNumero}`;
         }
 
-        const btn1 = document.getElementById('btnSelBalanza1');
-        const btn2 = document.getElementById('btnSelBalanza2');
-        if (btn1) btn1.classList.toggle('activa', balanzaNumero === 1);
-        if (btn2) btn2.classList.toggle('activa', balanzaNumero === 2);
+        balanzasDisponibles.forEach((n) => {
+            const btn = document.getElementById('btnSelBalanza' + n);
+            if (btn) btn.classList.toggle('activa', balanzaNumero === n);
+        });
     }
 
     function setBalanzaActiva(numero) {
@@ -143,6 +153,27 @@
 
     function formatearEntero(valor) {
         return Math.round(parseFloat(valor) || 0).toLocaleString('es-AR');
+    }
+
+    /** Interpreta números AR: coma decimal (y punto miles). También acepta punto decimal. */
+    function parseNumeroEs(txt) {
+        let s = String(txt || '').trim().replace(/\s/g, '');
+        if (!s) return NaN;
+        const tieneComa = s.indexOf(',') >= 0;
+        const tienePunto = s.indexOf('.') >= 0;
+        if (tieneComa && tienePunto) {
+            s = s.replace(/\./g, '').replace(',', '.');
+        } else if (tieneComa) {
+            s = s.replace(',', '.');
+        }
+        const n = parseFloat(s);
+        return Number.isFinite(n) ? n : NaN;
+    }
+
+    /** Valor editable de peso en el input (coma decimal, 3 decimales). */
+    function formatoPesoInput(valor) {
+        const n = parseFloat(valor) || 0;
+        return n.toFixed(3).replace('.', ',');
     }
 
     function swalNotify(icon, title, text = '') {
@@ -386,13 +417,112 @@
         return 'KG';
     }
 
+    function balanzaEnCero(peso) {
+        return (parseFloat(peso) || 0) <= BALANZA_CERO_TOL_KG;
+    }
+
+    function marcarEsperaCeroTrasCarga(pesoKg) {
+        esperandoCeroBalanza = true;
+        ultimoPesoCargadoKg = Math.round((parseFloat(pesoKg) || 0) * 1000) / 1000;
+        actualizarHintEsperaCero();
+    }
+
+    function liberarEsperaCeroBalanza() {
+        if (!esperandoCeroBalanza && ultimoPesoCargadoKg == null) return;
+        esperandoCeroBalanza = false;
+        ultimoPesoCargadoKg = null;
+        actualizarHintEsperaCero();
+    }
+
+    function actualizarHintEsperaCero() {
+        const hint = document.getElementById('hintEsperaCeroBalanza');
+        if (hint) {
+            hint.style.display = esperandoCeroBalanza ? '' : 'none';
+        }
+    }
+
+    /**
+     * Bloquea confirmar KG hasta que, tras una carga, la balanza pase por cero.
+     */
+    function puedeConfirmarPesoBalanza(cantidadKg) {
+        const cant = Math.round((parseFloat(cantidadKg) || 0) * 1000) / 1000;
+        if (cant <= 0) {
+            return { ok: false, msg: 'Peso inválido' };
+        }
+        if (esperandoCeroBalanza) {
+            return {
+                ok: false,
+                msg: 'Sacá la mercadería de la balanza (debe volver a CERO) antes de pesar de nuevo'
+            };
+        }
+        if (ultimoPesoCargadoKg != null && Math.abs(cant - ultimoPesoCargadoKg) < BALANZA_MISMO_PESO_TOL_KG) {
+            return {
+                ok: false,
+                msg: 'Mismo peso que la carga anterior. Sacá la mercadería y pesá de nuevo'
+            };
+        }
+        return { ok: true, msg: '' };
+    }
+
+    function setEstadoBalanza(clase, texto) {
+        const estDiv = document.getElementById('estabilidadDisplay');
+        if (!estDiv) return;
+        estDiv.className = 'stability-indicator ' + clase;
+        estDiv.textContent = texto;
+    }
+
+    function actualizarEstadoBalanzaSinDatos() {
+        const ahora = Date.now();
+        if (!primerIntentoPesoTimestamp) {
+            primerIntentoPesoTimestamp = ahora;
+        }
+
+        const referencia = ultimoPesoTimestamp || primerIntentoPesoTimestamp;
+        if ((ahora - referencia) >= BALANZA_ERROR_TIMEOUT_MS) {
+            setEstadoBalanza('error', '⚠ ERROR BALANZA');
+            return;
+        }
+
+        setEstadoBalanza('leyendo', '⏳ Leyendo...');
+    }
+
+    function aplicarPesoAlVisor(data) {
+        pesoActual = parseFloat(data.peso_neto_kg ?? data.peso_kg) || 0;
+        ultimoPesoTimestamp = Date.now();
+
+        const pesoDisplay = document.getElementById('pesoDisplay');
+        if (pesoDisplay) pesoDisplay.textContent = formatearPeso(pesoActual);
+
+        const enCero = balanzaEnCero(pesoActual);
+        if (enCero) {
+            liberarEsperaCeroBalanza();
+        }
+
+        if (esperandoCeroBalanza && !enCero) {
+            setEstadoBalanza('inestable', '⬇ SACÁ MERCADERÍA (cero)');
+        } else if (data.estable || enCero) {
+            setEstadoBalanza('estable', enCero ? '○ EN CERO' : '✓ ESTABLE');
+        } else {
+            setEstadoBalanza('inestable', '⏳ INESTABLE');
+        }
+
+        if (estado === 'confirmacion' && productoPendiente && esUnidadKg(productoPendiente) && !puedeEditarPesoActual()) {
+            const input = document.getElementById('codigoInput');
+            if (input) input.value = formatoPesoInput(pesoActual);
+        }
+    }
+
     async function actualizarPeso() {
         if (actualizandoPeso) return;
         actualizandoPeso = true;
+        if (!primerIntentoPesoTimestamp) {
+            primerIntentoPesoTimestamp = Date.now();
+        }
+
         try {
             const consultas = balanzasDisponibles.map(async (n) => {
                 try {
-                    const response = await fetch(`api_caja.php?action=peso&balanza=${n}`);
+                    const response = await fetch(`api_caja.php?action=peso&balanza=${n}&_=${Date.now()}`, { cache: 'no-store' });
                     const data = await response.json();
                     if (data && data.success && data.data) {
                         return { balanza: n, data: data.data };
@@ -405,9 +535,23 @@
 
             const resultados = await Promise.all(consultas);
             const pesosPorBalanza = {};
+            const ahora = Date.now();
+
             resultados.forEach((r) => {
-                pesosPorBalanza[r.balanza] = r.data;
+                if (r.data) {
+                    ultimosPesosPorBalanza[r.balanza] = r.data;
+                    ultimosPesosTsPorBalanza[r.balanza] = ahora;
+                    pesosPorBalanza[r.balanza] = r.data;
+                } else {
+                    const ts = Number(ultimosPesosTsPorBalanza[r.balanza] || 0);
+                    if (ts > 0 && (ahora - ts) < 12000 && ultimosPesosPorBalanza[r.balanza]) {
+                        pesosPorBalanza[r.balanza] = ultimosPesosPorBalanza[r.balanza];
+                    } else {
+                        pesosPorBalanza[r.balanza] = null;
+                    }
+                }
             });
+
             actualizarMiniPesos(pesosPorBalanza);
 
             const dataActiva = pesosPorBalanza[balanzaNumero]
@@ -416,32 +560,12 @@
                 || null;
 
             if (dataActiva) {
-                pesoActual = parseFloat(dataActiva.peso_neto_kg) || 0;
-                const pesoDisplay = document.getElementById('pesoDisplay');
-                if (pesoDisplay) pesoDisplay.textContent = formatearPeso(pesoActual);
-
-                const estDiv = document.getElementById('estabilidadDisplay');
-                if (estDiv) {
-                    if (dataActiva.estable) {
-                        estDiv.className = 'stability-indicator estable';
-                        estDiv.textContent = '✓ ESTABLE';
-                    } else {
-                        estDiv.className = 'stability-indicator inestable';
-                        estDiv.textContent = '⏳ INESTABLE';
-                    }
-                }
-
-                if (estado === 'confirmacion' && productoPendiente && esUnidadKg(productoPendiente) && !puedeEditarPesoActual()) {
-                    const input = document.getElementById('codigoInput');
-                    if (input) input.value = String(pesoActual.toFixed(3));
-                }
+                aplicarPesoAlVisor(dataActiva);
+            } else {
+                actualizarEstadoBalanzaSinDatos();
             }
         } catch (_) {
-            const estDiv = document.getElementById('estabilidadDisplay');
-            if (estDiv) {
-                estDiv.className = 'stability-indicator leyendo';
-                estDiv.textContent = '⚠ ERROR BALANZA';
-            }
+            actualizarEstadoBalanzaSinDatos();
         } finally {
             actualizandoPeso = false;
         }
@@ -486,10 +610,12 @@
         if (label) label.textContent = kg ? 'Peso (KG):' : 'Cantidad (UN):';
 
         if (input) {
-            input.type = 'number';
-            input.step = kg ? '0.001' : '1';
-            input.placeholder = kg ? '0.000' : '1';
-            input.value = kg ? String((parseFloat(pesoActual) || 0).toFixed(3)) : '';
+            // text + coma decimal: type=number rechaza la coma (formato AR)
+            input.type = 'text';
+            input.removeAttribute('step');
+            input.inputMode = kg ? 'decimal' : 'numeric';
+            input.placeholder = kg ? '0,000' : '1';
+            input.value = kg ? formatoPesoInput(pesoActual) : '';
             input.readOnly = !editable;
             input.focus();
             input.select();
@@ -520,6 +646,9 @@
         }
         const input = document.getElementById('codigoInput');
         if (input) {
+            input.type = 'text';
+            input.inputMode = 'decimal';
+            input.placeholder = '0,000';
             input.readOnly = false;
             input.value = '';
             input.focus();
@@ -620,43 +749,44 @@
         if (!itemsEl || !vacio || !cont) return;
 
         if (!itemsLote.length) {
-            vacio.style.display = '';
+            vacio.style.display = 'flex';
             cont.style.display = 'none';
+            renderLoteHeader();
             return;
         }
 
         vacio.style.display = 'none';
         cont.style.display = 'flex';
 
+        // Más recientes arriba
+        const itemsVista = itemsLote.slice().reverse();
+        const totalItems = itemsLote.length;
         let totalKg = 0;
         let totalUn = 0;
+        itemsLote.forEach(function (item) {
+            const cantidad = parseFloat(item.cantidad || 0);
+            if (obtenerUnidadItemLote(item) === 'KG') totalKg += cantidad;
+            else totalUn += Math.round(cantidad);
+        });
 
-        itemsEl.innerHTML = itemsLote.map(function (item, idx) {
+        itemsEl.innerHTML = itemsVista.map(function (item, idxRev) {
             const cantidad = parseFloat(item.cantidad || 0);
             const esKg = obtenerUnidadItemLote(item) === 'KG';
-            if (esKg) totalKg += cantidad;
-            else totalUn += Math.round(cantidad);
-
             const unidad = esKg ? 'KG' : 'UN';
             const cantidadTxt = esKg ? `${formatearPeso(cantidad)} ${unidad}` : `${formatearEntero(cantidad)} ${unidad}`;
             const iconoItem = esKg ? '⚖' : '◫';
-            const tipoLabel = esKg ? 'Por peso' : 'Por unidad';
+            const nro = totalItems - idxRev;
 
             return `<div class="carrito-item">
                 <button class="item-remove" title="Quitar" onclick="IS.quitarItem(${Number(item.idItem)}, ${Number(item.idLote)})">×</button>
                 <div class="item-icono">${iconoItem}</div>
                 <div class="item-detalles">
-                    <div class="item-codigo">#${idx + 1} · ${escapeHtml(item.codigoProducto || '-')}</div>
+                    <div class="item-codigo">#${nro} · ${escapeHtml(item.codigoProducto || '-')}</div>
                     <div class="item-nombre">${escapeHtml(item.nombreProducto || '')}</div>
                     <div class="item-cantidad">${cantidadTxt}</div>
-                    <div class="item-meta">
-                        <span class="item-chip">${tipoLabel}</span>
-                        <span class="item-chip">Lote ${Number(item.idLote)}</span>
-                    </div>
                 </div>
                 <div class="item-valores">
                     <div class="item-precio">${cantidadTxt}</div>
-                    <div class="item-subtexto">cantidad</div>
                 </div>
             </div>`;
         }).join('');
@@ -999,8 +1129,22 @@
         }
 
         const input = document.getElementById('codigoInput');
-        const val = input ? String(input.value || '').replace(',', '.') : '';
-        const cantidad = parseFloat(val);
+        const val = input ? String(input.value || '') : '';
+        let cantidad = parseNumeroEs(val);
+        if (!Number.isFinite(cantidad) || cantidad <= 0) {
+            swalError('Cantidad/Peso inválido');
+            return;
+        }
+        if (productoPendiente && esUnidadKg(productoPendiente)) {
+            cantidad = Math.round(cantidad * 1000) / 1000;
+            const gate = puedeConfirmarPesoBalanza(cantidad);
+            if (!gate.ok) {
+                swalError(gate.msg);
+                return;
+            }
+        } else {
+            cantidad = Math.round(cantidad);
+        }
         if (!Number.isFinite(cantidad) || cantidad <= 0) {
             swalError('Cantidad/Peso inválido');
             return;
@@ -1045,7 +1189,13 @@
             itemsLote.push(itemOptimista);
             renderCarrito();
 
-            swalSuccess('Item agregado al lote');
+            if (esUnidadKg(productoPendiente)) {
+                marcarEsperaCeroTrasCarga(cantidad);
+            }
+
+            swalSuccess(esUnidadKg(productoPendiente)
+                ? 'Item agregado · Sacá la mercadería (cero) para pesar de nuevo'
+                : 'Item agregado al lote');
             recargarItemsLote();
             setEstadoEscaneo();
         } catch (_) {
@@ -1123,31 +1273,32 @@
         }
     }
 
+    function setNeoModalBodies(activoId) {
+        const ids = ['neoModalDepositosBody', 'neoModalProveedoresBody', 'neoModalProductosBody', 'neoModalLoteBody'];
+        ids.forEach(function (id) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            const activo = id === activoId;
+            el.classList.toggle('visible', activo);
+            el.style.display = activo ? 'flex' : 'none';
+        });
+    }
+
     function abrirSelectorDeposito() {
         const overlay = document.getElementById('neoModalOverlay');
-        const depBody = document.getElementById('neoModalDepositosBody');
-        const provBody = document.getElementById('neoModalProveedoresBody');
-        const prodBody = document.getElementById('neoModalProductosBody');
         const title = document.getElementById('neoModalTitle');
         neoModalTipo = 'deposito';
         if (title) title.textContent = 'Depósito';
-        if (depBody) depBody.style.display = '';
-        if (provBody) provBody.style.display = 'none';
-        if (prodBody) prodBody.style.display = 'none';
+        setNeoModalBodies('neoModalDepositosBody');
         if (overlay) overlay.style.display = 'flex';
     }
 
     function abrirSelectorProveedor() {
         const overlay = document.getElementById('neoModalOverlay');
-        const depBody = document.getElementById('neoModalDepositosBody');
-        const provBody = document.getElementById('neoModalProveedoresBody');
-        const prodBody = document.getElementById('neoModalProductosBody');
         const title = document.getElementById('neoModalTitle');
         neoModalTipo = 'proveedor';
         if (title) title.textContent = 'Proveedor';
-        if (depBody) depBody.style.display = 'none';
-        if (provBody) provBody.style.display = '';
-        if (prodBody) prodBody.style.display = 'none';
+        setNeoModalBodies('neoModalProveedoresBody');
         if (overlay) overlay.style.display = 'flex';
     }
 
@@ -1176,32 +1327,38 @@
             return;
         }
 
-        // Ocultar otros bodies
-        ['neoModalDepositosBody', 'neoModalProveedoresBody', 'neoModalProductosBody', 'neoModalLoteBody'].forEach(function(id) {
-            const el = document.getElementById(id);
-            if (el) el.style.display = 'none';
-        });
-
-        if (title) title.textContent = 'Lote de ingreso';
+        if (title) title.textContent = 'Lote de ingreso #' + (obtenerIdLote(loteActual) || '');
         neoModalTipo = 'lote';
 
-        // Renderizar items
+        // Renderizar items (más recientes arriba)
         const sinItems = !Array.isArray(itemsLote) || !itemsLote.length;
-        if (vacio) vacio.style.display = sinItems ? '' : 'none';
+        if (vacio) vacio.style.display = sinItems ? 'flex' : 'none';
         if (list) {
-            list.style.display = sinItems ? 'none' : '';
+            list.style.display = sinItems ? 'none' : 'grid';
             if (!sinItems) {
-                list.innerHTML = itemsLote.map(function(item) {
+                const itemsVista = itemsLote.slice().reverse();
+                const totalItems = itemsLote.length;
+                list.innerHTML = itemsVista.map(function (item, idxRev) {
                     const nombre = escapeHtml(String((item && (item.nombreProducto || item.nombre_producto || item.nombre)) || 'Producto'));
+                    const codigo = escapeHtml(String((item && (item.codigoProducto || item.codigo || '')) || ''));
                     const unidad = String(obtenerUnidadItemLote(item)).toUpperCase();
                     const cant = parseFloat(item && item.cantidad || 0);
                     const cantTxt = unidad === 'KG' ? formatearPeso(cant) + ' kg' : formatearEntero(cant) + ' un';
-                    return `<div class="neo-carrito-modal-item"><span class="neo-carrito-modal-item-nombre">${nombre}</span><span class="neo-carrito-modal-item-meta">${cantTxt}</span></div>`;
+                    const nro = totalItems - idxRev;
+                    const idItem = Number(item && item.idItem || 0);
+                    const idLote = Number(item && item.idLote || 0);
+                    return `<div class="neo-carrito-modal-item">
+                        <div class="neo-carrito-modal-item-main">
+                            <div class="neo-carrito-modal-item-nombre">#${nro} · ${codigo ? codigo + ' · ' : ''}${nombre}</div>
+                            <div class="neo-carrito-modal-item-meta">${cantTxt}</div>
+                        </div>
+                        <button type="button" class="neo-carrito-modal-item-remove" title="Quitar" onclick="IS.quitarItem(${idItem}, ${idLote}); setTimeout(function(){ IS.abrirModalLoteIngreso(); }, 120);">×</button>
+                    </div>`;
                 }).join('');
             }
         }
         if (!sinItems) {
-            const totales = itemsLote.reduce(function(acc, item) {
+            const totales = itemsLote.reduce(function (acc, item) {
                 const c = parseFloat(item && item.cantidad || 0);
                 if (obtenerUnidadItemLote(item) === 'KG') acc.kg += c; else acc.un += Math.round(c);
                 return acc;
@@ -1209,27 +1366,20 @@
             if (cantEl) cantEl.textContent = String(itemsLote.length);
             if (kgEl) kgEl.textContent = formatearPeso(totales.kg);
             if (unEl) unEl.textContent = formatearEntero(totales.un);
-            if (resumen) resumen.style.display = '';
+            if (resumen) resumen.style.display = 'flex';
         } else {
             if (resumen) resumen.style.display = 'none';
         }
 
-        if (loteBody) loteBody.style.display = '';
+        setNeoModalBodies('neoModalLoteBody');
         if (overlay) overlay.style.display = 'flex';
     }
 
     function cerrarModal() {
         const overlay = document.getElementById('neoModalOverlay');
-        const depBody = document.getElementById('neoModalDepositosBody');
-        const provBody = document.getElementById('neoModalProveedoresBody');
-        const prodBody = document.getElementById('neoModalProductosBody');
-        const loteBody = document.getElementById('neoModalLoteBody');
         neoModalTipo = '';
         if (overlay) overlay.style.display = 'none';
-        if (depBody) depBody.style.display = 'none';
-        if (provBody) provBody.style.display = 'none';
-        if (prodBody) prodBody.style.display = 'none';
-        if (loteBody) loteBody.style.display = 'none';
+        setNeoModalBodies('');
 
         const input = document.getElementById('codigoInput');
         if (input) input.focus();
@@ -1306,17 +1456,12 @@
 
     async function abrirModalProductosIngreso() {
         const overlay = document.getElementById('neoModalOverlay');
-        const depBody = document.getElementById('neoModalDepositosBody');
-        const provBody = document.getElementById('neoModalProveedoresBody');
-        const prodBody = document.getElementById('neoModalProductosBody');
         const title = document.getElementById('neoModalTitle');
         const input = document.getElementById('neoModalProductoInput');
 
         neoModalTipo = 'productos';
         if (title) title.textContent = 'Productos';
-        if (depBody) depBody.style.display = 'none';
-        if (provBody) provBody.style.display = 'none';
-        if (prodBody) prodBody.style.display = '';
+        setNeoModalBodies('neoModalProductosBody');
         if (overlay) overlay.style.display = 'flex';
 
         if (input) {
@@ -1390,6 +1535,7 @@
 
         const valorActual = String(input.value || '');
         const editable = !input.readOnly;
+        const enPesoKg = estado === 'confirmacion' && productoPendiente && esUnidadKg(productoPendiente);
 
         switch (tecla) {
             case 'enter':
@@ -1412,15 +1558,30 @@
                 cerrarLote();
                 return;
             case '.':
-                if (!editable) return;
-                if (!valorActual.includes('.')) input.value = `${valorActual}.`;
-                break;
-            default:
-                if (!editable) return;
-                if (/^[0-9]$/.test(String(tecla))) {
-                    input.value = `${valorActual}${tecla}`;
+            case ',':
+                if (!editable || !enPesoKg) return;
+                if (valorActual.indexOf(',') === -1 && valorActual.indexOf('.') === -1) {
+                    input.value = (valorActual === '' ? '0' : valorActual) + ',';
                 }
                 break;
+            default: {
+                if (!editable) return;
+                const digitos = String(tecla);
+                if (!/^\d+$/.test(digitos)) break;
+
+                if (enPesoKg) {
+                    const sepIdx = Math.max(valorActual.indexOf(','), valorActual.indexOf('.'));
+                    if (sepIdx >= 0) {
+                        const frac = valorActual.slice(sepIdx + 1);
+                        const room = 3 - frac.length;
+                        if (room <= 0) break;
+                        input.value = valorActual + digitos.slice(0, room);
+                        break;
+                    }
+                }
+                input.value = `${valorActual}${digitos}`;
+                break;
+            }
         }
 
         input.focus();
@@ -1587,16 +1748,14 @@
     });
 
     renderBalanzaNumero();
-    const btnB1 = document.getElementById('btnSelBalanza1');
-    const btnB2 = document.getElementById('btnSelBalanza2');
-    if (btnB1) {
-        btnB1.addEventListener('click', function () { setBalanzaActiva(1); });
-    }
-    if (btnB2) {
-        btnB2.addEventListener('click', function () { setBalanzaActiva(2); });
-    }
+    balanzasDisponibles.forEach((n) => {
+        const btn = document.getElementById('btnSelBalanza' + n);
+        if (btn) {
+            btn.addEventListener('click', function () { setBalanzaActiva(n); });
+        }
+    });
 
-    setInterval(actualizarPeso, 500);
+    setInterval(actualizarPeso, 100);
     setInterval(actualizarReloj, 1000);
     setInterval(function () {
         if (!loteActual) return;
@@ -1693,13 +1852,22 @@
     }
 
     async function irACajaDesdeIngresoStock() {
+        const boot = window.INGRESO_STOCK_BOOT || {};
+        const volverUrl = boot.volverUrl || 'caja.php';
+        const volverTitulo = boot.volverTitulo || 'Volver a Caja';
+
+        if (boot.volverSinClave) {
+            window.location.href = volverUrl;
+            return;
+        }
+
         const ok = await solicitarClaveSupervisorPrompt({
-            titulo: 'Volver a Caja',
+            titulo: volverTitulo,
             placeholder: 'Clave administrador',
             forzarLocal: true
         });
         if (ok) {
-            window.location.href = 'caja.php';
+            window.location.href = volverUrl;
         }
     }
 

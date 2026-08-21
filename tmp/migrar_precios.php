@@ -7,8 +7,8 @@
  *   - ALTER TABLE clientes ADD COLUMN idListaPrecio
  *   - inserta sidebar items
  */
-$pdo = new PDO('mysql:host=localhost;dbname=frigo5demayo;charset=utf8mb4', 'root', '');
-$pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+require_once dirname(__DIR__) . '/config_db_runtime.php';
+$pdo = frigoDbRuntimePdo();
 
 $sqls = [
 

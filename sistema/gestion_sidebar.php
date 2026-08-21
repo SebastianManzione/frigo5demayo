@@ -182,58 +182,56 @@ if (!function_exists('colorizarIconoSidebar')) {
 }
 include('inc/footer.php');
 ?>
-<script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
 <script>
-// Inicializar Sortable para padres
-const listaPadres = document.getElementById('listaPadres');
-if (listaPadres) {
-    new Sortable(listaPadres, {
-        animation: 150,
-        handle: '.col-md-1.text-center',
-        onEnd: function(){
-            // Reenumerar y setear inputs hidden de orden
-            Array.from(listaPadres.children).forEach((card, idx) => {
-                const id = card.getAttribute('data-idpadre');
-                const input = card.querySelector(`input[name="items[${id}][orden]"]`);
-                if (input) input.value = idx + 1;
-            });
+function actualizarOrdenPadres() {
+    const listaPadres = document.getElementById('listaPadres');
+    if (!listaPadres) {
+        return;
+    }
+
+    Array.from(listaPadres.children).forEach((card, idx) => {
+        const id = card.getAttribute('data-idpadre');
+        const input = card.querySelector(`input[name="items[${id}][orden]"]`);
+        if (input) {
+            input.value = idx + 1;
         }
     });
 }
 
-// Inicializar Sortable para sublistas
-document.querySelectorAll('.lista-subs').forEach(function(subLista){
-    new Sortable(subLista, {
-        animation: 150,
-        handle: '.col-md-1.text-center',
-        draggable: '.row.align-items-center.mb-2',
-        onEnd: function(){
-            Array.from(subLista.querySelectorAll('.row.align-items-center.mb-2')).forEach((row, idx) => {
-                const idSub = row.getAttribute('data-idsub');
-                const input = row.querySelector(`input[name="subitems[${idSub}][orden]"]`);
-                if (input) input.value = idx + 1;
-            });
+function actualizarOrdenSubitems(subLista) {
+    Array.from(subLista.querySelectorAll('.row.align-items-center.mb-2')).forEach((row, idx) => {
+        const idSub = row.getAttribute('data-idsub');
+        const input = row.querySelector(`input[name="subitems[${idSub}][orden]"]`);
+        if (input) {
+            input.value = idx + 1;
         }
     });
-});
+}
 
-// Al enviar el formulario, asegurar que el orden refleje el DOM actual
-document.getElementById('formSidebar')?.addEventListener('submit', function(){
-    // Padres
-    if (listaPadres) {
-        Array.from(listaPadres.children).forEach((card, idx) => {
-            const id = card.getAttribute('data-idpadre');
-            const input = card.querySelector(`input[name="items[${id}][orden]"]`);
-            if (input) input.value = idx + 1;
+$(function() {
+    const $listaPadres = $('#listaPadres');
+    if ($listaPadres.length) {
+        $listaPadres.sortable({
+            handle: '.col-md-1.text-center',
+            items: '> .card',
+            update: actualizarOrdenPadres
         });
     }
-    // Subitems
-    document.querySelectorAll('.lista-subs').forEach(function(subLista){
-        Array.from(subLista.querySelectorAll('.row.align-items-center.mb-2')).forEach((row, idx) => {
-            const idSub = row.getAttribute('data-idsub');
-            const input = row.querySelector(`input[name="subitems[${idSub}][orden]"]`);
-            if (input) input.value = idx + 1;
+
+    $('.lista-subs').each(function() {
+        const $subLista = $(this);
+        $subLista.sortable({
+            handle: '.col-md-1.text-center',
+            items: '> .row.align-items-center.mb-2',
+            update: function() {
+                actualizarOrdenSubitems($subLista[0]);
+            }
         });
+    });
+
+    $('#formSidebar').on('submit', function() {
+        actualizarOrdenPadres();
+        document.querySelectorAll('.lista-subs').forEach(actualizarOrdenSubitems);
     });
 });
 </script>

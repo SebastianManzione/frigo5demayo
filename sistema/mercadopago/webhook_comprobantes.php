@@ -19,6 +19,7 @@ file_put_contents($logFile, $logEntry, FILE_APPEND);
 require_once __DIR__ . '/vendor/autoload.php';
 require_once __DIR__ . '/../clases/sql.php';
 require_once __DIR__ . '/../clases/conexion.php';
+require_once __DIR__ . '/../clases/transferencias_email.php';
 
 use MercadoPago\MercadoPagoConfig;
 use MercadoPago\Client\Payment\PaymentClient;
@@ -102,6 +103,39 @@ try {
         http_response_code(200);
         echo json_encode(['status' => 'pending']);
         exit;
+    }
+
+    // Registrar el aviso exitoso en la cola unificada de transferencias pendientes
+    try {
+        $pdoRuntime = frigoDbRuntimePdo();
+        $payerEmail = isset($payment->payer->email) ? (string)$payment->payer->email : '';
+        $fechaAprobado = !empty($payment->date_approved)
+            ? date('Y-m-d H:i:s', strtotime((string)$payment->date_approved))
+            : null;
+
+        transferenciasPendientesRegistrarMercadoPago($pdoRuntime, [
+            'payment_id' => (string)$payment->id,
+            'monto' => isset($payment->transaction_amount) ? (float)$payment->transaction_amount : null,
+            'moneda' => 'ARS',
+            'referencia' => !empty($payment->external_reference) ? (string)$payment->external_reference : null,
+            'ordenante_email' => $payerEmail !== '' ? $payerEmail : null,
+            'asunto' => 'Pago exitoso MercadoPago',
+            'detalle' => 'Notificación webhook MercadoPago aprobada',
+            'fecha_notificacion' => date('Y-m-d H:i:s'),
+            'fecha_acreditacion' => $fechaAprobado,
+            'subfuente' => 'webhook_mp',
+            'origen_notificacion' => 'webhook',
+            'estado' => 'pendiente',
+            'payload_json' => json_encode([
+                'payment_id' => $payment->id ?? null,
+                'status' => $payment->status ?? null,
+                'status_detail' => $payment->status_detail ?? null,
+                'external_reference' => $payment->external_reference ?? null,
+                'date_approved' => $payment->date_approved ?? null,
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        ]);
+    } catch (Throwable $e) {
+        file_put_contents($logFile, "WARNING transferencias_pendientes: " . $e->getMessage() . "\n", FILE_APPEND);
     }
     
     // Buscar la venta asociada usando external_reference

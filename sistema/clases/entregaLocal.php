@@ -23,6 +23,27 @@ function entregaLocalFormatearMinutos(?int $minutos): string
 }
 
 /**
+ * Diferencia en minutos entre dos DATETIME de negocio (Argentina),
+ * sin depender del timezone de PHP (php.ini a veces está en Europa).
+ */
+function entregaLocalDiffMinutos(?string $desde, ?string $hasta = null): ?int
+{
+    $desde = trim((string)$desde);
+    if ($desde === '') {
+        return null;
+    }
+    try {
+        $tz = new DateTimeZone('America/Argentina/Buenos_Aires');
+        $d = new DateTime($desde, $tz);
+        $hasta = trim((string)$hasta);
+        $h = ($hasta !== '') ? new DateTime($hasta, $tz) : new DateTime('now', $tz);
+        return max(0, (int)floor(($h->getTimestamp() - $d->getTimestamp()) / 60));
+    } catch (Throwable $e) {
+        return null;
+    }
+}
+
+/**
  * Cola de pedidos/ventas listos para entregar (tablet).
  */
 function entregaLocalObtenerListos(PDO $pdo, int $limite = 80): array
@@ -182,9 +203,16 @@ function entregaLocalMarcarEntregado(
 
         $minutos = null;
         if ($cobradoAt) {
-            $ts = strtotime((string)$cobradoAt);
-            if ($ts !== false) {
-                $minutos = max(0, (int)floor((time() - $ts) / 60));
+            // Calcular con NOW() de MySQL para alinear con entregado_at = NOW()
+            try {
+                $stM = $pdo->prepare('SELECT TIMESTAMPDIFF(MINUTE, :c, NOW())');
+                $stM->execute([':c' => (string)$cobradoAt]);
+                $raw = $stM->fetchColumn();
+                if ($raw !== false && $raw !== null) {
+                    $minutos = max(0, (int)$raw);
+                }
+            } catch (Throwable $e) {
+                $minutos = entregaLocalDiffMinutos((string)$cobradoAt);
             }
         }
 
@@ -264,9 +292,15 @@ function entregaLocalMarcarEntregado(
     $minutos = null;
     $cobradoAt = (string)($venta['cobrado_at'] ?? '');
     if ($cobradoAt !== '') {
-        $ts = strtotime($cobradoAt);
-        if ($ts !== false) {
-            $minutos = max(0, (int)floor((time() - $ts) / 60));
+        try {
+            $stM = $pdo->prepare('SELECT TIMESTAMPDIFF(MINUTE, :c, NOW())');
+            $stM->execute([':c' => $cobradoAt]);
+            $raw = $stM->fetchColumn();
+            if ($raw !== false && $raw !== null) {
+                $minutos = max(0, (int)$raw);
+            }
+        } catch (Throwable $e) {
+            $minutos = entregaLocalDiffMinutos($cobradoAt);
         }
     }
 
@@ -335,7 +369,7 @@ function entregaLocalObtenerHistorial(
     if (pedidosPrepTieneColumnaVentaPrep($pdo)) {
         $sql = "
             SELECT p.idPedidoPrep, p.codPedido, p.nombreCliente, p.estado, p.total,
-                   p.fechaAlta, p.fechaPreparado, p.entregado_at, p.entregado_por_id,
+                   p.fechaAlta, p.fechaInicioPrep, p.fechaPreparado, p.entregado_at, p.entregado_por_id,
                    p.entregado_por_nombre, p.minutos_cobro_entrega,
                    v.venta_id, v.cobrado_at, v.nombre_cajero_cobro, v.total_pagado,
                    v.id AS numero_venta, 'prep' AS origen_entrega
@@ -370,7 +404,7 @@ function entregaLocalObtenerHistorial(
         }
         $sql = "
             SELECT p.idPedidoPrep, p.codPedido, p.nombreCliente, p.estado, p.total,
-                   p.fechaAlta, p.fechaPreparado, p.entregado_at, p.entregado_por_id,
+                   p.fechaAlta, p.fechaInicioPrep, p.fechaPreparado, p.entregado_at, p.entregado_por_id,
                    p.entregado_por_nombre, p.minutos_cobro_entrega,
                    '' AS venta_id, p.fechaPreparado AS cobrado_at, '' AS nombre_cajero_cobro,
                    p.total AS total_pagado, NULL AS numero_venta, 'prep' AS origen_entrega
@@ -408,7 +442,7 @@ function entregaLocalObtenerHistorial(
                        CASE WHEN LOWER(TRIM(COALESCE(v.estado_entrega_local,''))) = 'entregado'
                             THEN 'entregado' ELSE 'listo_para_entregar' END AS estado,
                        COALESCE(v.total, 0) AS total, v.created_at AS fechaAlta,
-                       v.cobrado_at AS fechaPreparado, v.entregado_at, v.entregado_por_id,
+                       NULL AS fechaInicioPrep, v.cobrado_at AS fechaPreparado, v.entregado_at, v.entregado_por_id,
                        v.entregado_por_nombre,
                        CASE WHEN v.entregado_at IS NOT NULL AND v.cobrado_at IS NOT NULL
                             THEN TIMESTAMPDIFF(MINUTE, v.cobrado_at, v.entregado_at) ELSE NULL END AS minutos_cobro_entrega,
@@ -436,23 +470,54 @@ function entregaLocalObtenerHistorial(
         'con_tiempo' => 0,
         'promedio_min' => null,
         'promedio_txt' => '-',
+        'suma_minutos_cocina' => 0,
+        'con_tiempo_cocina' => 0,
+        'promedio_cocina_min' => null,
+        'promedio_cocina_txt' => '-',
     ];
 
     foreach ($items as &$it) {
         $est = (string)($it['estado'] ?? '');
         $total = (float)($it['total'] ?? $it['total_pagado'] ?? 0);
-        $mins = isset($it['minutos_cobro_entrega']) && $it['minutos_cobro_entrega'] !== null && $it['minutos_cobro_entrega'] !== ''
-            ? (int)$it['minutos_cobro_entrega']
-            : null;
-        if ($mins === null && !empty($it['cobrado_at']) && !empty($it['entregado_at'])) {
-            $ts1 = strtotime((string)$it['cobrado_at']);
-            $ts2 = strtotime((string)$it['entregado_at']);
-            if ($ts1 !== false && $ts2 !== false && $ts2 >= $ts1) {
-                $mins = (int)floor(($ts2 - $ts1) / 60);
+        // Siempre recalcular desde cobrado_at → entregado_at (el valor guardado
+        // pudo estar mal por timezone PHP ≠ MySQL).
+        $mins = null;
+        if (!empty($it['cobrado_at']) && !empty($it['entregado_at'])) {
+            $mins = entregaLocalDiffMinutos((string)$it['cobrado_at'], (string)$it['entregado_at']);
+        } elseif (isset($it['minutos_cobro_entrega']) && $it['minutos_cobro_entrega'] !== null && $it['minutos_cobro_entrega'] !== '') {
+            $mins = max(0, (int)$it['minutos_cobro_entrega']);
+        }
+        // Corregir en BD si el guardado discrepa (solo entregados con ambos timestamps)
+        if ($mins !== null && !empty($it['idPedidoPrep']) && !empty($it['entregado_at']) && !empty($it['cobrado_at'])) {
+            $saved = isset($it['minutos_cobro_entrega']) && $it['minutos_cobro_entrega'] !== null && $it['minutos_cobro_entrega'] !== ''
+                ? (int)$it['minutos_cobro_entrega']
+                : null;
+            if ($saved === null || $saved !== $mins) {
+                try {
+                    $pdo->prepare('UPDATE pedidos_preparacion SET minutos_cobro_entrega = :m WHERE idPedidoPrep = :id')
+                        ->execute([':m' => $mins, ':id' => (int)$it['idPedidoPrep']]);
+                } catch (Throwable $e) {
+                }
             }
         }
         $it['minutos_cobro_entrega'] = $mins;
         $it['tiempo_txt'] = entregaLocalFormatearMinutos($mins);
+
+        // Tiempo en cocina: inicio prep → preparado (fallback alta → preparado)
+        $inicioCocina = trim((string)($it['fechaInicioPrep'] ?? ''));
+        if ($inicioCocina === '') {
+            $inicioCocina = trim((string)($it['fechaAlta'] ?? ''));
+        }
+        $finCocina = trim((string)($it['fechaPreparado'] ?? ''));
+        $minsCocina = null;
+        if ($inicioCocina !== '' && $finCocina !== '') {
+            $minsCocina = entregaLocalDiffMinutos($inicioCocina, $finCocina);
+        }
+        $it['minutos_cocina'] = $minsCocina;
+        $it['cocina_txt'] = entregaLocalFormatearMinutos($minsCocina);
+        $it['inicio_cocina_at'] = $inicioCocina !== '' ? $inicioCocina : null;
+        $it['fin_cocina_at'] = $finCocina !== '' ? $finCocina : null;
+
         $it['cobrado_por'] = trim((string)($it['nombre_cajero_cobro'] ?? '')) ?: '-';
         $it['entregado_por'] = trim((string)($it['entregado_por_nombre'] ?? '')) ?: ($est === 'entregado' ? '-' : '—');
 
@@ -468,12 +533,20 @@ function entregaLocalObtenerHistorial(
             $resumen['listos']++;
             $resumen['monto_listos'] += $total;
         }
+        if ($minsCocina !== null) {
+            $resumen['suma_minutos_cocina'] += $minsCocina;
+            $resumen['con_tiempo_cocina']++;
+        }
     }
     unset($it);
 
     if ($resumen['con_tiempo'] > 0) {
         $resumen['promedio_min'] = (int)round($resumen['suma_minutos'] / $resumen['con_tiempo']);
         $resumen['promedio_txt'] = entregaLocalFormatearMinutos($resumen['promedio_min']);
+    }
+    if ($resumen['con_tiempo_cocina'] > 0) {
+        $resumen['promedio_cocina_min'] = (int)round($resumen['suma_minutos_cocina'] / $resumen['con_tiempo_cocina']);
+        $resumen['promedio_cocina_txt'] = entregaLocalFormatearMinutos($resumen['promedio_cocina_min']);
     }
 
     usort($items, static function ($a, $b) {
@@ -492,6 +565,177 @@ function entregaLocalObtenerHistorial(
             'estado' => $estado,
             'busqueda' => $busqueda,
             'limite' => $limite,
+        ],
+    ];
+}
+
+/**
+ * Detalle completo de una operación de entrega (prep o venta suelta).
+ */
+function entregaLocalObtenerDetalleOperacion(PDO $pdo, int $idPedidoPrep = 0, string $ventaId = ''): array
+{
+    pedidosPrepAsegurarEsquema($pdo);
+    $idPedidoPrep = max(0, $idPedidoPrep);
+    $ventaId = trim($ventaId);
+
+    if ($idPedidoPrep <= 0 && $ventaId !== '' && pedidosPrepTieneColumnaVentaPrep($pdo)) {
+        $st = $pdo->prepare("SELECT id_pedido_prep FROM balmanz_ventas WHERE venta_id = ? LIMIT 1");
+        $st->execute([$ventaId]);
+        $idPedidoPrep = (int)($st->fetchColumn() ?: 0);
+    }
+
+    $row = null;
+    $detalle = [];
+
+    if ($idPedidoPrep > 0) {
+        if (pedidosPrepTieneColumnaVentaPrep($pdo)) {
+            $sql = "
+                SELECT p.idPedidoPrep, p.codPedido, p.nombreCliente, p.observaciones, p.estado, p.total,
+                       p.tipoPrecio, p.fechaAlta, p.fechaInicioPrep, p.fechaPreparado,
+                       p.entregado_at, p.entregado_por_id, p.entregado_por_nombre, p.minutos_cobro_entrega,
+                       v.venta_id, v.cobrado_at, v.nombre_cajero_cobro, v.total_pagado, v.id AS numero_venta,
+                       v.estado_cobro, 'prep' AS origen_entrega
+                FROM pedidos_preparacion p
+                LEFT JOIN (
+                    SELECT vv.id_pedido_prep, vv.venta_id, vv.cobrado_at, vv.nombre_cajero_cobro,
+                           vv.total_pagado, vv.id, vv.estado_cobro
+                    FROM balmanz_ventas vv
+                    INNER JOIN (
+                        SELECT id_pedido_prep, MAX(id) AS max_id
+                        FROM balmanz_ventas
+                        WHERE id_pedido_prep IS NOT NULL AND id_pedido_prep > 0
+                        GROUP BY id_pedido_prep
+                    ) ult ON ult.max_id = vv.id
+                ) v ON v.id_pedido_prep = p.idPedidoPrep
+                WHERE p.idPedidoPrep = ?
+                LIMIT 1
+            ";
+            $st = $pdo->prepare($sql);
+            $st->execute([$idPedidoPrep]);
+            $row = $st->fetch(PDO::FETCH_ASSOC) ?: null;
+        } else {
+            $st = $pdo->prepare("
+                SELECT p.idPedidoPrep, p.codPedido, p.nombreCliente, p.observaciones, p.estado, p.total,
+                       p.tipoPrecio, p.fechaAlta, p.fechaInicioPrep, p.fechaPreparado,
+                       p.entregado_at, p.entregado_por_id, p.entregado_por_nombre, p.minutos_cobro_entrega,
+                       '' AS venta_id, p.fechaPreparado AS cobrado_at, '' AS nombre_cajero_cobro,
+                       p.total AS total_pagado, NULL AS numero_venta, '' AS estado_cobro,
+                       'prep' AS origen_entrega
+                FROM pedidos_preparacion p
+                WHERE p.idPedidoPrep = ?
+                LIMIT 1
+            ");
+            $st->execute([$idPedidoPrep]);
+            $row = $st->fetch(PDO::FETCH_ASSOC) ?: null;
+        }
+
+        if ($row) {
+            $tmp = [$row];
+            pedidosPrepAdjuntarDetalle($pdo, $tmp);
+            $detalle = $tmp[0]['detalle'] ?? [];
+            $row = $tmp[0];
+        }
+    }
+
+    if (!$row && $ventaId !== '') {
+        $st = $pdo->prepare("
+            SELECT NULL AS idPedidoPrep, COALESCE(v.venta_id, CONCAT('#', v.id)) AS codPedido,
+                   COALESCE(NULLIF(TRIM(v.nombre_cliente), ''), 'Cliente') AS nombreCliente,
+                   '' AS observaciones,
+                   CASE WHEN LOWER(TRIM(COALESCE(v.estado_entrega_local,''))) = 'entregado'
+                        THEN 'entregado' ELSE 'listo_para_entregar' END AS estado,
+                   COALESCE(v.total, 0) AS total, COALESCE(v.modo_venta, 'minorista') AS tipoPrecio,
+                   v.created_at AS fechaAlta, NULL AS fechaInicioPrep, v.cobrado_at AS fechaPreparado,
+                   v.entregado_at, v.entregado_por_id, v.entregado_por_nombre, NULL AS minutos_cobro_entrega,
+                   v.venta_id, v.cobrado_at, v.nombre_cajero_cobro, v.total_pagado, v.id AS numero_venta,
+                   v.estado_cobro, 'venta' AS origen_entrega
+            FROM balmanz_ventas v
+            WHERE v.venta_id = ?
+            LIMIT 1
+        ");
+        $st->execute([$ventaId]);
+        $row = $st->fetch(PDO::FETCH_ASSOC) ?: null;
+        if ($row) {
+            try {
+                $stD = $pdo->prepare("
+                    SELECT id AS idDetalle, NULL AS idProducto, nombre, cantidad, precio, subtotal,
+                           NULL AS idUnidad, '' AS unidad_simbolo, '' AS unidad_nombre
+                    FROM balmanz_ventas_detalles
+                    WHERE venta_id = ?
+                    ORDER BY id ASC
+                ");
+                $stD->execute([$ventaId]);
+                $detalle = $stD->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            } catch (Throwable $e) {
+                $detalle = [];
+            }
+        }
+    }
+
+    if (!$row) {
+        return ['exito' => false, 'mensaje' => 'Operación no encontrada'];
+    }
+
+    $inicioCocina = trim((string)($row['fechaInicioPrep'] ?? ''));
+    $inicioCocinaReal = $inicioCocina;
+    if ($inicioCocina === '') {
+        $inicioCocina = trim((string)($row['fechaAlta'] ?? ''));
+    }
+    $finCocina = trim((string)($row['fechaPreparado'] ?? ''));
+    $minsCocina = ($inicioCocina !== '' && $finCocina !== '')
+        ? entregaLocalDiffMinutos($inicioCocina, $finCocina)
+        : null;
+    $minsEntrega = (!empty($row['cobrado_at']) && !empty($row['entregado_at']))
+        ? entregaLocalDiffMinutos((string)$row['cobrado_at'], (string)$row['entregado_at'])
+        : null;
+
+    $timeline = [];
+    $push = static function (string $clave, string $label, ?string $at, ?string $extra = null) use (&$timeline): void {
+        $timeline[] = [
+            'clave' => $clave,
+            'label' => $label,
+            'at' => $at ?: null,
+            'extra' => $extra,
+            'ok' => $at !== null && trim($at) !== '',
+        ];
+    };
+    $push('alta', 'Pedido creado', (string)($row['fechaAlta'] ?? ''));
+    $push('inicio_cocina', 'Inicio cocina', $inicioCocinaReal !== '' ? $inicioCocinaReal : null,
+        $inicioCocinaReal === '' && !empty($row['fechaAlta']) ? 'Sin marca de inicio (usa alta del pedido)' : null);
+    $push('preparado', 'Preparado (listo cocina)', $finCocina !== '' ? $finCocina : null);
+    $push('cobro', 'Cobrado en caja', (string)($row['cobrado_at'] ?? ''),
+        trim((string)($row['nombre_cajero_cobro'] ?? '')) !== '' ? ('Por ' . trim((string)$row['nombre_cajero_cobro'])) : null);
+    $push('entrega', 'Entregado al cliente', (string)($row['entregado_at'] ?? ''),
+        trim((string)($row['entregado_por_nombre'] ?? '')) !== '' ? ('Por ' . trim((string)$row['entregado_por_nombre'])) : null);
+
+    return [
+        'exito' => true,
+        'item' => [
+            'idPedidoPrep' => (int)($row['idPedidoPrep'] ?? 0),
+            'codPedido' => (string)($row['codPedido'] ?? ''),
+            'nombreCliente' => (string)($row['nombreCliente'] ?? ''),
+            'observaciones' => (string)($row['observaciones'] ?? ''),
+            'estado' => (string)($row['estado'] ?? ''),
+            'tipoPrecio' => (string)($row['tipoPrecio'] ?? ''),
+            'total' => (float)($row['total'] ?? 0),
+            'total_pagado' => (float)($row['total_pagado'] ?? $row['total'] ?? 0),
+            'venta_id' => (string)($row['venta_id'] ?? ''),
+            'numero_venta' => $row['numero_venta'] ?? null,
+            'estado_cobro' => (string)($row['estado_cobro'] ?? ''),
+            'origen_entrega' => (string)($row['origen_entrega'] ?? 'prep'),
+            'fechaAlta' => (string)($row['fechaAlta'] ?? ''),
+            'fechaInicioPrep' => (string)($row['fechaInicioPrep'] ?? ''),
+            'fechaPreparado' => (string)($row['fechaPreparado'] ?? ''),
+            'cobrado_at' => (string)($row['cobrado_at'] ?? ''),
+            'entregado_at' => (string)($row['entregado_at'] ?? ''),
+            'cobrado_por' => trim((string)($row['nombre_cajero_cobro'] ?? '')) ?: '-',
+            'entregado_por' => trim((string)($row['entregado_por_nombre'] ?? '')) ?: '—',
+            'minutos_cocina' => $minsCocina,
+            'cocina_txt' => entregaLocalFormatearMinutos($minsCocina),
+            'minutos_cobro_entrega' => $minsEntrega,
+            'tiempo_txt' => entregaLocalFormatearMinutos($minsEntrega),
+            'detalle' => $detalle,
+            'timeline' => $timeline,
         ],
     ];
 }

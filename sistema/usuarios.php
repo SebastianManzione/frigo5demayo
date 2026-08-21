@@ -265,7 +265,7 @@ foreach ($vehiculosReparto as $vehiculoTmp) {
                         <?=$usuarioActivo ? 'Desactivar' : 'Activar'?>
                       </button>
                     </form>
-                    <a class="btn btn-sm btn-info" href="usuario?idUsuario=<?=$idUsuario;?>" ><i class="far fa-eye"></i> Ver</a>
+                    <a class="btn btn-sm btn-info" href="usuario?idUsuario=<?=$idUsuario;?>" ><i class="fas fa-edit"></i> Editar</a>
                   </td>
                
                  
@@ -300,8 +300,8 @@ foreach ($vehiculosReparto as $vehiculoTmp) {
             <div class="card-header">
               <h3 class="card-title"><i class="fas fa-users-cog"></i> Vendedores Balmanz</h3>
             </div>
-            <div class="card-body">
-              <p class="text-muted mb-3">Configuración rápida de color e ícono para panel central y caja.</p>
+            <div class="card-body" id="balVendedoresCard">
+              <p class="text-muted mb-3">Carniceros/vendedores de Balmanz y de la tablet de entregas. Con <strong>Dónde aparece</strong> elegís si van a carnicería, a la tablet, o a ambos.</p>
 
               <div class="row align-items-end">
                 <input id="balVendorId" type="hidden">
@@ -327,22 +327,22 @@ foreach ($vehiculosReparto as $vehiculoTmp) {
                   <div class="form-group">
                     <label for="balVendorIcon">Ícono</label>
                     <select id="balVendorIcon" class="form-control">
-                      <option value="fas fa-user-circle">👤 Usuario</option>
-                      <option value="fas fa-user-tie">🧑‍💼 Vendedor</option>
-                      <option value="fas fa-id-badge">🪪 Credencial</option>
-                      <option value="fas fa-store">🏪 Tienda</option>
-                      <option value="fas fa-cash-register">💵 Caja</option>
-                      <option value="fas fa-clipboard-list">📋 Lista</option>
-                      <option value="fas fa-shopping-basket">🛒 Canasta</option>
-                      <option value="fas fa-shopping-cart">🛍️ Carrito</option>
-                      <option value="fas fa-box-open">📦 Mercadería</option>
-                      <option value="fas fa-dolly">🧱 Carga</option>
-                      <option value="fas fa-truck">🚚 Reparto</option>
-                      <option value="fas fa-truck-loading">🚛 Distribución</option>
-                      <option value="fas fa-motorcycle">🏍️ Moto</option>
-                      <option value="fas fa-warehouse">🏬 Depósito</option>
-                      <option value="fas fa-star">⭐ Estrella</option>
-                      <option value="fas fa-crown">👑 Top</option>
+                      <option value="fas fa-user-circle">Usuario</option>
+                      <option value="fas fa-user-tie">Vendedor</option>
+                      <option value="fas fa-id-badge">Credencial</option>
+                      <option value="fas fa-store">Tienda</option>
+                      <option value="fas fa-cash-register">Caja</option>
+                      <option value="fas fa-clipboard-list">Lista</option>
+                      <option value="fas fa-shopping-basket">Canasta</option>
+                      <option value="fas fa-shopping-cart">Carrito</option>
+                      <option value="fas fa-box-open">Mercadería</option>
+                      <option value="fas fa-dolly">Carga</option>
+                      <option value="fas fa-truck">Reparto</option>
+                      <option value="fas fa-truck-loading">Distribución</option>
+                      <option value="fas fa-motorcycle">Moto</option>
+                      <option value="fas fa-warehouse">Depósito</option>
+                      <option value="fas fa-star">Estrella</option>
+                      <option value="fas fa-crown">Top</option>
                     </select>
                   </div>
                 </div>
@@ -365,11 +365,22 @@ foreach ($vehiculosReparto as $vehiculoTmp) {
                     </select>
                   </div>
                 </div>
+                <div class="col-md-3">
+                  <div class="form-group">
+                    <label for="balVendorDestino">Dónde aparece</label>
+                    <select id="balVendorDestino" class="form-control">
+                      <option value="ambos">Carnicería + tablet</option>
+                      <option value="carniceria">Solo carnicería</option>
+                      <option value="entrega">Solo tablet entregas</option>
+                    </select>
+                  </div>
+                </div>
               </div>
 
               <div class="mb-3">
                 <button type="button" class="btn btn-warning btn-sm" id="balGuardarVendorBtn"><i class="fas fa-save"></i> Guardar vendedor</button>
                 <button type="button" class="btn btn-secondary btn-sm" id="balNuevoVendorBtn"><i class="fas fa-plus"></i> Nuevo</button>
+                <span class="text-muted ml-2" id="balVendorEditHint" style="display:none;">Editando…</span>
               </div>
 
               <div class="table-responsive">
@@ -382,6 +393,7 @@ foreach ($vehiculosReparto as $vehiculoTmp) {
                       <th>Color</th>
                       <th>Ícono</th>
                       <th>Tipo</th>
+                      <th>Dónde</th>
                       <th>Activo</th>
                       <th>Acción</th>
                     </tr>
@@ -417,6 +429,13 @@ $(document).ready(function() {
     } );
 
     const BALMANZ_API = '<?= $GLOBALS['pathJS'] ?>/api_servidor.php';
+    let balVendedoresCache = {};
+
+    function labelDestino(d) {
+      if (d === 'carniceria') return 'Solo carnicería';
+      if (d === 'entrega') return 'Solo tablet';
+      return 'Carnicería + tablet';
+    }
 
     function resetBalVendedorForm() {
       $('#balVendorId').val('');
@@ -425,47 +444,81 @@ $(document).ready(function() {
       $('#balVendorColor').val('#667EEA');
       $('#balVendorIcon').val('fas fa-user-circle');
       $('#balVendorTipo').val('ambos');
+      $('#balVendorDestino').val('ambos');
       $('#balVendorActivo').prop('checked', true);
+      $('#balVendorEditHint').hide();
+    }
+
+    function cargarFormVendedor(v) {
+      if (!v) return;
+      const icono = String(v.icono || 'fas fa-user-circle');
+      $('#balVendorId').val(v.id_vendedor || '');
+      $('#balVendorCodigo').val(v.codigo || '');
+      $('#balVendorNombre').val(v.nombre || '');
+      $('#balVendorColor').val(v.color_hex || '#667EEA');
+      if ($('#balVendorIcon option[value="' + icono.replace(/"/g, '\\"') + '"]').length) {
+        $('#balVendorIcon').val(icono);
+      } else if (icono.indexOf('fa-') === 0) {
+        $('#balVendorIcon').val('fas ' + icono);
+      } else {
+        $('#balVendorIcon').val('fas fa-user-circle');
+      }
+      $('#balVendorTipo').val(v.tipo || 'ambos');
+      $('#balVendorDestino').val(v.destino || 'ambos');
+      $('#balVendorActivo').prop('checked', !!parseInt(v.activo, 10));
+      $('#balVendorEditHint').text('Editando #' + (v.codigo || v.id_vendedor)).show();
+      const card = document.getElementById('balVendedoresCard');
+      if (card && card.scrollIntoView) {
+        card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+      $('#balVendorNombre').focus();
     }
 
     function renderBalVendedores(vendedores) {
-      const filas = (vendedores || []).map(v => `
+      balVendedoresCache = {};
+      const filas = (vendedores || []).map(v => {
+        const id = parseInt(v.id_vendedor, 10) || 0;
+        balVendedoresCache[id] = v;
+        const dest = v.destino || 'ambos';
+        return `
         <tr>
-          <td>${v.id_vendedor}</td>
+          <td>${id}</td>
           <td>${v.codigo || ''}</td>
-          <td>${v.nombre || ''}</td>
+          <td>${$('<div/>').text(v.nombre || '').html()}</td>
           <td><span style="display:inline-block;width:14px;height:14px;border-radius:999px;border:1px solid #ddd;vertical-align:middle;margin-right:6px;background:${v.color_hex || '#667EEA'}"></span>${v.color_hex || '#667EEA'}</td>
           <td><i class="${v.icono || 'fas fa-user-circle'}"></i> ${v.icono || 'fas fa-user-circle'}</td>
           <td>${v.tipo === 'mayorista' ? '<b>Mayorista</b>' : v.tipo === 'minorista' ? '<b>Minorista</b>' : 'Ambos'}</td>
+          <td>${labelDestino(dest)}</td>
           <td>${parseInt(v.activo, 10) ? 'Sí' : 'No'}</td>
-          <td><button type="button" class="btn btn-info btn-xs bal-edit-vendedor" data-json="${encodeURIComponent(JSON.stringify(v))}"><i class="fas fa-edit"></i> Editar</button></td>
-        </tr>
-      `).join('');
+          <td><button type="button" class="btn btn-info btn-xs bal-edit-vendedor" data-id="${id}"><i class="fas fa-edit"></i> Editar</button></td>
+        </tr>`;
+      }).join('');
 
       $('#balVendedoresBody').html(filas);
-
-      $('.bal-edit-vendedor').on('click', function () {
-        const raw = decodeURIComponent($(this).data('json'));
-        const v = JSON.parse(raw);
-        $('#balVendorId').val(v.id_vendedor || '');
-        $('#balVendorCodigo').val(v.codigo || '');
-        $('#balVendorNombre').val(v.nombre || '');
-        $('#balVendorColor').val(v.color_hex || '#667EEA');
-        $('#balVendorIcon').val(v.icono || 'fas fa-user-circle');
-        $('#balVendorTipo').val(v.tipo || 'ambos');
-        $('#balVendorActivo').prop('checked', !!parseInt(v.activo, 10));
-      });
     }
+
+    $(document).on('click', '.bal-edit-vendedor', function () {
+      const id = parseInt($(this).attr('data-id') || '0', 10) || 0;
+      const v = balVendedoresCache[id];
+      if (!v) {
+        Swal.fire('Error', 'No se encontró el vendedor para editar. Recargá la lista.', 'error');
+        return;
+      }
+      cargarFormVendedor(v);
+    });
 
     async function cargarBalVendedores() {
       try {
-        const r = await fetch(`${BALMANZ_API}?action=vendedores&include_inactive=1`, { cache: 'no-store' });
+        const r = await fetch(`${BALMANZ_API}?action=vendedores&include_inactive=1&contexto=admin`, { cache: 'no-store' });
         const d = await r.json();
         if (d.success) {
           renderBalVendedores(d.data || []);
+        } else {
+          Swal.fire('Error', d.error || 'No se pudieron cargar vendedores', 'error');
         }
       } catch (e) {
         console.error('Error cargando vendedores Balmanz', e);
+        Swal.fire('Error', 'No se pudo conectar con la API de vendedores', 'error');
       }
     }
 
@@ -477,6 +530,7 @@ $(document).ready(function() {
         color_hex: $('#balVendorColor').val(),
         icono: $('#balVendorIcon').val(),
         tipo: $('#balVendorTipo').val(),
+        destino: $('#balVendorDestino').val(),
         activo: $('#balVendorActivo').is(':checked')
       };
 

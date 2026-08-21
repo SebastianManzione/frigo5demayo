@@ -1,11 +1,26 @@
 <?php  include('includes.php');
 
+function asegurarColumnaActivoClientePdo(): void {
+  static $verificada = false;
+  if ($verificada) {
+    return;
+  }
 
+  require __DIR__ . '/clases/conexion.php';
+  $stmt = $pdo->query("SHOW COLUMNS FROM clientes LIKE 'activo'");
+  if ($stmt && $stmt->rowCount() === 0) {
+    $pdo->exec("ALTER TABLE clientes ADD COLUMN activo TINYINT(1) NOT NULL DEFAULT 1 AFTER fechaAlta");
+  }
+
+  $verificada = true;
+}
+
+asegurarColumnaActivoClientePdo();
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['nombre'])){
 
 
-$data=['nombre'=>$_POST['nombre'] ];
+$data=['nombre'=>$_POST['nombre'], 'activo' => 1];
 $idCliente=insertarOActualizar($data, 'clientes');
 if($idCliente){
   alertar("Cliente Guardado correctamente", "success");

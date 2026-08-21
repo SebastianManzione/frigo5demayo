@@ -307,8 +307,6 @@ if (isset($_SESSION["carrito"])) {
   </div>
  <?php  include('inc/footer.php');
 ?>
-<script src="https://cdn.datatables.net/1.13.7/css/jquery.dataTables.min.css"></script>
-<script src="https://cdn.datatables.net/1.13.7/js/jquery.dataTables.min.js"></script>
 <script type="text/javascript">
   function calcular(){
 

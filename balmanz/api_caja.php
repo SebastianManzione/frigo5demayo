@@ -1,6 +1,6 @@
 <?php
 /**
- * API CAJA - Cliente que consulta la API de sistemaxpollo
+ * API CAJA - Cliente que consulta servidor frigo5demayo
  *
  * Endpoints (proxy hacia servidor):
  * - GET peso              -> Lectura local desde cache del daemon
@@ -384,6 +384,177 @@ PS;
     return trim((string)$out);
 }
 
+function balmanzPrinterTicketAnchoMm(): int
+{
+    $ancho = defined('BALMANZ_PRINTER_TICKET_ANCHO') ? (int)BALMANZ_PRINTER_TICKET_ANCHO : 80;
+    return in_array($ancho, [58, 80], true) ? $ancho : 80;
+}
+
+/**
+ * @return array{ancho_mm:int,chars:int,pad:string,margin:string,nombre_max:int,campo_max:int,barcode_w:string,barcode_h:string}
+ */
+function balmanzPrinterTicketLayout(): array
+{
+    if (balmanzPrinterTicketAnchoMm() === 58) {
+        return [
+            'ancho_mm' => 58,
+            'chars' => 32,
+            'pad' => '',
+            'margin' => "\x00\x00",
+            'nombre_max' => 18,
+            'campo_max' => 22,
+            'barcode_w' => "\x01",
+            'barcode_h' => "\x40",
+        ];
+    }
+
+    return [
+        'ancho_mm' => 80,
+        'chars' => 48,
+        'pad' => '',
+        'margin' => "\x00\x00",
+        'nombre_max' => 28,
+        'campo_max' => 34,
+        'barcode_w' => "\x02",
+        'barcode_h' => "\x50",
+    ];
+}
+
+/**
+ * Layout del ticket de pedido preparado (cocina → caja).
+ * Reutiliza el ancho configurado (58/80 mm) sin sangría extra que desborda el papel.
+ *
+ * @return array{ancho_mm:int,chars:int,pad:string,margin:string,nombre_max:int,campo_max:int,barcode_w:string,barcode_h:string}
+ */
+function balmanzPrinterTicketLayoutPreparacion(): array
+{
+    // Ticket de cocina: impresora de preparación suele ser 58 mm fija.
+    return [
+        'ancho_mm' => 58,
+        'chars' => 32,
+        'pad' => '',
+        'margin' => "\x00\x00",
+        'nombre_max' => 32,
+        'campo_max' => 22,
+        'barcode_w' => "\x01",
+        'barcode_h' => "\x40",
+    ];
+}
+
+function balmanzTicketTextoAncho(string $texto, int $max): string
+{
+    if ($max < 1) {
+        return '';
+    }
+    if (strlen($texto) <= $max) {
+        return $texto;
+    }
+    return substr($texto, 0, $max);
+}
+
+function balmanzTicketLinea(string $pad, int $chars, string $linea): string
+{
+    $max = max(1, $chars - strlen($pad));
+    return $pad . balmanzTicketTextoAncho($linea, $max) . "\n";
+}
+
+function balmanzTicketSeparador(string $pad, int $chars): string
+{
+    $max = max(1, $chars - strlen($pad));
+    return $pad . str_repeat('-', $max) . "\n";
+}
+
+function balmanzTicketItemPreparacion(string $pad, int $chars, int $nombreMax, array $item): string
+{
+    $nombre = trim((string)($item['nombre'] ?? ''));
+    $cantidad = (float)($item['cantidad'] ?? 0);
+    $unidad = balmanzPedidoPrepUnidadTicket($item);
+    $subtotal = (float)($item['subtotal'] ?? 0);
+    $precioUnitario = (float)($item['precio_unitario'] ?? $item['precio'] ?? 0);
+    if ($precioUnitario <= 0 && $cantidad > 0 && $subtotal > 0) {
+        $precioUnitario = $subtotal / $cantidad;
+    }
+
+    $max = max(1, $chars - strlen($pad));
+    $out = '';
+
+    if ($chars <= 32) {
+        $nombreResto = $nombre !== '' ? $nombre : 'ITEM';
+        $nombreMax = max(8, min($nombreMax, $max));
+        while ($nombreResto !== '') {
+            $out .= balmanzTicketLinea($pad, $chars, substr($nombreResto, 0, $nombreMax));
+            $nombreResto = substr($nombreResto, $nombreMax);
+        }
+
+        $cantidadTxt = $unidad === 'KG'
+            ? number_format($cantidad, 3, ',', '.') . ' kg'
+            : ((string)((int)round($cantidad)) . ' u.');
+        $out .= balmanzTicketLinea($pad, $chars, $cantidadTxt);
+
+        if ($precioUnitario > 0) {
+            $sufijoPrecio = $unidad === 'KG' ? 'kg' : 'u.';
+            $out .= balmanzTicketLinea($pad, $chars, '$' . number_format($precioUnitario, 2, ',', '.') . '/' . $sufijoPrecio);
+        }
+
+        if ($subtotal > 0) {
+            $subtotalTxt = '$' . number_format($subtotal, 2, ',', '.');
+            $espacios = max(1, $max - strlen($subtotalTxt));
+            $out .= $pad . str_repeat(' ', $espacios) . $subtotalTxt . "\n";
+        }
+
+        return $out . $pad . "\n";
+    }
+
+    $cantidadTxt = $unidad === 'KG'
+        ? number_format($cantidad, 3, ',', '.') . ' KG'
+        : ((string)((int)round($cantidad)) . ' UN');
+    $subtotalTxt = $subtotal > 0 ? ('$' . number_format($subtotal, 2, ',', '.')) : '';
+    $nombreCorto = $nombre !== '' ? substr($nombre, 0, $nombreMax) : 'ITEM';
+    $izquierda = trim($nombreCorto . ' ' . $cantidadTxt);
+
+    if ($subtotalTxt !== '') {
+        $maxIzquierda = $max - 1 - strlen($subtotalTxt);
+        if ($maxIzquierda < 1) {
+            $maxIzquierda = 1;
+        }
+        $izquierda = substr($izquierda, 0, $maxIzquierda);
+        $espacios = $max - strlen($izquierda) - strlen($subtotalTxt);
+        if ($espacios < 1) {
+            $espacios = 1;
+        }
+        $lineaItem = $izquierda . str_repeat(' ', $espacios) . $subtotalTxt;
+    } else {
+        $lineaItem = substr($izquierda, 0, $max);
+    }
+
+    $out .= balmanzTicketLinea($pad, $chars, $lineaItem);
+    if ($precioUnitario > 0) {
+        $sufijoPrecio = $unidad === 'KG' ? 'KG' : 'UN';
+        $out .= balmanzTicketLinea($pad, $chars, '$' . number_format($precioUnitario, 2, ',', '.') . ' x ' . $sufijoPrecio);
+    }
+
+    return $out . $pad . "\n";
+}
+
+function balmanzPedidoPrepUnidadTicket(array $item): string
+{
+    $idUnidad = (int)($item['idUnidad'] ?? 0);
+    if ($idUnidad === 2) {
+        return 'KG';
+    }
+    if ($idUnidad === 1) {
+        return 'UN';
+    }
+    $unidadSim = strtoupper(trim((string)($item['unidad_simbolo'] ?? $item['unidad'] ?? '')));
+    if (in_array($unidadSim, ['KG', 'KGS', 'KILO', 'KILOS'], true)) {
+        return 'KG';
+    }
+    if (in_array($unidadSim, ['UN', 'U', 'UNIDAD', 'UNIDADES', 'U.'], true)) {
+        return 'UN';
+    }
+    return 'UN';
+}
+
 function balmanzImprimirRawWindows(string $printerName, string $rawData, ?string &$error = null): bool
 {
     $printerName = trim($printerName);
@@ -733,6 +904,7 @@ $accionesConEscrituraSesion = [
     'set_cliente_venta',
     'clear_cliente_venta',
     'set_modo_venta',
+    'set_modo_desde_vendedor',
 ];
 
 if (!in_array($action, $accionesConEscrituraSesion, true)) {
@@ -749,6 +921,15 @@ try {
             $balanzaSolicitada = isset($_GET['balanza']) ? (int)$_GET['balanza'] : (int)BALMANZ_BALANZA_NUMERO;
             if ($balanzaSolicitada < 1 || $balanzaSolicitada > 99) {
                 $balanzaSolicitada = (int)BALMANZ_BALANZA_NUMERO;
+            }
+
+            $balanza2Habilitada = defined('BALMANZ_BALANZA_2_HABILITADA') ? (int)BALMANZ_BALANZA_2_HABILITADA : 0;
+            if ($balanzaSolicitada === 2 && $balanza2Habilitada !== 1) {
+                $fallbackNumero = (int)BALMANZ_BALANZA_NUMERO;
+                if ($fallbackNumero === 2) {
+                    $fallbackNumero = 1;
+                }
+                $balanzaSolicitada = $fallbackNumero;
             }
 
             $cacheFile  = __DIR__ . '/tmp_peso_cache_b' . $balanzaSolicitada . '.json';
@@ -869,8 +1050,11 @@ try {
             $result = consultarServidor('configuracion');
             if (!empty($result['success']) && is_array($result['data'] ?? null)) {
                 $result['data']['modo_venta_predeterminado'] = obtenerModoVentaActual();
+                $result['data']['modo_terminal'] = defined('BALMANZ_MODO_VENTA_PREDETERMINADO') ? BALMANZ_MODO_VENTA_PREDETERMINADO : 'minorista';
+                $result['data']['es_modo_preparacion'] = function_exists('balmanzEsModoPreparacionPedidos') && balmanzEsModoPreparacionPedidos();
                 $result['data']['modo_interfaz'] = defined('BALMANZ_MODO_INTERFAZ') ? BALMANZ_MODO_INTERFAZ : 'teclado';
                 $result['data']['peso_manual_default'] = defined('BALMANZ_PESO_MANUAL_DEFAULT') ? (int)BALMANZ_PESO_MANUAL_DEFAULT : 0;
+                $result['data']['peso_manual_modo'] = defined('BALMANZ_PESO_MANUAL_MODO') ? (string)BALMANZ_PESO_MANUAL_MODO : 'con_clave';
                 $result['data']['productos_acceso_directo'] = obtenerCodigosAccesoDirectoProductos();
                 $result['data']['balanza_numero'] = (int)BALMANZ_BALANZA_NUMERO;
             }
@@ -886,6 +1070,33 @@ try {
             $codigo = $_GET['codigo'] ?? '';
             $result = consultarServidor('buscar_vendedor', ['codigo' => $codigo]);
             $response = $result;
+            break;
+
+        case 'set_modo_desde_vendedor':
+            // Cambia el modo de venta según el tipo asignado al vendedor (sin requerir clave de admin)
+            $payload = json_decode(file_get_contents('php://input'), true) ?: [];
+            $codigoVendedor = normalizarCodigoVendedorSimple(trim((string)($payload['codigo_vendedor'] ?? '')));
+            if ($codigoVendedor === '') {
+                $response['error'] = 'codigo_vendedor requerido';
+                http_response_code(400);
+                break;
+            }
+            $vendResult = consultarServidor('buscar_vendedor', ['codigo' => $codigoVendedor]);
+            if (empty($vendResult['success']) || empty($vendResult['data'])) {
+                $response['error'] = 'Vendedor no encontrado';
+                http_response_code(404);
+                break;
+            }
+            $tipoVendedor = (string)($vendResult['data']['tipo'] ?? 'ambos');
+            if (!in_array($tipoVendedor, ['mayorista', 'minorista'], true)) {
+                // tipo 'ambos': no cambia el modo, solo informa el actual
+                $response['success'] = true;
+                $response['data'] = ['modo_venta' => obtenerModoVentaActual(), 'cambiado' => false];
+                break;
+            }
+            $modoGuardado = guardarModoVenta($tipoVendedor);
+            $response['success'] = true;
+            $response['data'] = ['modo_venta' => $modoGuardado, 'cambiado' => true];
             break;
 
         case 'buscar_cliente':
@@ -1223,28 +1434,6 @@ try {
             $response = $result;
             break;
 
-        // ============== EDITAR ITEM DEL CARRITO ==============
-        case 'editar_carrito':
-            $payload = json_decode(file_get_contents('php://input'), true);
-            if (!is_array($payload)) {
-                $payload = [];
-            }
-
-            $result = consultarServidor('editar_carrito', [
-                'id_item' => (int)($payload['id_item'] ?? $payload['id'] ?? 0),
-                'codigo_vendedor' => $payload['codigo_vendedor'] ?? '',
-                'cantidad_nueva' => $payload['cantidad_nueva'] ?? 0,
-                'precio_nuevo' => $payload['precio_nuevo'] ?? null,
-                'modo_venta' => $payload['modo_venta'] ?? obtenerModoVentaActual(),
-                'id_cliente' => (int)($payload['id_cliente'] ?? 0),
-                'motivo' => trim((string)($payload['motivo'] ?? 'Edición manual del cajero')),
-                'balanza_numero' => (int)BALMANZ_BALANZA_NUMERO,
-                'pc' => PC_ID,
-            ], 'POST');
-
-            $response = $result;
-            break;
-
         // ============== IMPRIMIR TICKET (ESC/POS local, impresora USB en esta PC) ==============
         case 'imprimir_ticket':
             $payload = json_decode(file_get_contents('php://input'), true) ?: [];
@@ -1270,10 +1459,17 @@ try {
             }
 
             // ── Generar bytes ESC/POS ─────────────────────────────────────────────
+            $tkLayout = balmanzPrinterTicketLayout();
+            $tkChars = (int)$tkLayout['chars'];
+            $pad = (string)$tkLayout['pad'];
+            $tkNombreMax = (int)$tkLayout['nombre_max'];
+            $tkCampoMax = (int)$tkLayout['campo_max'];
+            $tkBarcodeW = (string)$tkLayout['barcode_w'];
+            $tkBarcodeH = (string)$tkLayout['barcode_h'];
+
             $ESC = "\x1B"; $GS = "\x1D";
             $d  = $ESC . '@';                                  // init
-            $d .= $GS  . 'L' . "\x7F\x00";                    // margen izquierdo ~15.9mm (127 dots, max safe)
-            $pad = "      ";                                  // corrimiento extra seguro
+            $d .= $GS  . 'L' . $tkLayout['margin'];
 
             $d .= $ESC . 'a' . "\x01";                        // center
             $d .= $GS  . '!' . "\x11";                        // double width + height (titulo)
@@ -1299,7 +1495,7 @@ try {
             $d .= $ESC . 'd' . "\x01";
 
             if (!empty($itemsTicket)) {
-                $d .= $pad . str_repeat('-', 32) . "\n";
+                $d .= $pad . str_repeat('-', $tkChars) . "\n";
                 $d .= $pad . "DETALLE\n";
                 foreach ($itemsTicket as $item) {
                     $nombre = trim((string)($item['nombre'] ?? ''));
@@ -1314,29 +1510,29 @@ try {
                         ? number_format($cantidad, 3, ',', '.') . ' KG'
                         : ((string)((int)round($cantidad)) . ' UN');
                     $subtotalTxt = $subtotal > 0 ? ('$' . number_format($subtotal, 2, ',', '.')) : '';
-                    $nombreCorto = $nombre !== '' ? substr($nombre, 0, 20) : 'ITEM';
+                    $nombreCorto = $nombre !== '' ? substr($nombre, 0, $tkNombreMax) : 'ITEM';
                     $izquierda = trim($nombreCorto . ' ' . $cantidadTxt);
 
                     if ($subtotalTxt !== '') {
-                        $maxIzquierda = 32 - 1 - strlen($subtotalTxt);
+                        $maxIzquierda = $tkChars - 1 - strlen($subtotalTxt);
                         if ($maxIzquierda < 1) $maxIzquierda = 1;
                         $izquierda = substr($izquierda, 0, $maxIzquierda);
-                        $espacios = 32 - strlen($izquierda) - strlen($subtotalTxt);
+                        $espacios = $tkChars - strlen($izquierda) - strlen($subtotalTxt);
                         if ($espacios < 1) $espacios = 1;
                         $lineaItem = $izquierda . str_repeat(' ', $espacios) . $subtotalTxt;
                     } else {
-                        $lineaItem = substr($izquierda, 0, 32);
+                        $lineaItem = substr($izquierda, 0, $tkChars);
                     }
 
                     $d .= $pad . $lineaItem . "\n";
                     if ($precioUnitario > 0) {
                         $sufijoPrecio = $unidad === 'KG' ? 'KG' : 'UN';
                         $lineaPrecio = '$' . number_format($precioUnitario, 2, ',', '.') . ' x ' . $sufijoPrecio;
-                        $d .= $pad . substr($lineaPrecio, 0, 32) . "\n";
+                        $d .= $pad . substr($lineaPrecio, 0, $tkChars) . "\n";
                     }
                     $d .= $pad . "\n";
                 }
-                $d .= $pad . str_repeat('-', 32) . "\n";
+                $d .= $pad . str_repeat('-', $tkChars) . "\n";
             }
             $d .= $GS  . '!' . "\x00";
 
@@ -1353,8 +1549,8 @@ try {
             $d .= $ESC . '@';                                   // reset completo (evita arrastre de margen)
             $d .= $ESC . 'a' . "\x01";
             $d .= $GS  . 'H' . "\x02";                        // HRI texto abajo
-            $d .= $GS  . 'h' . "\x50";                        // altura 80 dots (más legible)
-            $d .= $GS  . 'w' . "\x02";                        // ancho módulo 2 (más legible)
+            $d .= $GS  . 'h' . $tkBarcodeH;
+            $d .= $GS  . 'w' . $tkBarcodeW;
             $d .= $GS  . 'k' . "\x04" . $barcodeData . "\x00"; // Code39 (old format)
             $d .= $ESC . 'd' . "\x02";
             $d .= $ESC . 'a' . "\x01";
@@ -1397,10 +1593,17 @@ try {
                 break;
             }
 
+            $tkLayout = balmanzPrinterTicketLayout();
+            $tkChars = (int)$tkLayout['chars'];
+            $pad = (string)$tkLayout['pad'];
+            $tkNombreMax = (int)$tkLayout['nombre_max'];
+            $tkCampoMax = (int)$tkLayout['campo_max'];
+            $tkBarcodeW = (string)$tkLayout['barcode_w'];
+            $tkBarcodeH = (string)$tkLayout['barcode_h'];
+
             $ESC = "\x1B"; $GS = "\x1D";
             $d  = $ESC . '@';
-            $d .= $GS  . 'L' . "\x7F\x00";
-            $pad = "      ";
+            $d .= $GS  . 'L' . $tkLayout['margin'];
 
             $d .= $ESC . 'a' . "\x01";
             $d .= $GS  . '!' . "\x11";
@@ -1415,14 +1618,14 @@ try {
             $d .= $ESC . 'a' . "\x00";
             $d .= $GS  . '!' . "\x01";
             $d .= $pad . "Lote    : " . $idLote . "\n";
-            $d .= $pad . "Fuente  : " . substr($fuenteSistema, 0, 20) . "\n";
-            $d .= $pad . "Fecha   : " . substr($tkFecha, 0, 24) . "\n";
+            $d .= $pad . "Fuente  : " . substr($fuenteSistema, 0, $tkNombreMax) . "\n";
+            $d .= $pad . "Fecha   : " . substr($tkFecha, 0, min(24, $tkCampoMax)) . "\n";
             $d .= $pad . "Ingresos: " . $cantidadItems . "\n";
             $d .= $pad . "KG      : " . number_format($totalKg, 3, ',', '.') . "\n";
             $d .= $pad . "UN      : " . $totalUn . "\n";
             $d .= $ESC . 'd' . "\x01";
             if (!empty($itemsTicket)) {
-                $d .= $pad . str_repeat('-', 32) . "\n";
+                $d .= $pad . str_repeat('-', $tkChars) . "\n";
                 $d .= $pad . "DETALLE\n";
                 foreach ($itemsTicket as $item) {
                     $nombre = trim((string)($item['nombre'] ?? ''));
@@ -1431,15 +1634,15 @@ try {
                     $cantidadTxt = $unidad === 'KG'
                         ? number_format($cantidad, 3, ',', '.') . ' KG'
                         : ((string)((int)round($cantidad)) . ' UN');
-                    $nombreCorto = $nombre !== '' ? substr($nombre, 0, 20) : 'ITEM';
+                    $nombreCorto = $nombre !== '' ? substr($nombre, 0, $tkNombreMax) : 'ITEM';
                     $lineaItem = trim($nombreCorto . ' ' . $cantidadTxt);
-                    $d .= $pad . substr($lineaItem, 0, 32) . "\n";
+                    $d .= $pad . substr($lineaItem, 0, $tkChars) . "\n";
                 }
-                $d .= $pad . str_repeat('-', 32) . "\n";
+                $d .= $pad . str_repeat('-', $tkChars) . "\n";
             }
             $d .= $GS  . '!' . "\x00";
 
-            $d .= $pad . str_repeat('-', 32) . "\n";
+            $d .= $pad . str_repeat('-', $tkChars) . "\n";
             $barcodeData = (string)$idLote;
             $barcodeLabel = 'LOTE-' . $idLote;
             $d .= $ESC . 'a' . "\x01";
@@ -1451,8 +1654,8 @@ try {
             $d .= $ESC . '@';
             $d .= $ESC . 'a' . "\x01";
             $d .= $GS  . 'H' . "\x02";
-            $d .= $GS  . 'h' . "\x50";
-            $d .= $GS  . 'w' . "\x02";
+            $d .= $GS  . 'h' . $tkBarcodeH;
+            $d .= $GS  . 'w' . $tkBarcodeW;
             $d .= $GS  . 'k' . "\x04" . $barcodeData . "\x00";
             $d .= $ESC . 'd' . "\x02";
             $d .= $pad . $barcodeLabel . "\n";
@@ -1466,6 +1669,208 @@ try {
             } else {
                 $response['success'] = false;
                 $response['error'] = 'Error al imprimir ticket de lote en la impresora local "' . htmlspecialchars($printerNombre, ENT_QUOTES) . '": ' . $printError;
+                http_response_code(500);
+            }
+            break;
+
+        case 'prep_pedidos_obtener':
+            $result = consultarServidor('prep_pedidos_obtener');
+            $response['success'] = !empty($result['success']);
+            $response['data'] = $result['data'] ?? null;
+            $response['error'] = $result['error'] ?? null;
+            if (!$response['success']) {
+                http_response_code(502);
+            }
+            break;
+
+        case 'prep_pedidos_cambiar_estado':
+            $payloadPrep = json_decode(file_get_contents('php://input'), true) ?: [];
+            $result = consultarServidor('prep_pedidos_cambiar_estado', [
+                'idPedidoPrep' => (int)($payloadPrep['idPedidoPrep'] ?? 0),
+                'estado' => trim((string)($payloadPrep['estado'] ?? '')),
+            ], 'POST');
+            $response['success'] = !empty($result['success']);
+            $response['data'] = $result['data'] ?? null;
+            $response['error'] = $result['error'] ?? null;
+            if (!$response['success']) {
+                http_response_code(400);
+            }
+            break;
+
+        case 'prep_pedidos_actualizar_cantidad':
+            $payloadPrep = json_decode(file_get_contents('php://input'), true) ?: [];
+            $result = consultarServidor('prep_pedidos_actualizar_cantidad', [
+                'idPedidoPrep' => (int)($payloadPrep['idPedidoPrep'] ?? 0),
+                'idDetalle' => (int)($payloadPrep['idDetalle'] ?? 0),
+                'cantidad' => (float)($payloadPrep['cantidad'] ?? 0),
+                'idUnidad' => array_key_exists('idUnidad', $payloadPrep) ? (int)$payloadPrep['idUnidad'] : null,
+            ], 'POST');
+            $response['success'] = !empty($result['success']);
+            $response['data'] = $result['data'] ?? null;
+            $response['error'] = $result['error'] ?? null;
+            if (!$response['success']) {
+                http_response_code(400);
+            }
+            break;
+
+        case 'prep_pedidos_cancelar':
+            $payloadPrep = json_decode(file_get_contents('php://input'), true) ?: [];
+            $result = consultarServidor('prep_pedidos_cancelar', [
+                'idPedidoPrep' => (int)($payloadPrep['idPedidoPrep'] ?? 0),
+            ], 'POST');
+            $response['success'] = !empty($result['success']);
+            $response['data'] = $result['data'] ?? null;
+            $response['error'] = $result['error'] ?? null;
+            if (!$response['success']) {
+                http_response_code(400);
+            }
+            break;
+
+        case 'prep_pedidos_reactivar':
+            $payloadPrep = json_decode(file_get_contents('php://input'), true) ?: [];
+            $result = consultarServidor('prep_pedidos_reactivar', [
+                'idPedidoPrep' => (int)($payloadPrep['idPedidoPrep'] ?? 0),
+            ], 'POST');
+            $response['success'] = !empty($result['success']);
+            $response['data'] = $result['data'] ?? null;
+            $response['error'] = $result['error'] ?? null;
+            if (!$response['success']) {
+                http_response_code(400);
+            }
+            break;
+
+        case 'prep_pedidos_obtener_cancelados':
+            $result = consultarServidor('prep_pedidos_obtener_cancelados');
+            $response['success'] = !empty($result['success']);
+            $response['data'] = $result['data'] ?? null;
+            $response['error'] = $result['error'] ?? null;
+            if (!$response['success']) {
+                http_response_code(502);
+            }
+            break;
+
+        case 'prep_pedidos_panel':
+            $result = consultarServidor('prep_pedidos_panel');
+            $response['success'] = !empty($result['success']);
+            $response['data'] = $result['data'] ?? null;
+            $response['error'] = $result['error'] ?? null;
+            if (!$response['success']) {
+                http_response_code(502);
+            }
+            break;
+
+        case 'imprimir_ticket_preparacion':
+            $payload = json_decode(file_get_contents('php://input'), true) ?: [];
+            $codPedido = preg_replace('/[^A-Z0-9\-]/', '', strtoupper(trim((string)($payload['cod_pedido'] ?? $payload['codPedido'] ?? ''))));
+            $nombreCliente = substr(trim((string)($payload['nombre_cliente'] ?? $payload['nombreCliente'] ?? '')), 0, 40);
+            $tkTotal = (float)($payload['total'] ?? 0);
+            $tipoPrecio = strtoupper(trim((string)($payload['tipo_precio'] ?? $payload['tipoPrecio'] ?? 'minorista')));
+            $tkModo = ($tipoPrecio === 'MAYORISTA' || strtolower($tipoPrecio) === 'mayorista') ? 'MAYORISTA' : 'MINORISTA';
+            $tkFecha = trim((string)($payload['fecha'] ?? date('d/m/Y H:i')));
+            $observaciones = substr(trim((string)($payload['observaciones'] ?? '')), 0, 80);
+            $itemsTicket = is_array($payload['items'] ?? null) ? $payload['items'] : [];
+            $printerNombre = balmanzResolverImpresoraTicket();
+
+            if ($codPedido === '') {
+                $response['error'] = 'cod_pedido requerido';
+                http_response_code(400);
+                break;
+            }
+            if ($printerNombre === '') {
+                $response['success'] = false;
+                $response['error'] = 'No hay impresora configurada ni predeterminada local disponible';
+                http_response_code(500);
+                break;
+            }
+
+            $tkLayout = balmanzPrinterTicketLayoutPreparacion();
+            $tkChars = (int)$tkLayout['chars'];
+            $pad = (string)$tkLayout['pad'];
+            $tkNombreMax = (int)$tkLayout['nombre_max'];
+            $tkCampoMax = (int)$tkLayout['campo_max'];
+            $tkBarcodeW = (string)$tkLayout['barcode_w'];
+            $tkBarcodeH = (string)$tkLayout['barcode_h'];
+            $es58 = (int)$tkLayout['ancho_mm'] === 58;
+            $tituloMax = $es58 ? 16 : 24;
+
+            $ESC = "\x1B"; $GS = "\x1D";
+            $d  = $ESC . '@';
+            $d .= $GS  . 'L' . $tkLayout['margin'];
+
+            $d .= $ESC . 'a' . "\x01";
+            $d .= $GS  . '!' . "\x11";
+            $d .= $ESC . 'E' . "\x01";
+            $d .= balmanzTicketTextoAncho('FRIGO 5 DE MAYO', $tituloMax) . "\n";
+            $d .= $GS  . '!' . "\x00";
+            $d .= $GS  . '!' . "\x01";
+            $d .= balmanzTicketTextoAncho('PEDIDO PREPARADO', $tituloMax) . "\n";
+            $d .= $GS  . '!' . "\x00";
+            $d .= $ESC . 'E' . "\x00";
+            $d .= balmanzTicketTextoAncho('Presentar en caja', $tkChars) . "\n";
+            $d .= $ESC . 'd' . "\x01";
+            $d .= $ESC . 'a' . "\x00";
+            $d .= $GS  . '!' . "\x00";
+            $d .= balmanzTicketLinea($pad, $tkChars, 'Pedido  : ' . $codPedido);
+            if ($nombreCliente !== '') {
+                $d .= balmanzTicketLinea($pad, $tkChars, 'Cliente : ' . substr($nombreCliente, 0, $tkCampoMax));
+            }
+            $d .= balmanzTicketLinea($pad, $tkChars, 'Modo    : ' . $tkModo);
+            $d .= balmanzTicketLinea($pad, $tkChars, 'Fecha   : ' . $tkFecha);
+            if ($observaciones !== '') {
+                $d .= balmanzTicketLinea($pad, $tkChars, 'Obs     : ' . substr($observaciones, 0, $tkCampoMax));
+            }
+            $d .= $ESC . 'd' . "\x01";
+
+            if (!empty($itemsTicket)) {
+                $d .= balmanzTicketSeparador($pad, $tkChars);
+                $d .= balmanzTicketLinea($pad, $tkChars, 'DETALLE');
+                foreach ($itemsTicket as $item) {
+                    if (!is_array($item)) {
+                        continue;
+                    }
+                    $d .= balmanzTicketItemPreparacion($pad, $tkChars, $tkNombreMax, $item);
+                }
+                $d .= balmanzTicketSeparador($pad, $tkChars);
+            }
+            $d .= $GS  . '!' . "\x00";
+
+            $totalTxt = 'TOTAL $' . number_format($tkTotal, 2, ',', '.');
+            $d .= $ESC . 'a' . "\x01";
+            $d .= $ESC . 'E' . "\x01";
+            if ($es58) {
+                $d .= $GS  . '!' . "\x01";
+                $d .= balmanzTicketTextoAncho($totalTxt, $tkChars) . "\n";
+            } else {
+                $d .= $GS  . '!' . "\x11";
+                $d .= balmanzTicketTextoAncho($totalTxt, $tituloMax) . "\n";
+            }
+            $d .= $GS  . '!' . "\x00";
+            $d .= $ESC . 'E' . "\x00";
+            $d .= $ESC . 'd' . "\x01";
+
+            $barcodeData = strlen($codPedido) <= 12 ? $codPedido : substr($codPedido, -12);
+            $d .= $ESC . '@';
+            $d .= $GS  . 'L' . $tkLayout['margin'];
+            $d .= $ESC . 'a' . "\x01";
+            $d .= $GS  . 'H' . "\x02";
+            $d .= $GS  . 'h' . $tkBarcodeH;
+            $d .= $GS  . 'w' . $tkBarcodeW;
+            $d .= $GS  . 'k' . "\x04" . $barcodeData . "\x00";
+            $d .= $ESC . 'd' . "\x02";
+            $d .= $ESC . 'a' . "\x01";
+            $d .= balmanzTicketTextoAncho($codPedido, $tkChars) . "\n";
+            $d .= $ESC . 'd' . "\x01";
+            $d .= balmanzTicketTextoAncho('GRACIAS POR SU COMPRA', $tkChars) . "\n";
+            $d .= $ESC . 'd' . "\x08";
+            $d .= $GS  . 'V' . "\x00";
+
+            $printError = null;
+            if (balmanzImprimirRawWindows($printerNombre, $d, $printError)) {
+                $response['success'] = true;
+                $response['data'] = ['impreso' => true, 'printer' => $printerNombre, 'cod_pedido' => $codPedido];
+            } else {
+                $response['success'] = false;
+                $response['error'] = 'Error al imprimir ticket de preparacion: ' . $printError;
                 http_response_code(500);
             }
             break;
@@ -1662,6 +2067,53 @@ try {
             ];
             break;
 
+        case 'alerta_sonido':
+            // Beep del sistema Windows (no depende del autoplay de Chrome/kiosk).
+            $tipo = strtolower(trim((string)($_GET['tipo'] ?? $_POST['tipo'] ?? 'aviso')));
+            if ($tipo !== 'corto' && $tipo !== 'aviso' && $tipo !== 'test') {
+                $tipo = 'aviso';
+            }
+
+            $wav = str_replace('/', '\\', __DIR__ . DIRECTORY_SEPARATOR . 'ck_beep.wav');
+            $wavPs = str_replace("'", "''", $wav);
+
+            if ($tipo === 'corto' || $tipo === 'test') {
+                $psBeeps = "[console]::beep(880,220); Start-Sleep -Milliseconds 40; [console]::beep(1100,180)";
+            } else {
+                $psBeeps = "[console]::beep(740,180); Start-Sleep -Milliseconds 60; [console]::beep(990,220); Start-Sleep -Milliseconds 60; [console]::beep(740,280)";
+            }
+
+            $psPlayWav = '';
+            if (is_file($wav)) {
+                $psPlayWav = "try { \$p = New-Object System.Media.SoundPlayer '" . $wavPs . "'; \$p.PlaySync() } catch {} ; ";
+            }
+
+            $psCmd = $psPlayWav . $psBeeps;
+            // start /B: no bloquear la API; WindowStyle Hidden: sin ventana
+            $cmd = 'cmd /c start /B "" powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command '
+                . escapeshellarg($psCmd);
+
+            $lanzado = false;
+            if (function_exists('popen')) {
+                $h = @popen($cmd, 'r');
+                if (is_resource($h)) {
+                    @pclose($h);
+                    $lanzado = true;
+                }
+            }
+            if (!$lanzado) {
+                @exec($cmd);
+                $lanzado = true;
+            }
+
+            $response['success'] = true;
+            $response['data'] = [
+                'tipo' => $tipo,
+                'lanzado' => $lanzado,
+                'wav' => is_file($wav),
+            ];
+            break;
+
             $payload = [];
             if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 $payload = json_decode(file_get_contents('php://input'), true);
@@ -1780,6 +2232,58 @@ try {
                 $response['data'] = $resultado;
             } catch (InvalidArgumentException $e) {
                 $response['error'] = $e->getMessage();
+                http_response_code(400);
+            }
+            break;
+
+        case 'turnero_estado':
+            $result = consultarServidor('turnero_estado');
+            $response['success'] = !empty($result['success']);
+            $response['data'] = $result['data'] ?? null;
+            $response['error'] = $result['error'] ?? null;
+            if (!$response['success']) {
+                http_response_code(400);
+            }
+            break;
+
+        case 'turnero_siguiente':
+            $payloadTurnero = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($payloadTurnero)) {
+                $payloadTurnero = $_POST;
+            }
+            $balanzaNumero = (int)($payloadTurnero['balanza'] ?? $payloadTurnero['balanza_numero'] ?? (defined('BALMANZ_BALANZA_NUMERO') ? BALMANZ_BALANZA_NUMERO : 1));
+            if ($balanzaNumero <= 0) {
+                $balanzaNumero = defined('BALMANZ_BALANZA_NUMERO') ? (int)BALMANZ_BALANZA_NUMERO : 1;
+            }
+            $result = consultarServidor('turnero_siguiente', [
+                'balanza' => $balanzaNumero,
+                'balanza_numero' => $balanzaNumero,
+                'ventanilla' => $balanzaNumero,
+            ], 'POST');
+            $response['success'] = !empty($result['success']);
+            $response['data'] = $result['data'] ?? null;
+            $response['error'] = $result['error'] ?? null;
+            if (!$response['success']) {
+                http_response_code(400);
+            }
+            break;
+
+        case 'turnero_repetir':
+            $payloadTurnero = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($payloadTurnero)) {
+                $payloadTurnero = $_POST;
+            }
+            $balanzaNumero = (int)($payloadTurnero['balanza'] ?? $payloadTurnero['balanza_numero'] ?? (defined('BALMANZ_BALANZA_NUMERO') ? BALMANZ_BALANZA_NUMERO : 1));
+            if ($balanzaNumero <= 0) {
+                $balanzaNumero = defined('BALMANZ_BALANZA_NUMERO') ? (int)BALMANZ_BALANZA_NUMERO : 1;
+            }
+            $result = consultarServidor('turnero_repetir', [
+                'ventanilla' => $balanzaNumero,
+            ], 'POST');
+            $response['success'] = !empty($result['success']);
+            $response['data'] = $result['data'] ?? null;
+            $response['error'] = $result['error'] ?? null;
+            if (!$response['success']) {
                 http_response_code(400);
             }
             break;

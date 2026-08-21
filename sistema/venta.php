@@ -273,8 +273,6 @@ switch ($venta['idEstadoVenta']) {
   </section>
 </div>
 <?php include('inc/footer.php'); ?>
-<link rel="stylesheet" href="https://printjs-4de6.kxcdn.com/print.min.css">
-<script src="https://printjs-4de6.kxcdn.com/print.min.js"></script>
 <script>
 function envia(){
   document.getElementById('form1').submit();

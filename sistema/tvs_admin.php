@@ -318,6 +318,27 @@ foreach ($tvMediaItems as $mediaItem) {
         </div>
       </div>
 
+      <div class="alert alert-warning border-warning mb-3" id="tvModoBanner" style="border-width:2px;">
+        <div class="d-flex flex-wrap align-items-end" style="gap:12px;">
+          <div style="min-width:280px;flex:1;">
+            <strong><i class="fas fa-desktop mr-1"></i> Modo de esta TV</strong>
+            <select id="cfgTvModo" class="form-control form-control-sm mt-1" style="max-width:420px;font-weight:700;">
+              <option value="precios">Solo lista de precios</option>
+              <option value="ambos">Lista de precios + Turnero (con resumen)</option>
+              <option value="precios_turnero">Lista de precios + Turnero (sin resumen)</option>
+              <option value="turnero">Solo turnero (pantalla completa)</option>
+            </select>
+            <small class="d-block text-muted mt-1">
+              En <strong>Lista + Turnero</strong> se muestran los precios y, al llamar un turno, aparece un destacado grande con sonido.
+              Con <strong>resumen</strong> queda el cuadro chico de últimos 3 turnos; <strong>sin resumen</strong> solo el destacado al llamar.
+            </small>
+          </div>
+          <div>
+            <span class="badge badge-secondary p-2" id="tvModoBadge">Modo: Precios</span>
+          </div>
+        </div>
+      </div>
+
       <!-- ─── TABS ──────────────────────────────────────────────── -->
       <ul class="nav nav-tabs tva-tabs" id="tvAdminTabs" role="tablist">
         <li class="nav-item">
@@ -389,11 +410,12 @@ foreach ($tvMediaItems as $mediaItem) {
               <div class="col-md-6 form-group mb-0">
                 <label>Fuente multimedia (spotlight)</label>
                 <select id="cfgTvMediaFuente" class="form-control form-control-sm">
+                  <option value="ninguna">Ninguna (sin multimedia)</option>
                   <option value="propia">Propia de esta TV</option>
                   <option value="global">Global (compartida con todas las TVs)</option>
                   <option value="ambas">Ambas (propia + global)</option>
                 </select>
-                <small class="text-muted">Igual que los productos: cada TV puede usar su multimedia propia o la global.</small>
+                <small class="text-muted">La multimedia global es independiente. Los productos destacados se configuran por TV (no existen destacados globales).</small>
               </div>
             </div>
           </div>
@@ -468,11 +490,12 @@ foreach ($tvMediaItems as $mediaItem) {
                   <th style="width:80px;">Código</th>
                   <th>Producto</th>
                   <th style="width:170px;">Tramo TV</th>
+                  <th style="width:220px;">Etiqueta spotlight</th>
                   <th style="width:110px;">Precio</th>
                 </tr>
               </thead>
               <tbody id="tvProductsBody">
-                <tr><td colspan="6" class="text-muted p-3">Cargando productos...</td></tr>
+                <tr><td colspan="7" class="text-muted p-3">Cargando productos...</td></tr>
               </tbody>
             </table>
           </div>
@@ -627,15 +650,38 @@ foreach ($tvMediaItems as $mediaItem) {
 <script>
 const BALMANZ_API = '<?= $GLOBALS['pathJS'] ?>/api_servidor.php';
 const INITIAL_TV_ID = <?= json_encode($tvIdContext, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+const TV_MODOS_VALIDOS = ['precios', 'ambos', 'precios_turnero', 'turnero'];
+
+function normalizarTvModo(modo) {
+  const m = String(modo || 'precios').toLowerCase();
+  return TV_MODOS_VALIDOS.includes(m) ? m : 'precios';
+}
+
+function tvModoConTurneroEnLista(modo) {
+  return ['ambos', 'precios_turnero'].includes(normalizarTvModo(modo));
+}
+
+function tvModoConTurneroActivo(modo) {
+  return ['ambos', 'precios_turnero', 'turnero'].includes(normalizarTvModo(modo));
+}
 
 let tvItems = [];
 let productos = [];
 let productoIdsSeleccionados = new Set();
 let productoIdsDestacados = new Set();
 let productoPrecioModos = {};
+let productoDestacadoLabels = {};
 let tvActualId = INITIAL_TV_ID || 'default';
 let productosSource = 'pendiente';
 let modalNuevaTvBackdrop = null;
+
+function escAttr(v) {
+  return String(v ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
 
 function showAlert(tipo, msg) {
   const el = document.getElementById('tvAdminAlert');
@@ -675,6 +721,8 @@ function actualizarHiddenMedia(tvId) {
   document.querySelectorAll('input[name="tv_media_tv_id"]').forEach((inp) => { inp.value = tvId; });
 }
 
+let tvConfigActual = {};
+
 function actualizarSelectorBar() {
   const tv = tvItems.find(v => v.id_tv === tvActualId);
   if (!tv) return;
@@ -694,7 +742,42 @@ function actualizarSelectorBar() {
   }
 
   const openLink = document.getElementById('tvOpenLink');
-  if (openLink) openLink.href = `lista_precios_tv?tv_id=${encodeURIComponent(tvActualId)}`;
+  if (openLink) {
+    const modo = String((tvConfigActual && tvConfigActual.tv_modo) || 'precios').toLowerCase();
+    const pagina = (modo === 'turnero') ? 'turnero_pantalla' : 'lista_precios_tv';
+    openLink.href = `${pagina}?tv_id=${encodeURIComponent(tvActualId)}`;
+    openLink.innerHTML = (modo === 'turnero')
+      ? '<i class="fas fa-external-link-alt"></i> Abrir turnero'
+      : '<i class="fas fa-external-link-alt"></i> Abrir pantalla';
+  }
+
+  const modoBadge = document.getElementById('tvModoBadge');
+  const modoBanner = document.getElementById('tvModoBanner');
+  const modoSel = document.getElementById('cfgTvModo');
+  const modoActual = (modoSel && TV_MODOS_VALIDOS.includes(modoSel.value))
+    ? modoSel.value
+    : normalizarTvModo((tvConfigActual && tvConfigActual.tv_modo) || 'precios');
+  if (modoBadge) {
+    if (modoActual === 'ambos') {
+      modoBadge.className = 'badge badge-success p-2';
+      modoBadge.textContent = 'Modo: PRECIOS + TURNERO (con resumen)';
+    } else if (modoActual === 'precios_turnero') {
+      modoBadge.className = 'badge badge-success p-2';
+      modoBadge.textContent = 'Modo: PRECIOS + TURNERO (sin resumen)';
+    } else if (modoActual === 'turnero') {
+      modoBadge.className = 'badge badge-warning p-2';
+      modoBadge.textContent = 'Modo: SOLO TURNERO';
+    } else {
+      modoBadge.className = 'badge badge-secondary p-2';
+      modoBadge.textContent = 'Modo: Solo precios';
+    }
+  }
+  if (modoBanner) {
+    modoBanner.className = tvModoConTurneroActivo(modoActual)
+      ? 'alert alert-success border-success mb-3'
+      : 'alert alert-warning border-warning mb-3';
+    modoBanner.style.borderWidth = '2px';
+  }
 }
 
 function actualizarResumenProductos() {
@@ -762,6 +845,8 @@ async function cargarTvs() {
 }
 
 function aplicarConfigForm(cfg) {
+  tvConfigActual = cfg || {};
+  document.getElementById('cfgTvModo').value = normalizarTvModo(cfg.tv_modo || 'precios');
   document.getElementById('cfgTvTema').value = (cfg.tv_tema === 'claro') ? 'claro' : 'oscuro';
   document.getElementById('cfgTvRefreshSec').value = Math.max(5, Math.round((parseInt(cfg.tv_refresh_ms || 15000, 10) || 15000) / 1000));
   document.getElementById('cfgTvScrollSpeed').value = ['lento', 'medio', 'rapido'].includes(String(cfg.tv_scroll_speed || '').toLowerCase()) ? String(cfg.tv_scroll_speed).toLowerCase() : 'medio';
@@ -769,7 +854,7 @@ function aplicarConfigForm(cfg) {
   document.getElementById('cfgTvSpotDurationSec').value = Math.max(3, Math.round((parseInt(cfg.tv_spotlight_duration_ms || 9000, 10) || 9000) / 1000));
   document.getElementById('cfgTvSpotMediaEvery').value = Math.max(1, parseInt(cfg.tv_spotlight_media_every || 2, 10) || 2);
   const mediaFuente = String(cfg.tv_media_fuente || 'propia').toLowerCase();
-  document.getElementById('cfgTvMediaFuente').value = ['propia', 'global', 'ambas'].includes(mediaFuente) ? mediaFuente : 'propia';
+  document.getElementById('cfgTvMediaFuente').value = ['ninguna', 'propia', 'global', 'ambas'].includes(mediaFuente) ? mediaFuente : 'propia';
   document.getElementById('cfgTvClimaActivo').checked = !!cfg.tv_clima_activo;
   document.getElementById('cfgTvNoticiasActivo').checked = !!cfg.tv_noticias_activo;
   document.getElementById('cfgTvNoticiasFuente').value = ['auto', 'hacker_news', 'google_rss'].includes(String(cfg.tv_noticias_fuente || '').toLowerCase()) ? String(cfg.tv_noticias_fuente).toLowerCase() : 'auto';
@@ -777,6 +862,7 @@ function aplicarConfigForm(cfg) {
   document.getElementById('cfgTvNoticiasRefreshMin').value = Math.max(2, Math.round((parseInt(cfg.tv_noticias_refresh_ms || 900000, 10) || 900000) / 60000));
   const mensajes = Array.isArray(cfg.tv_marquesina_mensajes) ? cfg.tv_marquesina_mensajes : [];
   document.getElementById('cfgTvMensajes').value = mensajes.join('\n');
+  actualizarSelectorBar();
 }
 
 async function cargarConfigTv() {
@@ -797,6 +883,7 @@ async function cargarDestacadosTv() {
   if (!d.success || !d.data) throw new Error(d.error || 'No se pudo cargar destacados TV');
   const ids = Array.isArray(d.data.destacado_ids) ? d.data.destacado_ids : [];
   productoIdsDestacados = new Set(ids.map(v => parseInt(v, 10)).filter(v => Number.isFinite(v) && v > 0));
+  productoDestacadoLabels = (d.data.destacado_labels && typeof d.data.destacado_labels === 'object') ? d.data.destacado_labels : {};
   actualizarResumenProductos();
 }
 
@@ -835,7 +922,7 @@ function renderProductos() {
   });
 
   if (!rows.length) {
-    body.innerHTML = '<tr><td colspan="6" class="text-muted p-3">Sin resultados</td></tr>';
+    body.innerHTML = '<tr><td colspan="7" class="text-muted p-3">Sin resultados</td></tr>';
     return;
   }
 
@@ -844,6 +931,7 @@ function renderProductos() {
     const checked = productoIdsSeleccionados.has(id) ? 'checked' : '';
     const checkedDest = productoIdsDestacados.has(id) ? 'checked' : '';
     const precioModo = productoPrecioModos[String(id)] || 'minorista';
+    const destLabel = String(productoDestacadoLabels[String(id)] || '').slice(0, 40);
     const codigo = String(p.codigo || '').padStart(3, '0');
     const nombre = String(p.nombre || 'Producto');
     const precio = Number(p.precio || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -853,6 +941,7 @@ function renderProductos() {
       <td>${codigo}</td>
       <td>${nombre}</td>
       <td><select class="form-control form-control-sm js-tv-price-mode" data-id="${id}">${optionsPrecioModoTv(precioModo)}</select></td>
+      <td><input type="text" class="form-control form-control-sm js-tv-dest-label" data-id="${id}" maxlength="40" placeholder="PRODUCTO DESTACADO" value="${escAttr(destLabel)}" ${checkedDest ? '' : 'disabled'}></td>
       <td>$ ${precio}</td>
     </tr>`;
   }).join('');
@@ -941,14 +1030,17 @@ function cerrarModalNuevaTv() {
 }
 
 async function guardarConfigTv() {
+  const tvModo = normalizarTvModo(document.getElementById('cfgTvModo').value);
   const payload = {
+    tv_modo: tvModo,
+    tv_turnero_activo: tvModoConTurneroActivo(tvModo) ? 1 : 0,
     tv_tema: document.getElementById('cfgTvTema').value === 'claro' ? 'claro' : 'oscuro',
     tv_refresh_ms: Math.max(5000, (parseInt(document.getElementById('cfgTvRefreshSec').value || '15', 10) || 15) * 1000),
     tv_scroll_speed: ['lento', 'medio', 'rapido'].includes(document.getElementById('cfgTvScrollSpeed').value) ? document.getElementById('cfgTvScrollSpeed').value : 'medio',
     tv_spotlight_interval_ms: Math.max(10000, (parseInt(document.getElementById('cfgTvSpotIntervalSec').value || '45', 10) || 45) * 1000),
     tv_spotlight_duration_ms: Math.max(3000, (parseInt(document.getElementById('cfgTvSpotDurationSec').value || '9', 10) || 9) * 1000),
     tv_spotlight_media_every: Math.max(1, parseInt(document.getElementById('cfgTvSpotMediaEvery').value || '2', 10) || 2),
-    tv_media_fuente: (['propia', 'global', 'ambas'].includes(document.getElementById('cfgTvMediaFuente').value) ? document.getElementById('cfgTvMediaFuente').value : 'propia'),
+    tv_media_fuente: (['ninguna', 'propia', 'global', 'ambas'].includes(document.getElementById('cfgTvMediaFuente').value) ? document.getElementById('cfgTvMediaFuente').value : 'propia'),
     tv_clima_activo: document.getElementById('cfgTvClimaActivo').checked ? 1 : 0,
     tv_noticias_activo: document.getElementById('cfgTvNoticiasActivo').checked ? 1 : 0,
     tv_noticias_fuente: ['auto', 'hacker_news', 'google_rss'].includes(document.getElementById('cfgTvNoticiasFuente').value) ? document.getElementById('cfgTvNoticiasFuente').value : 'auto',
@@ -981,7 +1073,26 @@ async function guardarProductosTv() {
   const idsDest = Array.from(productoIdsDestacados)
     .map((v) => parseInt(v, 10))
     .filter((v) => Number.isFinite(v) && v > 0);
-  const dDest = await apiPost('tv_guardar_destacados', { tv_id: tvActualId, destacado_ids: idsDest });
+  // Tomar el valor actual del DOM para no depender del evento change (blur).
+  document.querySelectorAll('.js-tv-dest-label').forEach((el) => {
+    const id = parseInt(el.getAttribute('data-id') || '0', 10);
+    if (!Number.isFinite(id) || id <= 0) return;
+    const txt = String(el.value || '').trim().slice(0, 40);
+    if (txt === '') {
+      delete productoDestacadoLabels[String(id)];
+    } else {
+      productoDestacadoLabels[String(id)] = txt;
+    }
+  });
+  const labelsSanitizadas = {};
+  idsDest.forEach((id) => {
+    const k = String(id);
+    const label = String(productoDestacadoLabels[k] || '').trim().slice(0, 40);
+    if (label !== '') {
+      labelsSanitizadas[k] = label;
+    }
+  });
+  const dDest = await apiPost('tv_guardar_destacados', { tv_id: tvActualId, destacado_ids: idsDest, destacado_labels: labelsSanitizadas });
   if (!dDest.success) throw new Error(dDest.error || 'No se pudieron guardar productos destacados');
 
   showAlert('success', `Productos guardados para ${tvActualId}: ${ids.length}`);
@@ -989,6 +1100,7 @@ async function guardarProductosTv() {
   productoIdsSeleccionados = new Set(ids);
   productoPrecioModos = (d.data && d.data.precio_modos && typeof d.data.precio_modos === 'object') ? d.data.precio_modos : modosSanitizados;
   productoIdsDestacados = new Set(idsDest);
+  productoDestacadoLabels = (dDest.data && dDest.data.destacado_labels && typeof dDest.data.destacado_labels === 'object') ? dDest.data.destacado_labels : labelsSanitizadas;
   actualizarResumenProductos();
 }
 
@@ -1071,6 +1183,39 @@ function bindEvents() {
     try { await guardarConfigTv(); } catch (e) { showAlert('danger', e.message || 'Error guardando configuración'); }
   });
 
+  const cfgTvModoEl = document.getElementById('cfgTvModo');
+  if (cfgTvModoEl) {
+    cfgTvModoEl.addEventListener('change', async () => {
+      const nuevoModo = normalizarTvModo(cfgTvModoEl.value);
+      tvConfigActual = Object.assign({}, tvConfigActual || {}, {
+        tv_modo: nuevoModo,
+        tv_turnero_activo: tvModoConTurneroActivo(nuevoModo) ? 1 : 0,
+      });
+      actualizarSelectorBar();
+      try {
+        const d = await apiPost('tv_guardar_configuracion', {
+          tv_id: tvActualId,
+          config: {
+            tv_modo: nuevoModo,
+            tv_turnero_activo: tvModoConTurneroActivo(nuevoModo) ? 1 : 0,
+          },
+        });
+        if (!d.success) throw new Error(d.error || 'No se pudo guardar el modo');
+        if (d.data && d.data.config) {
+          tvConfigActual = d.data.config;
+        }
+        actualizarSelectorBar();
+        let msg = 'TV en modo solo lista de precios.';
+        if (nuevoModo === 'ambos') msg = 'TV en modo PRECIOS + TURNERO con resumen de últimos turnos.';
+        if (nuevoModo === 'precios_turnero') msg = 'TV en modo PRECIOS + TURNERO sin resumen (solo destacado al llamar).';
+        if (nuevoModo === 'turnero') msg = 'TV en modo solo turnero (pantalla completa).';
+        showAlert('success', msg);
+      } catch (e) {
+        showAlert('danger', e.message || 'Error guardando modo TV');
+      }
+    });
+  }
+
   document.getElementById('btnGuardarProductosTv').addEventListener('click', async () => {
     try { await guardarProductosTv(); } catch (e) { showAlert('danger', e.message || 'Error guardando productos'); }
   });
@@ -1078,7 +1223,7 @@ function bindEvents() {
   document.getElementById('tvProdBuscar').addEventListener('input', renderProductos);
 
   document.getElementById('tvProductsBody').addEventListener('change', (e) => {
-    if (!e.target.classList.contains('js-tv-prod') && !e.target.classList.contains('js-tv-dest') && !e.target.classList.contains('js-tv-price-mode')) return;
+    if (!e.target.classList.contains('js-tv-prod') && !e.target.classList.contains('js-tv-dest') && !e.target.classList.contains('js-tv-price-mode') && !e.target.classList.contains('js-tv-dest-label')) return;
     const id = parseInt(e.target.getAttribute('data-id') || '0', 10);
     if (id <= 0) return;
     if (e.target.classList.contains('js-tv-price-mode')) {
@@ -1091,7 +1236,22 @@ function bindEvents() {
     }
     if (e.target.classList.contains('js-tv-dest')) {
       if (e.target.checked) productoIdsDestacados.add(id);
-      else productoIdsDestacados.delete(id);
+      else {
+        productoIdsDestacados.delete(id);
+        delete productoDestacadoLabels[String(id)];
+      }
+      const labelInput = document.querySelector(`.js-tv-dest-label[data-id="${id}"]`);
+      if (labelInput) {
+        labelInput.disabled = !e.target.checked;
+      }
+    }
+    if (e.target.classList.contains('js-tv-dest-label')) {
+      const texto = String(e.target.value || '').trim().slice(0, 40);
+      if (texto === '') {
+        delete productoDestacadoLabels[String(id)];
+      } else {
+        productoDestacadoLabels[String(id)] = texto;
+      }
     }
     actualizarResumenProductos();
   });
@@ -1120,6 +1280,9 @@ function bindEvents() {
       const id = parseInt(el.getAttribute('data-id') || '0', 10);
       if (id > 0) productoIdsDestacados.add(id);
     });
+    document.querySelectorAll('.js-tv-dest-label').forEach((el) => {
+      el.disabled = false;
+    });
     actualizarResumenProductos();
   });
 
@@ -1127,7 +1290,14 @@ function bindEvents() {
     document.querySelectorAll('.js-tv-dest').forEach((el) => {
       el.checked = false;
       const id = parseInt(el.getAttribute('data-id') || '0', 10);
-      if (id > 0) productoIdsDestacados.delete(id);
+      if (id > 0) {
+        productoIdsDestacados.delete(id);
+        delete productoDestacadoLabels[String(id)];
+      }
+    });
+    document.querySelectorAll('.js-tv-dest-label').forEach((el) => {
+      el.disabled = true;
+      el.value = '';
     });
     actualizarResumenProductos();
   });

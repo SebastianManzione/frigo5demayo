@@ -308,7 +308,7 @@ if (isset($_POST['idVehiculo']) && isset($_POST['cargarStock'])) {
       "ordering": true,
       "info": true,
       "language": {
-        "url": "//cdn.datatables.net/plug-ins/1.10.24/i18n/Spanish.json"
+        "url": "plugins/datatables-i18n/es-AR.json"
       },
       "lengthMenu": [[10, 25, 50, -1], [10, 25, 50, "Todos"]]
     });

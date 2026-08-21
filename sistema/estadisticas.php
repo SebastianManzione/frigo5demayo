@@ -7,28 +7,88 @@ $totalProductos = consultar([], "SELECT COUNT(*) as total FROM productos WHERE a
 $totalClientes = consultar([], "SELECT COUNT(*) as total FROM clientes")[0]['total'];
 $totalVehiculos = consultar([], "SELECT COUNT(*) as total FROM vehiculos")[0]['total'];
 
-// Ventas por mes (últimos 6 meses)
-$ventasPorMes = consultar([], "SELECT DATE_FORMAT(fechaAlta, '%Y-%m') as mes, COUNT(*) as cantidad, COALESCE(SUM(total),0) as monto FROM ventas WHERE fechaAlta >= DATE_SUB(NOW(), INTERVAL 6 MONTH) GROUP BY mes ORDER BY mes ASC");
+// Ventas por mes (últimos 6 meses) — online + choferes
+$ventasPorMes = consultar([], "
+  SELECT mes, SUM(cantidad) as cantidad, SUM(monto) as monto FROM (
+    SELECT DATE_FORMAT(fechaAlta, '%Y-%m') as mes, COUNT(*) as cantidad, COALESCE(SUM(total),0) as monto
+    FROM ventas
+    WHERE fechaAlta >= DATE_SUB(NOW(), INTERVAL 6 MONTH)
+    GROUP BY mes
+    UNION ALL
+    SELECT DATE_FORMAT(fecha, '%Y-%m') as mes, COUNT(*) as cantidad, COALESCE(SUM(total),0) as monto
+    FROM ventas_chofer
+    WHERE fecha >= DATE_SUB(NOW(), INTERVAL 6 MONTH)
+    GROUP BY mes
+  ) t
+  GROUP BY mes
+  ORDER BY mes ASC
+");
 
 // Productos más vendidos
-$topProductos = consultar([], "SELECT p.nombre, COUNT(vd.idProducto) as veces, COALESCE(SUM(vd.cantidad),0) as totalCant, COALESCE(SUM(vd.totalLinea),0) as totalMonto FROM venta_detalle vd INNER JOIN productos p ON p.idProducto = vd.idProducto GROUP BY vd.idProducto ORDER BY veces DESC LIMIT 10");
+$topProductos = consultar([], "
+  SELECT p.nombre, COUNT(vd.idProducto) as veces,
+         COALESCE(SUM(vd.cantidad),0) as totalCant,
+         COALESCE(SUM(vd.totalLinea),0) as totalMonto
+  FROM venta_detalle vd
+  INNER JOIN productos p ON p.idProducto = vd.idProducto
+  GROUP BY vd.idProducto
+  ORDER BY veces DESC
+  LIMIT 10
+");
 
 // Ventas por vehículo
-$ventasPorVehiculo = consultar([], "SELECT v.patente, v.descripcion, COUNT(vc.idVentaConductor) as ventas, COALESCE(SUM(vc.total),0) as monto FROM ventas_chofer vc INNER JOIN vehiculos v ON v.idVehiculo = vc.idVehiculo GROUP BY vc.idVehiculo ORDER BY ventas DESC");
+$ventasPorVehiculo = consultar([], "
+  SELECT v.patente, v.descripcion, COUNT(vc.idVentaConductor) as ventas, COALESCE(SUM(vc.total),0) as monto
+  FROM ventas_chofer vc
+  INNER JOIN vehiculos v ON v.idVehiculo = vc.idVehiculo
+  GROUP BY vc.idVehiculo
+  ORDER BY ventas DESC
+");
 
-// Ventas últimos 7 días
-$ventasUltimos7Dias = consultar([], "SELECT DATE(fechaAlta) as dia, COUNT(*) as cantidad, COALESCE(SUM(total),0) as monto FROM ventas WHERE fechaAlta >= DATE_SUB(NOW(), INTERVAL 7 DAY) GROUP BY dia ORDER BY dia ASC");
+// Ventas últimos 7 días — online + choferes
+$ventasUltimos7DiasRaw = consultar([], "
+  SELECT dia, SUM(cantidad) as cantidad, SUM(monto) as monto FROM (
+    SELECT DATE(fechaAlta) as dia, COUNT(*) as cantidad, COALESCE(SUM(total),0) as monto
+    FROM ventas
+    WHERE fechaAlta >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
+    GROUP BY dia
+    UNION ALL
+    SELECT DATE(fecha) as dia, COUNT(*) as cantidad, COALESCE(SUM(total),0) as monto
+    FROM ventas_chofer
+    WHERE fecha >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
+    GROUP BY dia
+  ) t
+  GROUP BY dia
+  ORDER BY dia ASC
+");
 
-// Preparar datos para Chart.js
+// Completar los 7 días aunque no haya ventas
+$ventasPorDiaMap = [];
+foreach ($ventasUltimos7DiasRaw as $row) {
+  $ventasPorDiaMap[$row['dia']] = $row;
+}
+$ventasUltimos7Dias = [];
+for ($i = 6; $i >= 0; $i--) {
+  $dia = date('Y-m-d', strtotime("-{$i} days"));
+  $ventasUltimos7Dias[] = [
+    'dia' => $dia,
+    'cantidad' => isset($ventasPorDiaMap[$dia]) ? (int)$ventasPorDiaMap[$dia]['cantidad'] : 0,
+    'monto' => isset($ventasPorDiaMap[$dia]) ? (float)$ventasPorDiaMap[$dia]['monto'] : 0,
+  ];
+}
+
+// Preparar datos para Chart.js (números como float/int para JSON)
 $mesesLabels = json_encode(array_column($ventasPorMes, 'mes'));
-$mesesCantidad = json_encode(array_column($ventasPorMes, 'cantidad'));
-$mesesMonto = json_encode(array_column($ventasPorMes, 'monto'));
+$mesesCantidad = json_encode(array_map('intval', array_column($ventasPorMes, 'cantidad')));
+$mesesMonto = json_encode(array_map('floatval', array_column($ventasPorMes, 'monto')));
 
-$diasLabels = json_encode(array_map(function($v){ return date('d/m', strtotime($v['dia'])); }, $ventasUltimos7Dias));
-$diasCantidad = json_encode(array_column($ventasUltimos7Dias, 'cantidad'));
+$diasLabels = json_encode(array_map(function ($v) {
+  return date('d/m', strtotime($v['dia']));
+}, $ventasUltimos7Dias));
+$diasCantidad = json_encode(array_map('intval', array_column($ventasUltimos7Dias, 'cantidad')));
 
 $topProdLabels = json_encode(array_column($topProductos, 'nombre'));
-$topProdVeces = json_encode(array_column($topProductos, 'veces'));
+$topProdVeces = json_encode(array_map('intval', array_column($topProductos, 'veces')));
 
 ?>
 <div class="content-wrapper">
@@ -95,7 +155,11 @@ $topProdVeces = json_encode(array_column($topProductos, 'veces'));
           <div class="card card-primary card-outline">
             <div class="card-header"><h3 class="card-title"><i class="fas fa-chart-line"></i> Ventas por Mes (últimos 6 meses)</h3></div>
             <div class="card-body">
-              <canvas id="chartVentasMes" style="height:250px"></canvas>
+              <?php if (empty($ventasPorMes)) { ?>
+                <div class="alert alert-warning mb-0">Sin ventas en los últimos 6 meses</div>
+              <?php } else { ?>
+                <canvas id="chartVentasMes" style="height:250px"></canvas>
+              <?php } ?>
             </div>
           </div>
         </div>
@@ -114,7 +178,11 @@ $topProdVeces = json_encode(array_column($topProductos, 'veces'));
           <div class="card card-warning card-outline">
             <div class="card-header"><h3 class="card-title"><i class="fas fa-star"></i> Top 10 Productos Más Vendidos</h3></div>
             <div class="card-body">
-              <canvas id="chartTopProductos" style="height:300px"></canvas>
+              <?php if (empty($topProductos)) { ?>
+                <div class="alert alert-warning mb-0">Sin productos vendidos registrados</div>
+              <?php } else { ?>
+                <canvas id="chartTopProductos" style="height:300px"></canvas>
+              <?php } ?>
             </div>
           </div>
         </div>
@@ -150,88 +218,120 @@ $topProdVeces = json_encode(array_column($topProductos, 'veces'));
   </section>
 </div>
 <?php include('inc/footer.php'); ?>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@3.9.1/dist/chart.min.js"></script>
 <script>
-// Ventas por mes
-const ctxMes = document.getElementById('chartVentasMes').getContext('2d');
-new Chart(ctxMes, {
-  type: 'line',
-  data: {
-    labels: <?=$mesesLabels?>,
-    datasets: [{
-      label: 'Cantidad de Ventas',
-      data: <?=$mesesCantidad?>,
-      borderColor: 'rgb(54, 162, 235)',
-      backgroundColor: 'rgba(54, 162, 235, 0.1)',
-      tension: 0.3,
-      yAxisID: 'y'
-    }, {
-      label: 'Monto Total ($)',
-      data: <?=$mesesMonto?>,
-      borderColor: 'rgb(75, 192, 192)',
-      backgroundColor: 'rgba(75, 192, 192, 0.1)',
-      tension: 0.3,
-      yAxisID: 'y1'
-    }]
-  },
-  options: {
-    responsive: true,
-    maintainAspectRatio: false,
-    interaction: { mode: 'index', intersect: false },
-    plugins: { legend: { display: true, position: 'top' } },
-    scales: {
-      y: { type: 'linear', display: true, position: 'left', title: { display: true, text: 'Cantidad' } },
-      y1: { type: 'linear', display: true, position: 'right', title: { display: true, text: 'Monto ($)' }, grid: { drawOnChartArea: false } }
-    }
+(function () {
+  if (typeof Chart === 'undefined') {
+    console.error('Chart.js no está cargado');
+    return;
   }
-});
 
-// Últimos 7 días
-const ctxDias = document.getElementById('chartUltimos7Dias').getContext('2d');
-new Chart(ctxDias, {
-  type: 'bar',
-  data: {
-    labels: <?=$diasLabels?>,
-    datasets: [{
-      label: 'Ventas',
-      data: <?=$diasCantidad?>,
-      backgroundColor: 'rgba(54, 162, 235, 0.6)',
-      borderColor: 'rgb(54, 162, 235)',
-      borderWidth: 1
-    }]
-  },
-  options: {
-    responsive: true,
-    maintainAspectRatio: false,
-    plugins: { legend: { display: false } },
-    scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
+  // Ventas por mes (Chart.js v2)
+  var elMes = document.getElementById('chartVentasMes');
+  if (elMes) {
+    new Chart(elMes.getContext('2d'), {
+      type: 'line',
+      data: {
+        labels: <?=$mesesLabels ?: '[]'?>,
+        datasets: [{
+          label: 'Cantidad de Ventas',
+          data: <?=$mesesCantidad ?: '[]'?>,
+          borderColor: 'rgb(54, 162, 235)',
+          backgroundColor: 'rgba(54, 162, 235, 0.1)',
+          lineTension: 0.3,
+          yAxisID: 'y-cantidad',
+          fill: true
+        }, {
+          label: 'Monto Total ($)',
+          data: <?=$mesesMonto ?: '[]'?>,
+          borderColor: 'rgb(75, 192, 192)',
+          backgroundColor: 'rgba(75, 192, 192, 0.1)',
+          lineTension: 0.3,
+          yAxisID: 'y-monto',
+          fill: true
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        tooltips: { mode: 'index', intersect: false },
+        legend: { display: true, position: 'top' },
+        scales: {
+          yAxes: [
+            {
+              id: 'y-cantidad',
+              type: 'linear',
+              position: 'left',
+              ticks: { beginAtZero: true, precision: 0 },
+              scaleLabel: { display: true, labelString: 'Cantidad' }
+            },
+            {
+              id: 'y-monto',
+              type: 'linear',
+              position: 'right',
+              ticks: { beginAtZero: true },
+              gridLines: { drawOnChartArea: false },
+              scaleLabel: { display: true, labelString: 'Monto ($)' }
+            }
+          ]
+        }
+      }
+    });
   }
-});
 
-// Top productos
-const ctxProd = document.getElementById('chartTopProductos').getContext('2d');
-new Chart(ctxProd, {
-  type: 'bar',
-  data: {
-    labels: <?=$topProdLabels?>,
-    datasets: [{
-      label: 'Veces vendido',
-      data: <?=$topProdVeces?>,
-      backgroundColor: [
-        'rgba(255, 99, 132, 0.6)', 'rgba(54, 162, 235, 0.6)', 'rgba(255, 206, 86, 0.6)',
-        'rgba(75, 192, 192, 0.6)', 'rgba(153, 102, 255, 0.6)', 'rgba(255, 159, 64, 0.6)',
-        'rgba(199, 199, 199, 0.6)', 'rgba(83, 102, 255, 0.6)', 'rgba(255, 99, 255, 0.6)',
-        'rgba(99, 255, 132, 0.6)'
-      ],
-      borderWidth: 1
-    }]
-  },
-  options: {
-    responsive: true,
-    maintainAspectRatio: false,
-    indexAxis: 'y',
-    plugins: { legend: { display: false } },
-    scales: { x: { beginAtZero: true } }
+  // Últimos 7 días
+  var elDias = document.getElementById('chartUltimos7Dias');
+  if (elDias) {
+    new Chart(elDias.getContext('2d'), {
+      type: 'bar',
+      data: {
+        labels: <?=$diasLabels ?: '[]'?>,
+        datasets: [{
+          label: 'Ventas',
+          data: <?=$diasCantidad ?: '[]'?>,
+          backgroundColor: 'rgba(54, 162, 235, 0.6)',
+          borderColor: 'rgb(54, 162, 235)',
+          borderWidth: 1
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        legend: { display: false },
+        scales: {
+          yAxes: [{ ticks: { beginAtZero: true, stepSize: 1, precision: 0 } }]
+        }
+      }
+    });
   }
-});
+
+  // Top productos (barra horizontal en Chart.js v2)
+  var elProd = document.getElementById('chartTopProductos');
+  if (elProd) {
+    new Chart(elProd.getContext('2d'), {
+      type: 'horizontalBar',
+      data: {
+        labels: <?=$topProdLabels ?: '[]'?>,
+        datasets: [{
+          label: 'Veces vendido',
+          data: <?=$topProdVeces ?: '[]'?>,
+          backgroundColor: [
+            'rgba(255, 99, 132, 0.6)', 'rgba(54, 162, 235, 0.6)', 'rgba(255, 206, 86, 0.6)',
+            'rgba(75, 192, 192, 0.6)', 'rgba(153, 102, 255, 0.6)', 'rgba(255, 159, 64, 0.6)',
+            'rgba(199, 199, 199, 0.6)', 'rgba(83, 102, 255, 0.6)', 'rgba(255, 99, 255, 0.6)',
+            'rgba(99, 255, 132, 0.6)'
+          ],
+          borderWidth: 1
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        legend: { display: false },
+        scales: {
+          xAxes: [{ ticks: { beginAtZero: true, precision: 0 } }]
+        }
+      }
+    });
+  }
+})();
 </script>

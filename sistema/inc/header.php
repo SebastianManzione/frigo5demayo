@@ -6,12 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title><?=$config['nombre_empresa'];?></title>
 
-  <!-- Google Font: Source Sans Pro -->
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Source+Sans+Pro:300,400,400i,700&display=fallback">
   <!-- Font Awesome -->
   <link rel="stylesheet" href="plugins/fontawesome-free/css/all.min.css">
-  <!-- Ionicons -->
-  <link rel="stylesheet" href="https://code.ionicframework.com/ionicons/2.0.1/css/ionicons.min.css">
   <!-- Tempusdominus Bootstrap 4 -->
   <link rel="stylesheet" href="plugins/tempusdominus-bootstrap-4/css/tempusdominus-bootstrap-4.min.css">
   <!-- iCheck -->
@@ -55,6 +51,10 @@
       --brand-hover: <?=$brandHover?>;
       --brand-panel: #141414;
       --brand-border: rgba(203,160,72,.35);
+    }
+
+    body {
+      font-family: "Segoe UI", Tahoma, Arial, sans-serif;
     }
 
     .main-header.navbar {
@@ -223,14 +223,19 @@
 
 
 
-<link rel="stylesheet" href="https://unpkg.com/dropzone@5/dist/min/dropzone.min.css" type="text/css" />
-<script src="https://unpkg.com/dropzone@5/dist/min/dropzone.min.js"></script>
+<link rel="stylesheet" href="plugins/dropzone/min/dropzone.min.css" type="text/css" />
+<script src="plugins/dropzone/min/dropzone.min.js"></script>
 <link rel="stylesheet" href="plugins/bootstrap-colorpicker/css/bootstrap-colorpicker.min.css">
 
-<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<link rel="stylesheet" href="plugins/sweetalert2/sweetalert2.min.css">
+<script src="plugins/sweetalert2/sweetalert2.all.min.js"></script>
 
 
 
 
-<body class="hold-transition sidebar-mini layout-fixed">
+<?php
+  $archivoNormBody = strtolower(pathinfo((string)($archivo_actual ?? ''), PATHINFO_FILENAME));
+  $bodyCajeroClass = ($archivoNormBody === 'cajero') ? ' sidebar-collapse cajero-compact' : '';
+?>
+<body class="hold-transition sidebar-mini layout-fixed<?=$bodyCajeroClass?>">
 <div class="wrapper">

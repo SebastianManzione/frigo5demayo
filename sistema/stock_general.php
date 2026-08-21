@@ -105,6 +105,10 @@ if ($idDepositoFiltro > 0) {
   $whereDepositos[] = 'su.idUbicacion = :idDeposito';
   $paramsDepositos[':idDeposito'] = $idDepositoFiltro;
 }
+if ($idProductoFiltro > 0) {
+  $whereDepositos[] = 'sup.idProducto = :idProductoDep';
+  $paramsDepositos[':idProductoDep'] = $idProductoFiltro;
+}
 
 $sqlDepositos = "
   SELECT
@@ -304,6 +308,10 @@ if ($estadoFiltro === 'disponible') {
 if ($estadoFiltro === 'vendida') {
     $where[] = 'ps.vendido = 1';
 }
+if ($idDepositoFiltro > 0 && $tieneUbicaciones) {
+    $where[] = 'sup.idUbicacion = :idDepositoPieza';
+    $params[':idDepositoPieza'] = $idDepositoFiltro;
+}
 if (!empty($where)) {
     $sql .= "\nWHERE " . implode(' AND ', $where);
 }
@@ -454,6 +462,22 @@ foreach ($stockBruto as $pieza) {
 $cantProductos = count($productosConPiezas);
 $pendientesTrazabilidad = $sinUbicacion + $sinSalida + $sinCosto;
 $hayHistoricoPiezas = count($stockGeneral) > 0;
+$hayStockDepositos = count($stockDepositos) > 0;
+
+$productosEnDepositos = [];
+foreach ($stockDepositos as $filaDepTmp) {
+    $productosEnDepositos[(int)($filaDepTmp['idProducto'] ?? 0)] = true;
+}
+unset($productosEnDepositos[0]);
+$cantProductosDepositos = count($productosEnDepositos);
+
+$kpiPrincipalCantidad = $hayHistoricoPiezas ? $totalPiezas : $itemsDepositos;
+$kpiPrincipalLabel = $hayHistoricoPiezas ? 'Piezas historicas' : 'Items en deposito';
+$kpiKg = $hayHistoricoPiezas ? $kgDisponibles : $kgDepositos;
+$kpiKgLabel = $hayHistoricoPiezas ? 'Kg disponibles (piezas)' : 'Kg en depositos';
+$kpiValor = $hayHistoricoPiezas ? $valorDisponible : $valorDepositos;
+$kpiValorLabel = $hayHistoricoPiezas ? 'Valorizado disponible a costo' : 'Valorizado en depositos';
+$cantProductosMostrar = $hayHistoricoPiezas ? $cantProductos : $cantProductosDepositos;
 ?>
 <link rel="stylesheet" href="plugins/datatables-bs4/css/dataTables.bootstrap4.min.css">
 
@@ -506,21 +530,27 @@ $hayHistoricoPiezas = count($stockGeneral) > 0;
     <div class="container-fluid">
       <div class="row mb-2">
         <div class="col-sm-6">
-          <h1 class="m-0"><i class="fas fa-warehouse mr-2"></i>Stock general por pieza</h1>
+          <h1 class="m-0"><i class="fas fa-warehouse mr-2"></i>Stock general</h1>
         </div>
         <div class="col-sm-6">
           <ol class="breadcrumb float-sm-right">
             <li class="breadcrumb-item"><a href="index">Inicio</a></li>
             <li class="breadcrumb-item"><a href="stock">Stock</a></li>
-            <li class="breadcrumb-item active">Historico por pieza</li>
+            <li class="breadcrumb-item active">Stock general</li>
           </ol>
         </div>
       </div>
       <div class="d-flex flex-wrap justify-content-between align-items-center">
         <div class="mb-2">
-          <span class="stock-general-chip"><i class="fas fa-history"></i><?=$totalPiezas?> piezas historicas</span>
-          <span class="stock-general-chip"><i class="fas fa-check-circle"></i><?=$cantDisponibles?> disponibles</span>
-          <span class="stock-general-chip"><i class="fas fa-receipt"></i><?=$cantVendidas?> vendidas</span>
+          <?php if ($hayHistoricoPiezas): ?>
+            <span class="stock-general-chip"><i class="fas fa-history"></i><?=$totalPiezas?> piezas historicas</span>
+            <span class="stock-general-chip"><i class="fas fa-check-circle"></i><?=$cantDisponibles?> disponibles</span>
+            <span class="stock-general-chip"><i class="fas fa-receipt"></i><?=$cantVendidas?> vendidas</span>
+          <?php else: ?>
+            <span class="stock-general-chip"><i class="fas fa-warehouse"></i><?=$itemsDepositos?> items en deposito</span>
+            <span class="stock-general-chip"><i class="fas fa-weight"></i><?=number_format($kgDepositos, 2, ',', '.')?> kg</span>
+            <span class="stock-general-chip"><i class="fas fa-cubes"></i><?=$cantProductosDepositos?> productos</span>
+          <?php endif; ?>
         </div>
         <div class="mb-2">
           <a href="stock" class="btn btn-outline-secondary btn-sm mr-2"><i class="fas fa-arrow-left mr-1"></i>Panel stock</a>
@@ -537,8 +567,8 @@ $hayHistoricoPiezas = count($stockGeneral) > 0;
         <div class="col-lg-3 col-md-6">
           <div class="small-box bg-info stock-general-kpi">
             <div class="inner">
-              <h3><?=$totalPiezas?></h3>
-              <p>Piezas historicas</p>
+              <h3><?=$kpiPrincipalCantidad?></h3>
+              <p><?=$kpiPrincipalLabel?></p>
             </div>
             <div class="icon"><i class="fas fa-boxes"></i></div>
           </div>
@@ -546,8 +576,8 @@ $hayHistoricoPiezas = count($stockGeneral) > 0;
         <div class="col-lg-3 col-md-6">
           <div class="small-box bg-success stock-general-kpi">
             <div class="inner">
-              <h3><?=number_format($kgDisponibles, 2, ',', '.')?></h3>
-              <p>Kg disponibles</p>
+              <h3><?=number_format($kpiKg, 2, ',', '.')?></h3>
+              <p><?=$kpiKgLabel?></p>
             </div>
             <div class="icon"><i class="fas fa-weight"></i></div>
           </div>
@@ -555,8 +585,8 @@ $hayHistoricoPiezas = count($stockGeneral) > 0;
         <div class="col-lg-3 col-md-6">
           <div class="small-box bg-primary stock-general-kpi">
             <div class="inner">
-              <h3><?=stockGeneralMoney($valorDisponible)?></h3>
-              <p>Valorizado disponible a costo</p>
+              <h3><?=stockGeneralMoney($kpiValor)?></h3>
+              <p><?=$kpiValorLabel?></p>
             </div>
             <div class="icon"><i class="fas fa-coins"></i></div>
           </div>
@@ -578,9 +608,11 @@ $hayHistoricoPiezas = count($stockGeneral) > 0;
             <div class="card-body py-3">
               <div class="row align-items-center">
                 <div class="col-lg-9 mb-2 mb-lg-0">
-                  <span class="stock-general-chip"><i class="fas fa-cubes"></i><?=$cantProductos?> productos con piezas</span>
-                  <span class="stock-general-chip"><i class="fas fa-hourglass-half"></i><?=number_format($totalKg, 2, ',', '.')?> kg historicos</span>
-                  <span class="stock-general-chip"><i class="fas fa-truck-loading"></i><?=number_format($kgVendidas, 2, ',', '.')?> kg vendidos</span>
+                  <span class="stock-general-chip"><i class="fas fa-cubes"></i><?=$cantProductosMostrar?> productos con stock</span>
+                  <span class="stock-general-chip"><i class="fas fa-hourglass-half"></i><?=number_format($hayHistoricoPiezas ? $totalKg : $kgDepositos, 2, ',', '.')?> kg operativos</span>
+                  <?php if ($hayHistoricoPiezas): ?>
+                    <span class="stock-general-chip"><i class="fas fa-truck-loading"></i><?=number_format($kgVendidas, 2, ',', '.')?> kg vendidos</span>
+                  <?php endif; ?>
                 </div>
                 <div class="col-lg-3 text-lg-right">
                   <button type="button" class="btn btn-success btn-sm" onclick="window.print()">
@@ -609,23 +641,16 @@ $hayHistoricoPiezas = count($stockGeneral) > 0;
         </div>
       <?php endif; ?>
 
-      <?php if (!$hayHistoricoPiezas && !empty($stockDepositos)): ?>
+      <?php if (!$hayHistoricoPiezas && $hayStockDepositos): ?>
         <div class="alert alert-info">
           <i class="fas fa-info-circle"></i>
-          Tenés stock cargado en depósitos, pero no hay movimientos de piezas en el histórico para este filtro.
-          Usá primero la sección "Stock actual por depósito" para control operativo.
+          El stock operativo está cargado por depósito. Abajo ves el detalle actual; el histórico por pieza solo aparece cuando se registran etiquetas individuales.
         </div>
       <?php endif; ?>
 
-      <div class="card card-primary card-outline">
-        <div class="card-header">
-          <h3 class="card-title"><i class="fas fa-list mr-2"></i>Historico de piezas</h3>
-          <div class="card-tools text-muted" style="font-size:12px;">
-            Esta tabla muestra trazabilidad por pieza; no reemplaza el stock agregado por depósito.
-          </div>
-        </div>
-        <div class="card-body">
-          <form method="get" class="row mb-3">
+      <div class="card card-outline card-secondary mb-3">
+        <div class="card-body py-3">
+          <form method="get" class="row">
             <div class="col-md-4">
               <label>Producto</label>
               <select name="idProducto" class="form-control">
@@ -649,7 +674,7 @@ $hayHistoricoPiezas = count($stockGeneral) > 0;
               </select>
             </div>
             <div class="col-md-3">
-              <label>Estado</label>
+              <label>Estado piezas</label>
               <select name="estado" class="form-control">
                 <option value="todos" <?= $estadoFiltro === 'todos' ? 'selected' : '' ?>>Todos</option>
                 <option value="disponible" <?= $estadoFiltro === 'disponible' ? 'selected' : '' ?>>Disponibles</option>
@@ -657,56 +682,74 @@ $hayHistoricoPiezas = count($stockGeneral) > 0;
               </select>
             </div>
             <div class="col-md-2 d-flex align-items-end">
-              <button type="submit" class="btn btn-primary mr-2"><i class="fas fa-filter mr-1"></i>Aplicar filtros</button>
+              <button type="submit" class="btn btn-primary mr-2"><i class="fas fa-filter mr-1"></i>Filtrar</button>
               <a href="stock_general" class="btn btn-outline-secondary"><i class="fas fa-undo mr-1"></i>Limpiar</a>
             </div>
           </form>
+        </div>
+      </div>
 
-          <div class="card card-outline card-info mb-3">
-            <div class="card-header">
-              <h3 class="card-title"><i class="fas fa-warehouse mr-2"></i>Stock actual por depósito</h3>
-            </div>
-            <div class="card-body p-0">
-              <div class="px-3 py-2 bg-light border-bottom">
-                <span class="stock-general-chip"><i class="fas fa-weight"></i><?=number_format($kgDepositos, 3, ',', '.')?> kg en depósitos</span>
-                <span class="stock-general-chip"><i class="fas fa-coins"></i><?=stockGeneralMoney($valorDepositos)?> valorizado</span>
-                <span class="stock-general-chip"><i class="fas fa-cubes"></i><?=$itemsDepositos?> ítems con stock</span>
-              </div>
-              <div class="table-responsive">
-                <table class="table table-sm table-bordered table-hover mb-0">
-                  <thead class="thead-light">
-                    <tr>
-                      <th>Depósito</th>
-                      <th>Producto</th>
-                      <th class="text-right">Stock (kg)</th>
-                      <th class="text-right">Costo unitario</th>
-                      <th class="text-right">Valor total</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <?php if (empty($stockDepositos)): ?>
-                      <tr>
-                        <td colspan="5" class="text-center text-muted py-3">No hay stock registrado en depósitos para el filtro actual.</td>
-                      </tr>
-                    <?php else: ?>
-                      <?php foreach ($stockDepositos as $filaDep): ?>
-                        <tr>
-                          <td><?=stockGeneralEscape($filaDep['depositoNombre'])?></td>
-                          <td><?=stockGeneralEscape($filaDep['productoNombre'])?></td>
-                          <td class="text-right"><?=number_format((float)$filaDep['cantidad'], 3, ',', '.')?></td>
-                          <td class="text-right">
-                            <?= (float)($filaDep['costoUnitario'] ?? 0) > 0 ? stockGeneralMoney($filaDep['costoUnitario']) : '<span class="text-muted">Sin costo</span>' ?>
-                          </td>
-                          <td class="text-right stock-general-money"><?=stockGeneralMoney($filaDep['valorTotal'] ?? 0)?></td>
-                        </tr>
-                      <?php endforeach; ?>
-                    <?php endif; ?>
-                  </tbody>
-                </table>
-              </div>
-            </div>
+      <div class="card card-info card-outline mb-3">
+        <div class="card-header">
+          <h3 class="card-title"><i class="fas fa-warehouse mr-2"></i>Stock actual por depósito</h3>
+        </div>
+        <div class="card-body p-0">
+          <div class="px-3 py-2 bg-light border-bottom">
+            <span class="stock-general-chip"><i class="fas fa-weight"></i><?=number_format($kgDepositos, 3, ',', '.')?> kg en depósitos</span>
+            <span class="stock-general-chip"><i class="fas fa-coins"></i><?=stockGeneralMoney($valorDepositos)?> valorizado</span>
+            <span class="stock-general-chip"><i class="fas fa-cubes"></i><?=$itemsDepositos?> items con stock</span>
           </div>
+          <div class="table-responsive">
+            <table class="table table-sm table-bordered table-hover mb-0">
+              <thead class="thead-light">
+                <tr>
+                  <th>Depósito</th>
+                  <th>Producto</th>
+                  <th class="text-right">Stock (kg)</th>
+                  <th class="text-right">Costo unitario</th>
+                  <th class="text-right">Valor total</th>
+                </tr>
+              </thead>
+              <tbody>
+                <?php if (empty($stockDepositos)): ?>
+                  <tr>
+                    <td colspan="5" class="text-center text-muted py-3">No hay stock registrado en depósitos para el filtro actual.</td>
+                  </tr>
+                <?php else: ?>
+                  <?php foreach ($stockDepositos as $filaDep): ?>
+                    <tr>
+                      <td><?=stockGeneralEscape($filaDep['depositoNombre'])?></td>
+                      <td><?=stockGeneralEscape($filaDep['productoNombre'])?></td>
+                      <td class="text-right"><?=number_format((float)$filaDep['cantidad'], 3, ',', '.')?></td>
+                      <td class="text-right">
+                        <?= (float)($filaDep['costoUnitario'] ?? 0) > 0 ? stockGeneralMoney($filaDep['costoUnitario']) : '<span class="text-muted">Sin costo</span>' ?>
+                      </td>
+                      <td class="text-right stock-general-money"><?=stockGeneralMoney($filaDep['valorTotal'] ?? 0)?></td>
+                    </tr>
+                  <?php endforeach; ?>
+                <?php endif; ?>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
 
+      <div class="card card-primary card-outline">
+        <div class="card-header">
+          <h3 class="card-title"><i class="fas fa-list mr-2"></i>Historico de piezas</h3>
+          <div class="card-tools text-muted" style="font-size:12px;">
+            Trazabilidad por etiqueta individual
+          </div>
+        </div>
+        <div class="card-body">
+          <?php if (!$hayHistoricoPiezas): ?>
+            <div class="alert alert-light border mb-0">
+              No hay piezas individuales registradas para el filtro actual.
+              <?php if ($hayStockDepositos): ?>
+                El stock disponible se controla por depósito en la tabla anterior.
+              <?php endif; ?>
+            </div>
+          <?php else: ?>
           <div class="table-responsive">
             <table id="stockGeneralTable" class="table table-sm table-bordered table-hover table-striped">
               <thead class="bg-dark">
@@ -788,19 +831,19 @@ $hayHistoricoPiezas = count($stockGeneral) > 0;
               </tbody>
             </table>
           </div>
+          <?php endif; ?>
         </div>
       </div>
     </div>
   </section>
 </div>
 
-<script>
-document.addEventListener('DOMContentLoaded', function () {
-  if (!window.jQuery || !window.jQuery.fn || !window.jQuery.fn.DataTable) {
-    return;
-  }
+<?php include('inc/footer.php'); ?>
 
-  window.jQuery('#stockGeneralTable').DataTable({
+<?php if ($hayHistoricoPiezas): ?>
+<script>
+$(function () {
+  $('#stockGeneralTable').DataTable({
     pagingType: 'numbers',
     paging: true,
     searching: true,
@@ -827,5 +870,4 @@ document.addEventListener('DOMContentLoaded', function () {
   });
 });
 </script>
-
-<?php include('inc/footer.php'); ?>
+<?php endif; ?>

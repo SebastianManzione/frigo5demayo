@@ -109,16 +109,31 @@ function registrarMovimientoCtaCtePdo($pdo, $idCliente, $debe, $haber, $concepto
 }
 
 function sqlMontoPendienteReparto($alias = 'vc') {
-  return "CASE WHEN COALESCE($alias.monto_cobrado, 0) > 0 THEN $alias.monto_cobrado ELSE $alias.monto_cobrar END";
+  return "CASE
+      WHEN COALESCE($alias.forma_cobro, 'efectivo') = 'cuenta_corriente'
+           AND COALESCE($alias.origen, 'manual') <> 'cobro_ctacte_chofer'
+      THEN COALESCE($alias.monto_cobrado, 0)
+      WHEN COALESCE($alias.monto_cobrado, 0) > 0 THEN $alias.monto_cobrado
+      ELSE COALESCE($alias.monto_cobrar, 0)
+    END";
 }
 
 function sqlCondicionPendienteRendicionMobile($alias = 'vc') {
   return "COALESCE($alias.estado_entrega, 'pendiente') NOT IN ('devuelto', 'en_caja', 'cancelado')
     AND $alias.rendido_at IS NULL
-    AND COALESCE($alias.forma_cobro, 'efectivo') = 'efectivo'
     AND (
-      ($alias.cobrado_at IS NOT NULL AND COALESCE($alias.monto_cobrado, 0) > 0)
-      OR ($alias.entregado_at IS NOT NULL AND COALESCE($alias.monto_cobrar, 0) > 0)
+      (
+        COALESCE($alias.forma_cobro, 'efectivo') = 'efectivo'
+        AND (
+          ($alias.cobrado_at IS NOT NULL AND COALESCE($alias.monto_cobrado, 0) > 0)
+          OR ($alias.entregado_at IS NOT NULL AND COALESCE($alias.monto_cobrar, 0) > 0)
+        )
+      )
+      OR (
+        COALESCE($alias.forma_cobro, 'efectivo') = 'cuenta_corriente'
+        AND $alias.cobrado_at IS NOT NULL
+        AND COALESCE($alias.monto_cobrado, 0) > 0
+      )
     )";
 }
 
@@ -395,8 +410,67 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion_reparto'])) {
           LIMIT 1';
         $stmtEntrega = $pdo->prepare($sqlEntrega);
         $stmtEntrega->execute($paramsEntrega);
+
+        $montoCobroCtaExtra = round((float)str_replace(',', '.', (string)($_POST['monto_cta_cte'] ?? '0')), 2);
+        $flashSaldo = '';
+        if ($formaCobroVenta === 'cuenta_corriente' && $montoCobroCtaExtra > 0) {
+          $idClienteCobro = intval($ventaLock['id_cliente'] ?? 0);
+          if ($idClienteCobro <= 0) {
+            throw new Exception('Esta entrega no tiene cliente asociado para cobrar saldo');
+          }
+          $stmtCli = $pdo->prepare('SELECT idCliente, nombre, ctaCte, COALESCE(saldoCtaCte, 0) AS saldoCtaCte
+            FROM clientes WHERE idCliente = :idCliente LIMIT 1 FOR UPDATE');
+          $stmtCli->execute(['idCliente' => $idClienteCobro]);
+          $clienteLock = $stmtCli->fetch(PDO::FETCH_ASSOC);
+          if (!$clienteLock) {
+            throw new Exception('Cliente no encontrado');
+          }
+          if (intval($clienteLock['ctaCte'] ?? 0) !== 1) {
+            throw new Exception('El cliente no tiene cuenta corriente activa');
+          }
+
+          $saldoAnterior = round((float)($clienteLock['saldoCtaCte'] ?? 0), 2);
+          $saldoNuevo = round($saldoAnterior - $montoCobroCtaExtra, 2);
+          $stmtUpdSaldo = $pdo->prepare('UPDATE clientes SET saldoCtaCte = :saldo WHERE idCliente = :idCliente');
+          $stmtUpdSaldo->execute([
+            'saldo' => $saldoNuevo,
+            'idCliente' => $idClienteCobro,
+          ]);
+
+          $nombreClienteCobro = trim((string)($clienteLock['nombre'] ?? $ventaLock['cliente'] ?? 'Cliente'));
+          $conceptoCta = 'Cobro cta.cte. chofer · ' . $nombreChofer . ' · ' . $nombreClienteCobro;
+          $referenciaCta = 'CHF-' . $idVentaConductor;
+          if (!registrarMovimientoCtaCtePdo($pdo, $idClienteCobro, 0, $montoCobroCtaExtra, $conceptoCta, 'cobro_chofer', $referenciaCta)) {
+            throw new Exception('No se pudo registrar el movimiento de cuenta corriente');
+          }
+
+          $nroVentaPadre = intval($ventaLock['numero_venta_balmanz'] ?? 0);
+          $notaExtra = ' | Cobró saldo cta.cte. $' . number_format($montoCobroCtaExtra, 2, '.', ',')
+            . ($nroVentaPadre > 0 ? (' (Venta N° ' . $nroVentaPadre . ')') : '');
+          $stmtUpdCobroMisma = $pdo->prepare('UPDATE ventas_chofer
+            SET monto_cobrado = ROUND(COALESCE(monto_cobrado, 0) + :monto, 2),
+                cobrado_at = COALESCE(cobrado_at, NOW()),
+                nota = CONCAT(COALESCE(nota, \'\'), :notaExtra)
+            WHERE idVentaConductor = :idVentaConductor
+            LIMIT 1');
+          $stmtUpdCobroMisma->execute([
+            'monto' => $montoCobroCtaExtra,
+            'notaExtra' => $notaExtra,
+            'idVentaConductor' => $idVentaConductor,
+          ]);
+
+          $saldoTxt = $saldoNuevo > 0
+            ? ('debe $' . number_format($saldoNuevo, 2, '.', ','))
+            : ($saldoNuevo < 0
+              ? ('a favor $' . number_format(abs($saldoNuevo), 2, '.', ','))
+              : 'saldo $0');
+          $flashSaldo = ' También cobraste saldo cta.cte. $'
+            . number_format($montoCobroCtaExtra, 2, '.', ',')
+            . '. Cliente ' . $saldoTxt . '.';
+        }
+
         $pdo->commit();
-        guardarFlashReparto('success', $flashEntrega);
+        guardarFlashReparto('success', $flashEntrega . $flashSaldo);
       } catch (Exception $e) {
         if ($pdo->inTransaction()) {
           $pdo->rollBack();
@@ -470,37 +544,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion_reparto'])) {
           throw new Exception('No se pudo registrar el movimiento de cuenta corriente');
         }
 
-        $idChoferCobro = intval($venta['idUsuarioChofer'] ?? $idConductor);
-        $idVehiculoCobro = intval($venta['idVehiculo'] ?? $idVehiculoEntrega);
-        $telefonoCliente = trim((string)($venta['telefono_cliente'] ?? ''));
-        $direccionCliente = trim((string)($venta['direccion_entrega'] ?? ''));
-        $notaCobro = 'Cobro cta.cte. desde entrega #' . $idVentaConductor;
-
-        $stmtInsCobro = $pdo->prepare('INSERT INTO ventas_chofer (
-            idVehiculo, idUsuarioChofer, cliente, total, nota, fecha, fechaRegistro,
-            id_cliente, telefono_cliente, direccion_entrega,
-            forma_cobro, monto_cobrar, monto_cobrado, estado_entrega, origen,
-            entregado_at, cobrado_at
-          ) VALUES (
-            :idVehiculo, :idUsuarioChofer, :cliente, :total, :nota, NOW(), NOW(),
-            :id_cliente, :telefono_cliente, :direccion_entrega,
-            :forma_cobro, :monto_cobrar, :monto_cobrado, :estado_entrega, :origen,
-            NOW(), NOW()
-          )');
-        $stmtInsCobro->execute([
-          'idVehiculo' => $idVehiculoCobro,
-          'idUsuarioChofer' => $idChoferCobro,
-          'cliente' => $nombreClienteCobro,
-          'total' => $montoCobroCta,
-          'nota' => $notaCobro,
-          'id_cliente' => $idClienteCobro,
-          'telefono_cliente' => $telefonoCliente !== '' ? $telefonoCliente : null,
-          'direccion_entrega' => $direccionCliente !== '' ? $direccionCliente : null,
-          'forma_cobro' => 'efectivo',
-          'monto_cobrar' => $montoCobroCta,
-          'monto_cobrado' => $montoCobroCta,
-          'estado_entrega' => 'entregado',
-          'origen' => 'cobro_ctacte_chofer',
+        $nroVentaPadre = intval($venta['numero_venta_balmanz'] ?? 0);
+        $notaExtra = ' | Cobró saldo cta.cte. $' . number_format($montoCobroCta, 2, '.', ',')
+          . ($nroVentaPadre > 0 ? (' (Venta N° ' . $nroVentaPadre . ')') : '');
+        $stmtUpdCobroMisma = $pdo->prepare('UPDATE ventas_chofer
+          SET monto_cobrado = ROUND(COALESCE(monto_cobrado, 0) + :monto, 2),
+              cobrado_at = COALESCE(cobrado_at, NOW()),
+              nota = CONCAT(COALESCE(nota, \'\'), :notaExtra)
+          WHERE idVentaConductor = :idVentaConductor
+          LIMIT 1');
+        $stmtUpdCobroMisma->execute([
+          'monto' => $montoCobroCta,
+          'notaExtra' => $notaExtra,
+          'idVentaConductor' => $idVentaConductor,
         ]);
 
         $pdo->commit();
@@ -512,7 +568,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion_reparto'])) {
             : 'saldo $0');
         guardarFlashReparto(
           'success',
-          'Cobro cta.cte. $' . number_format($montoCobroCta, 2, '.', ',') . ' registrado. Cliente ' . $saldoTxt . '.'
+          'Cobro de saldo cta.cte. $' . number_format($montoCobroCta, 2, '.', ',')
+            . ' registrado en la misma entrega. Cliente ' . $saldoTxt . '.'
         );
       } catch (Exception $e) {
         if ($pdo->inTransaction()) {
@@ -1066,18 +1123,10 @@ if (isset($_GET['ajax']) && (string)$_GET['ajax'] === 'repartos') {
       font-size: 21px;
     }
 
-    .delivery-address,
     .delivery-note {
       font-size: 14px;
       line-height: 1.45;
       margin-bottom: 10px;
-    }
-
-    .delivery-address {
-      display: flex;
-      align-items: flex-start;
-      gap: 8px;
-      color: #475569;
     }
 
     .delivery-note {
@@ -1126,6 +1175,135 @@ if (isset($_GET['ajax']) && (string)$_GET['ajax'] === 'repartos') {
       margin: 0;
     }
 
+    .delivery-address {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: #fff7f7;
+      border: 1px solid #fecaca;
+      color: var(--text);
+      font-weight: 700;
+      font-size: 14px;
+      line-height: 1.35;
+    }
+
+    .delivery-address .addr-ico {
+      color: var(--red);
+      margin-top: 2px;
+      flex: 0 0 auto;
+    }
+
+    .delivery-address.tap {
+      cursor: pointer;
+      width: 100%;
+      text-align: left;
+      font-family: inherit;
+    }
+
+    .delivery-address.tap:active {
+      transform: scale(0.99);
+    }
+
+    .delivery-address .addr-go {
+      margin-left: auto;
+      color: var(--blue);
+      font-size: 12px;
+      font-weight: 800;
+      white-space: nowrap;
+      padding-top: 2px;
+    }
+
+    .delivery-actions {
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px dashed #dbe3ee;
+      display: grid;
+      gap: 8px;
+    }
+
+    .delivery-actions .btn-primary-action {
+      width: 100%;
+      min-height: 52px;
+      font-size: 16px;
+      border-radius: 14px;
+    }
+
+    .delivery-actions-sec {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .delivery-actions-sec.one {
+      grid-template-columns: 1fr;
+    }
+
+    .btn-nav {
+      background: #fff;
+      border: 1.5px solid #93c5fd;
+      color: #1d4ed8;
+      border-radius: 12px;
+      min-height: 46px;
+      font-weight: 800;
+    }
+
+    .btn-fail-soft {
+      background: #fff;
+      border: 1.5px solid #fecaca;
+      color: #b91c1c;
+      border-radius: 12px;
+      min-height: 46px;
+      font-weight: 800;
+      width: 100%;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-family: inherit;
+      font-size: 14px;
+    }
+
+    .btn-fail-soft.open {
+      background: #fef2f2;
+    }
+
+    .fail-panel {
+      display: none;
+      background: #fff5f5;
+      border: 1px solid #fecaca;
+      border-radius: 12px;
+      padding: 12px;
+      margin-top: 2px;
+    }
+
+    .fail-panel.open {
+      display: block;
+    }
+
+    .fail-panel .fail-label {
+      font-size: 12px;
+      font-weight: 800;
+      color: #991b1b;
+      margin-bottom: 8px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .fail-panel input[type="text"] {
+      width: 100%;
+      min-height: 44px;
+      border: 1px solid #fecaca;
+      border-radius: 12px;
+      padding: 0 12px;
+      font-size: 15px;
+      margin-bottom: 8px;
+      font-family: inherit;
+    }
+
     .btn,
     .nav-btn,
     .client-go {
@@ -1140,6 +1318,10 @@ if (isset($_GET['ajax']) && (string)$_GET['ajax'] === 'repartos') {
       text-decoration: none;
       background: #fff;
       color: var(--text);
+      border-radius: 12px;
+      border: 1.5px solid var(--border);
+      font-family: inherit;
+      font-size: 14px;
     }
 
     .btn-deliver {
@@ -1161,9 +1343,9 @@ if (isset($_GET['ajax']) && (string)$_GET['ajax'] === 'repartos') {
     }
 
     .btn-fail {
-      background: #fff;
-      border-color: var(--red);
-      color: var(--red);
+      background: #dc2626;
+      border-color: #b91c1c;
+      color: #fff;
     }
 
     .cta-box,
@@ -1188,7 +1370,8 @@ if (isset($_GET['ajax']) && (string)$_GET['ajax'] === 'repartos') {
       margin-bottom: 6px;
     }
 
-    .cash-box .cash-hint {
+    .cash-box .cash-hint,
+    .cta-box .cash-hint {
       font-size: 13px;
       color: var(--muted);
       margin: -4px 0 10px;
@@ -1232,21 +1415,13 @@ if (isset($_GET['ajax']) && (string)$_GET['ajax'] === 'repartos') {
     }
 
     .fail-box {
-      margin-top: 10px;
-      background: #fff5f5;
-      border: 1px solid #fecaca;
-      border-radius: 12px;
-      padding: 12px;
+      display: none;
     }
 
-    .fail-box input[type="text"] {
-      width: 100%;
-      min-height: 44px;
-      border: 1px solid #fecaca;
-      border-radius: 12px;
-      padding: 0 12px;
-      font-size: 15px;
-      margin-bottom: 8px;
+    .tel-link {
+      color: var(--blue);
+      text-decoration: none;
+      font-weight: 800;
     }
 
     .live-status {
@@ -1305,6 +1480,192 @@ if (isset($_GET['ajax']) && (string)$_GET['ajax'] === 'repartos') {
     .reparto-toast.show {
       transform: translateX(-50%) translateY(0);
       opacity: 1;
+    }
+
+    .rmodal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      z-index: 80;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .rmodal-backdrop.open {
+      display: flex;
+    }
+
+    .rmodal {
+      width: 100%;
+      max-width: 420px;
+      max-height: calc(100vh - 40px);
+      overflow: auto;
+      background: #fff;
+      border-radius: 18px;
+      box-shadow: 0 18px 50px rgba(15, 23, 42, 0.35);
+      animation: rmodalIn .18s ease-out;
+    }
+
+    @keyframes rmodalIn {
+      from { transform: translateY(10px) scale(0.98); opacity: 0; }
+      to { transform: translateY(0) scale(1); opacity: 1; }
+    }
+
+    .rmodal-head {
+      padding: 16px 16px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .rmodal-head h3 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 800;
+    }
+
+    .rmodal-head .sub {
+      margin-top: 4px;
+      font-size: 13px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .rmodal-body {
+      padding: 14px 16px 8px;
+    }
+
+    .rmodal-amount {
+      font-size: 28px;
+      font-weight: 900;
+      line-height: 1.1;
+      margin: 8px 0 10px;
+    }
+
+    .rmodal-amount.cash { color: #1d4ed8; }
+    .rmodal-amount.cc { color: #6f42c1; }
+
+    .rmodal-msg {
+      font-size: 14px;
+      line-height: 1.45;
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .rmodal-msg strong { font-weight: 800; }
+
+    .rmodal-hint {
+      margin-top: 10px;
+      font-size: 13px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .rmodal-saldo {
+      display: none;
+      margin-top: 14px;
+      padding: 12px;
+      border-radius: 12px;
+      background: #f3e8ff;
+      border: 1px solid #e9d5ff;
+    }
+
+    .rmodal-saldo.show {
+      display: block;
+    }
+
+    .rmodal-saldo .saldo-title {
+      font-size: 13px;
+      font-weight: 800;
+      color: #5a32a3;
+      margin-bottom: 6px;
+    }
+
+    .rmodal-saldo .saldo-deuda {
+      font-size: 16px;
+      font-weight: 900;
+      color: #b42318;
+      margin-bottom: 8px;
+    }
+
+    .rmodal-saldo .saldo-toggle {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      width: 100%;
+      min-height: 54px;
+      margin: 0 0 10px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      border: 2px solid #c4b5fd;
+      background: #fff;
+      color: #5b21b6;
+      font-size: 15px;
+      font-weight: 800;
+      line-height: 1.25;
+      text-align: center;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      touch-action: manipulation;
+    }
+
+    .rmodal-saldo .saldo-toggle i {
+      font-size: 18px;
+      flex: 0 0 auto;
+    }
+
+    .rmodal-saldo .saldo-toggle.on {
+      border-color: #7c3aed;
+      background: #7c3aed;
+      color: #fff;
+      box-shadow: 0 6px 16px rgba(124, 58, 237, 0.28);
+    }
+
+    .rmodal-saldo .saldo-toggle:disabled,
+    .rmodal-saldo .saldo-toggle.locked {
+      opacity: 0.95;
+      cursor: default;
+      pointer-events: none;
+    }
+
+    .rmodal-saldo .saldo-toggle.hidden {
+      display: none;
+    }
+
+    .rmodal-saldo .saldo-monto-wrap {
+      display: none;
+    }
+
+    .rmodal-saldo .saldo-monto-wrap.show {
+      display: block;
+    }
+
+    .rmodal-saldo input[type="number"] {
+      width: 100%;
+      min-height: 46px;
+      border: 1px solid #c4b5fd;
+      border-radius: 12px;
+      padding: 0 12px;
+      font-size: 16px;
+      font-weight: 800;
+    }
+
+    .rmodal-actions {
+      display: grid;
+      gap: 8px;
+      padding: 12px 16px 16px;
+    }
+
+    .rmodal-actions .btn {
+      width: 100%;
+    }
+
+    .btn-modal-cancel {
+      background: #fff;
+      border-color: var(--border);
+      color: var(--text);
     }
 
     .empty {
@@ -1599,7 +1960,9 @@ if (isset($_GET['ajax']) && (string)$_GET['ajax'] === 'repartos') {
                     <h2 class="delivery-title"><?=htmlspecialchars($clienteNombre)?></h2>
                     <div class="delivery-subtitle">
                       <?=htmlspecialchars($ventaLabel)?> · <?=date('d/m H:i', strtotime($reparto['fecha']))?>
-                      <?php if ($telefonoCliente !== '') { ?> · Tel: <?=htmlspecialchars($telefonoCliente)?><?php } ?>
+                      <?php if ($telefonoCliente !== '') { ?>
+                        · <a class="tel-link" href="tel:<?=htmlspecialchars(preg_replace('/\s+/', '', $telefonoCliente), ENT_QUOTES)?>"><i class="fas fa-phone"></i> <?=htmlspecialchars($telefonoCliente)?></a>
+                      <?php } ?>
                     </div>
                   </div>
                   <span class="pill <?=$esCuentaCorriente ? 'account' : 'cash'?>"><i class="fas <?=$esCuentaCorriente ? 'fa-file-invoice-dollar' : 'fa-hand-holding-usd'?>"></i> <?=$esCuentaCorriente ? 'Cuenta corriente' : 'Cobrar en efectivo'?></span>
@@ -1629,7 +1992,15 @@ if (isset($_GET['ajax']) && (string)$_GET['ajax'] === 'repartos') {
                   </div>
                 </div>
 
-                <div class="delivery-address"><i class="fas fa-map-marker-alt" style="color:var(--red);"></i> <span><?=htmlspecialchars($direccionEntrega !== '' ? $direccionEntrega : 'Sin dirección cargada')?></span></div>
+                <?php if ($direccionEntrega !== '') { ?>
+                  <button type="button" class="delivery-address tap" onclick="abrirGoogleMapsDirect('<?=htmlspecialchars($direccionEntrega, ENT_QUOTES)?>');">
+                    <i class="fas fa-map-marker-alt addr-ico"></i>
+                    <span><?=htmlspecialchars($direccionEntrega)?></span>
+                    <span class="addr-go"><i class="fas fa-directions"></i> Ir</span>
+                  </button>
+                <?php } else { ?>
+                  <div class="delivery-address"><i class="fas fa-map-marker-alt addr-ico"></i> <span>Sin dirección cargada</span></div>
+                <?php } ?>
 
                 <?php if (!empty($reparto['detalle'])) { ?>
                   <div class="detail-list">
@@ -1658,68 +2029,83 @@ if (isset($_GET['ajax']) && (string)$_GET['ajax'] === 'repartos') {
                   <div class="delivery-note"><strong>Nota:</strong> <?=htmlspecialchars($notaEntrega)?></div>
                 <?php } ?>
 
-                <div class="action-row">
-                  <?php if ($direccionEntrega !== '') { ?>
-                    <button type="button" class="nav-btn" onclick="abrirGoogleMapsDirect('<?=htmlspecialchars($direccionEntrega, ENT_QUOTES)?>');"><i class="fas fa-directions"></i> Ir a la entrega</button>
-                  <?php } ?>
-
+                <div class="delivery-actions">
                   <?php if (!$yaEntregado) { ?>
-                    <form method="post" class="action-form" onsubmit="return confirmarEntrega(this);" data-forma="<?=htmlspecialchars($formaCobro, ENT_QUOTES)?>" data-monto="<?=number_format($cobroPendiente ? floatval($reparto['monto_cobrar']) : 0, 2, '.', '')?>">
-                      <input type="hidden" name="accion_reparto" value="marcar_entregado">
-                      <input type="hidden" name="idVentaConductor" value="<?=intval($reparto['idVentaConductor'])?>">
-                      <input type="hidden" name="idVehiculoEntrega" value="<?=intval($reparto['idVehiculo'] ?? 0)?>">
-                      <button type="submit" class="btn btn-deliver"><i class="fas fa-check-circle"></i> Entregado</button>
-                    </form>
+                    <button type="button"
+                      class="btn btn-deliver btn-primary-action"
+                      onclick='abrirModalCierreVenta(<?=json_encode([
+                        'id' => intval($reparto['idVentaConductor']),
+                        'idVehiculo' => intval($reparto['idVehiculo'] ?? 0),
+                        'cliente' => $clienteNombre,
+                        'venta' => $ventaLabel,
+                        'forma' => $formaCobro,
+                        'monto' => round($esCuentaCorriente ? 0 : floatval($reparto['monto_cobrar']), 2),
+                        'total' => round(floatval($reparto['total'] ?? 0), 2),
+                        'puedeCobrarCta' => !empty($puedeCobrarCtaCte),
+                        'saldoCta' => round($saldoCtaCteCliente, 2),
+                      ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP)?>)'>
+                      <i class="fas fa-check-circle"></i>
+                      <?=$esCuentaCorriente ? 'Cerrar entrega' : ($cobroPendiente ? 'Cobrar y cerrar' : 'Cerrar entrega')?>
+                    </button>
+                    <div class="delivery-actions-sec <?=$direccionEntrega === '' ? 'one' : ''?>">
+                      <?php if ($direccionEntrega !== '') { ?>
+                        <button type="button" class="btn-nav" onclick="abrirGoogleMapsDirect('<?=htmlspecialchars($direccionEntrega, ENT_QUOTES)?>');">
+                          <i class="fas fa-directions"></i> Cómo llegar
+                        </button>
+                      <?php } ?>
+                      <?php if ($puedeMarcarNoEntrega) { ?>
+                        <button type="button" class="btn-fail-soft" data-fail-toggle="fail-<?=intval($reparto['idVentaConductor'])?>" onclick="toggleFailPanel(this)">
+                          <i class="fas fa-times-circle"></i> No entregué
+                        </button>
+                      <?php } ?>
+                    </div>
+                    <?php if ($puedeMarcarNoEntrega) { ?>
+                      <div class="fail-panel" id="fail-<?=intval($reparto['idVentaConductor'])?>">
+                        <div class="fail-label">Motivo de no entrega</div>
+                        <form method="post" onsubmit="return confirmarNoEntrega(this);">
+                          <input type="hidden" name="accion_reparto" value="marcar_no_entregado">
+                          <input type="hidden" name="idVentaConductor" value="<?=intval($reparto['idVentaConductor'])?>">
+                          <input type="hidden" name="idVehiculoEntrega" value="<?=intval($reparto['idVehiculo'] ?? 0)?>">
+                          <input type="text" name="motivo_no_entrega" maxlength="255" placeholder="Ej. no estaba, cerrado, rechazo" required>
+                          <button type="submit" class="btn btn-fail"><i class="fas fa-exclamation-triangle"></i> Confirmar no entrega</button>
+                        </form>
+                      </div>
+                    <?php } ?>
+                  <?php } elseif ($cobroPendiente) { ?>
+                    <button type="button"
+                      class="btn btn-charge btn-primary-action"
+                      onclick='abrirModalCierreVenta(<?=json_encode([
+                        'id' => intval($reparto['idVentaConductor']),
+                        'idVehiculo' => intval($reparto['idVehiculo'] ?? 0),
+                        'cliente' => $clienteNombre,
+                        'venta' => $ventaLabel,
+                        'forma' => 'efectivo',
+                        'monto' => round(floatval($reparto['monto_cobrar']), 2),
+                        'total' => round(floatval($reparto['total'] ?? 0), 2),
+                        'soloCobro' => true,
+                      ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP)?>)'>
+                      <i class="fas fa-hand-holding-usd"></i> Cobrar efectivo $<?=number_format(floatval($reparto['monto_cobrar']), 0, '.', ',')?>
+                    </button>
                   <?php } ?>
                 </div>
 
-                <?php if ($cobroPendiente) { ?>
-                  <div class="cash-box">
-                    <div class="meta-label">Cobro en efectivo</div>
-                    <div class="cta-saldo debe">Debés cobrar $<?=number_format(floatval($reparto['monto_cobrar']), 2, '.', ',')?></div>
-                    <div class="cash-hint">Pedile el efectivo al cliente. Queda en tu caja para rendir.</div>
-                    <form method="post" onsubmit="return confirmarCobroEfectivo(this);" data-monto="<?=number_format(floatval($reparto['monto_cobrar']), 2, '.', '')?>">
-                      <input type="hidden" name="accion_reparto" value="marcar_cobrado">
-                      <input type="hidden" name="idVentaConductor" value="<?=intval($reparto['idVentaConductor'])?>">
-                      <input type="hidden" name="idVehiculoEntrega" value="<?=intval($reparto['idVehiculo'] ?? 0)?>">
-                      <button type="submit" class="btn btn-charge"><i class="fas fa-hand-holding-usd"></i> Cobrar efectivo $<?=number_format(floatval($reparto['monto_cobrar']), 0, '.', ',')?></button>
-                    </form>
-                  </div>
-                <?php } ?>
-
-                <?php if ($puedeCobrarCtaCte) { ?>
-                  <div class="cta-box">
-                    <div class="meta-label">Cuenta corriente del cliente</div>
-                    <div class="cta-saldo <?=$saldoCtaCteCliente > 0 ? 'debe' : 'favor'?>">
-                      <?php if ($saldoCtaCteCliente > 0) { ?>
-                        Debe $<?=number_format($saldoCtaCteCliente, 2, '.', ',')?>
-                      <?php } elseif ($saldoCtaCteCliente < 0) { ?>
-                        A favor $<?=number_format(abs($saldoCtaCteCliente), 2, '.', ',')?>
-                      <?php } else { ?>
-                        Saldo $0
-                      <?php } ?>
-                    </div>
-                    <form method="post" onsubmit="return confirmarCobroCtaCte(this);">
-                      <input type="hidden" name="accion_reparto" value="cobrar_cuenta_corriente">
-                      <input type="hidden" name="idVentaConductor" value="<?=intval($reparto['idVentaConductor'])?>">
-                      <input type="hidden" name="idVehiculoEntrega" value="<?=intval($reparto['idVehiculo'] ?? 0)?>">
-                      <div class="cta-row">
-                        <input type="number" name="monto_cta_cte" min="0.01" step="0.01" value="<?=number_format($montoDefaultCta, 2, '.', '')?>" required inputmode="decimal" placeholder="Monto">
-                        <button type="submit" class="btn btn-cta"><i class="fas fa-file-invoice-dollar"></i> Cobrar cta. cte.</button>
-                      </div>
-                    </form>
-                  </div>
-                <?php } ?>
-
-                <?php if ($puedeMarcarNoEntrega) { ?>
-                  <div class="fail-box">
-                    <form method="post" onsubmit="return confirmarNoEntrega(this);">
-                      <input type="hidden" name="accion_reparto" value="marcar_no_entregado">
-                      <input type="hidden" name="idVentaConductor" value="<?=intval($reparto['idVentaConductor'])?>">
-                      <input type="hidden" name="idVehiculoEntrega" value="<?=intval($reparto['idVehiculo'] ?? 0)?>">
-                      <input type="text" name="motivo_no_entrega" maxlength="255" placeholder="Motivo (ej. no estaba, cerrado, rechazo)" required>
-                      <button type="submit" class="btn btn-fail"><i class="fas fa-times-circle"></i> No pude entregar</button>
-                    </form>
+                <?php if ($yaEntregado && $puedeCobrarCtaCte && $saldoCtaCteCliente > 0) { ?>
+                  <div class="delivery-actions" style="border-top:none;padding-top:0;margin-top:8px;">
+                    <button type="button"
+                      class="btn btn-cta btn-primary-action"
+                      onclick='abrirModalCierreVenta(<?=json_encode([
+                        'id' => intval($reparto['idVentaConductor']),
+                        'idVehiculo' => intval($reparto['idVehiculo'] ?? 0),
+                        'cliente' => $clienteNombre,
+                        'venta' => $ventaLabel,
+                        'forma' => 'cuenta_corriente',
+                        'monto' => 0,
+                        'soloSaldo' => true,
+                        'puedeCobrarCta' => true,
+                        'saldoCta' => round($saldoCtaCteCliente, 2),
+                      ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP)?>)'>
+                      <i class="fas fa-file-invoice-dollar"></i> Cobrar saldo cta. cte. $<?=number_format($saldoCtaCteCliente, 0, '.', ',')?>
+                    </button>
                   </div>
                 <?php } ?>
               </article>
@@ -1734,6 +2120,41 @@ if (isset($_GET['ajax']) && (string)$_GET['ajax'] === 'repartos') {
     <footer class="footer"><i class="fas fa-lock"></i> Link seguro para chofer</footer>
   </div>
   <div id="reparto-toast" class="reparto-toast" aria-live="polite"></div>
+
+  <div id="rmodal-backdrop" class="rmodal-backdrop" onclick="if (event.target === this) cerrarModalCierreVenta();">
+    <div class="rmodal" role="dialog" aria-modal="true" aria-labelledby="rmodal-title">
+      <div class="rmodal-head">
+        <h3 id="rmodal-title">Cerrar entrega</h3>
+        <div class="sub" id="rmodal-sub"></div>
+      </div>
+      <div class="rmodal-body">
+        <div class="rmodal-amount" id="rmodal-amount"></div>
+        <div class="rmodal-msg" id="rmodal-msg"></div>
+        <div class="rmodal-hint" id="rmodal-hint"></div>
+        <div class="rmodal-saldo" id="rmodal-saldo">
+          <div class="saldo-title">Saldo de cuenta corriente</div>
+          <div class="saldo-deuda" id="rmodal-saldo-deuda">Debe $0</div>
+          <button type="button" class="saldo-toggle" id="rmodal-saldo-toggle" aria-pressed="false">
+            <i class="fas fa-plus-circle"></i>
+            <span id="rmodal-saldo-toggle-txt">También cobro saldo del cliente</span>
+          </button>
+          <div class="saldo-monto-wrap" id="rmodal-saldo-monto-wrap">
+            <input type="number" id="rmodal-saldo-input" min="0.01" step="0.01" inputmode="decimal" placeholder="Monto a cobrar">
+          </div>
+        </div>
+      </div>
+      <div class="rmodal-actions">
+        <form method="post" id="rmodal-form" onsubmit="return prepararSubmitCierre(this);">
+          <input type="hidden" name="accion_reparto" id="rmodal-accion" value="marcar_entregado">
+          <input type="hidden" name="idVentaConductor" id="rmodal-id" value="">
+          <input type="hidden" name="idVehiculoEntrega" id="rmodal-vehiculo" value="">
+          <input type="hidden" name="monto_cta_cte" id="rmodal-monto-cta" value="">
+          <button type="submit" class="btn" id="rmodal-confirm"><i class="fas fa-check"></i> Confirmar</button>
+        </form>
+        <button type="button" class="btn btn-modal-cancel" onclick="cerrarModalCierreVenta();">Cancelar</button>
+      </div>
+    </div>
+  </div>
 
   <script>
     var REPARTO_POLL = {
@@ -1755,6 +2176,22 @@ if (isset($_GET['ajax']) && (string)$_GET['ajax'] === 'repartos') {
       enCurso: false
     };
 
+    function toggleFailPanel(btn) {
+      var id = btn && btn.getAttribute('data-fail-toggle');
+      if (!id) return;
+      var panel = document.getElementById(id);
+      if (!panel) return;
+      var open = !panel.classList.contains('open');
+      panel.classList.toggle('open', open);
+      btn.classList.toggle('open', open);
+      if (open) {
+        var input = panel.querySelector('input[name="motivo_no_entrega"]');
+        if (input) {
+          setTimeout(function () { input.focus(); }, 50);
+        }
+      }
+    }
+
     function abrirGoogleMapsDirect(direccion) {
       if (!direccion) {
         return;
@@ -1763,40 +2200,243 @@ if (isset($_GET['ajax']) && (string)$_GET['ajax'] === 'repartos') {
       window.open(url, '_blank');
     }
 
-    function confirmarEntrega(form) {
-      var forma = String(form && form.getAttribute('data-forma') ? form.getAttribute('data-forma') : 'efectivo');
-      var monto = parseFloat(String(form && form.getAttribute('data-monto') ? form.getAttribute('data-monto') : '0').replace(',', '.')) || 0;
-      if (forma === 'efectivo' && monto > 0) {
-        return confirm(
-          'Venta en EFECTIVO.\n\n'
-          + 'Tenés que cobrar $' + monto.toFixed(2) + ' al cliente.\n\n'
-          + '¿Confirmás la entrega y el cobro? El efectivo queda en tu caja para rendir.'
-        );
-      }
-      return confirm('¿Confirmás que entregaste el pedido?');
+    function fmtMoneyDec(num) {
+      var n = parseFloat(num || 0) || 0;
+      return n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
 
-    function confirmarCobroEfectivo(form) {
-      var monto = parseFloat(String(form && form.getAttribute('data-monto') ? form.getAttribute('data-monto') : '0').replace(',', '.')) || 0;
-      if (!(monto > 0)) {
-        alert('No hay monto para cobrar');
-        return false;
-      }
-      return confirm(
-        '¿Confirmás cobrar $' + monto.toFixed(2) + ' en efectivo?\n\n'
-        + 'Pedile el dinero al cliente. El efectivo queda en tu caja para rendir.'
-      );
+    function isSaldoToggleOn() {
+      var btn = document.getElementById('rmodal-saldo-toggle');
+      return !!(btn && btn.classList.contains('on'));
     }
 
-    function confirmarCobroCtaCte(form) {
-      var input = form.querySelector('[name="monto_cta_cte"]');
+    function setSaldoToggle(on, opts) {
+      opts = opts || {};
+      var btn = document.getElementById('rmodal-saldo-toggle');
+      var txt = document.getElementById('rmodal-saldo-toggle-txt');
+      var icon = btn ? btn.querySelector('i') : null;
+      var input = document.getElementById('rmodal-saldo-input');
+      if (!btn) return;
+      btn.classList.toggle('on', !!on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      if (opts.locked) {
+        btn.classList.add('locked');
+        btn.disabled = true;
+      } else {
+        btn.classList.remove('locked');
+        btn.disabled = false;
+      }
+      if (opts.hidden) {
+        btn.classList.add('hidden');
+      } else {
+        btn.classList.remove('hidden');
+      }
+      if (txt) {
+        txt.textContent = on
+          ? (opts.onText || 'Sí, también cobro saldo')
+          : (opts.offText || 'También cobro saldo del cliente');
+      }
+      if (icon) {
+        icon.className = on ? 'fas fa-check-circle' : 'fas fa-plus-circle';
+      }
+      if (on && input && !(parseFloat(String(input.value || '0').replace(',', '.')) > 0)) {
+        var maxSaldo = parseFloat(input.dataset.saldoMax || '0') || 0;
+        if (maxSaldo > 0) input.value = maxSaldo.toFixed(2);
+      }
+      if (!on && input && !opts.keepMonto) {
+        input.value = '';
+      }
+      syncSaldoModalUi();
+      if (on && !opts.skipFocus) {
+        if (input) setTimeout(function () { input.focus(); }, 40);
+      }
+    }
+
+    function cerrarModalCierreVenta() {
+      var backdrop = document.getElementById('rmodal-backdrop');
+      if (backdrop) backdrop.classList.remove('open');
+      document.body.style.overflow = '';
+      var wrap = document.getElementById('rmodal-saldo-monto-wrap');
+      var saldoBox = document.getElementById('rmodal-saldo');
+      setSaldoToggle(false, { skipFocus: true });
+      if (wrap) wrap.classList.remove('show');
+      if (saldoBox) saldoBox.classList.remove('show');
+      document.getElementById('rmodal-monto-cta').value = '';
+    }
+
+    function syncSaldoModalUi() {
+      var wrap = document.getElementById('rmodal-saldo-monto-wrap');
+      var confirmBtn = document.getElementById('rmodal-confirm');
+      var input = document.getElementById('rmodal-saldo-input');
+      var accion = String((document.getElementById('rmodal-accion') || {}).value || '');
+      var soloSaldo = accion === 'cobrar_cuenta_corriente';
+      var on = soloSaldo || isSaldoToggleOn();
+      if (wrap) wrap.classList.toggle('show', on);
+      if (on && input) {
+        var monto = parseFloat(String(input.value || '0').replace(',', '.')) || 0;
+        if (confirmBtn) {
+          if (soloSaldo) {
+            confirmBtn.innerHTML = monto > 0
+              ? ('<i class="fas fa-file-invoice-dollar"></i> Confirmar cobro $' + fmtMoneyDec(monto))
+              : '<i class="fas fa-file-invoice-dollar"></i> Confirmar cobro de saldo';
+          } else {
+            confirmBtn.innerHTML = monto > 0
+              ? ('<i class="fas fa-check-circle"></i> Entregar y cobrar $' + fmtMoneyDec(monto))
+              : '<i class="fas fa-check-circle"></i> Entregar y cobrar saldo';
+          }
+        }
+      } else if (confirmBtn && confirmBtn.dataset.baseLabel) {
+        confirmBtn.innerHTML = confirmBtn.dataset.baseLabel;
+      }
+    }
+
+    function prepararSubmitCierre(form) {
+      var accion = String((document.getElementById('rmodal-accion') || {}).value || '');
+      var input = document.getElementById('rmodal-saldo-input');
+      var hidden = document.getElementById('rmodal-monto-cta');
+      var saldoBox = document.getElementById('rmodal-saldo');
+      var quiereSaldo = !!(saldoBox && saldoBox.classList.contains('show') && isSaldoToggleOn());
       var monto = parseFloat(String(input && input.value ? input.value : '0').replace(',', '.')) || 0;
-      if (!(monto > 0)) {
-        alert('Ingresá un monto válido');
-        return false;
+
+      if (accion === 'cobrar_cuenta_corriente') {
+        if (!(monto > 0)) {
+          alert('Ingresá el monto del saldo a cobrar');
+          return false;
+        }
+        if (!confirm('¿Confirmás cobrar $' + monto.toFixed(2) + ' del saldo de cuenta corriente?\nEl efectivo queda en tu caja para rendir.')) {
+          return false;
+        }
+        hidden.value = String(monto);
+        return true;
       }
-      return confirm('¿Confirmás cobrar $' + monto.toFixed(2) + ' de la cuenta corriente? El efectivo queda en caja del chofer para rendir.');
+
+      if (quiereSaldo) {
+        if (!(monto > 0)) {
+          alert('Ingresá el monto del saldo a cobrar, o tocá de nuevo para cancelar');
+          return false;
+        }
+        if (!confirm('¿Confirmás cobrar $' + monto.toFixed(2) + ' del saldo de cuenta corriente?\n\nEso es EFECTIVO aparte de la venta (la venta ya está en cta. cte.).')) {
+          return false;
+        }
+        hidden.value = String(monto);
+      } else {
+        hidden.value = '';
+      }
+      return true;
     }
+
+    function abrirModalCierreVenta(data) {
+      data = data || {};
+      var forma = String(data.forma || 'efectivo');
+      var esCc = forma === 'cuenta_corriente';
+      var monto = parseFloat(data.monto || 0) || 0;
+      var soloCobro = !!data.soloCobro;
+      var soloSaldo = !!data.soloSaldo;
+      var puedeCobrarCta = !!data.puedeCobrarCta;
+      var saldoCta = parseFloat(data.saldoCta || 0) || 0;
+      var cliente = String(data.cliente || 'Cliente');
+      var venta = String(data.venta || '');
+      var id = parseInt(data.id || 0, 10) || 0;
+      var idVeh = parseInt(data.idVehiculo || 0, 10) || 0;
+      if (id <= 0) return;
+
+      var title = document.getElementById('rmodal-title');
+      var sub = document.getElementById('rmodal-sub');
+      var amount = document.getElementById('rmodal-amount');
+      var msg = document.getElementById('rmodal-msg');
+      var hint = document.getElementById('rmodal-hint');
+      var accion = document.getElementById('rmodal-accion');
+      var confirmBtn = document.getElementById('rmodal-confirm');
+      var backdrop = document.getElementById('rmodal-backdrop');
+      var saldoBox = document.getElementById('rmodal-saldo');
+      var saldoDeuda = document.getElementById('rmodal-saldo-deuda');
+      var input = document.getElementById('rmodal-saldo-input');
+      var wrap = document.getElementById('rmodal-saldo-monto-wrap');
+
+      document.getElementById('rmodal-id').value = String(id);
+      document.getElementById('rmodal-vehiculo').value = String(idVeh);
+      document.getElementById('rmodal-monto-cta').value = '';
+      sub.textContent = cliente + (venta ? (' · ' + venta) : '');
+      setSaldoToggle(false, { skipFocus: true });
+      if (wrap) wrap.classList.remove('show');
+      if (saldoBox) saldoBox.classList.remove('show');
+
+      if (soloSaldo) {
+        title.textContent = 'Cobrar saldo · Cuenta corriente';
+        amount.className = 'rmodal-amount cc';
+        amount.textContent = 'Saldo del cliente';
+        msg.innerHTML = 'Cobrá un pago a cuenta del cliente. <strong>No es el cobro de esta venta</strong> (esa ya está en cta. cte.).';
+        hint.textContent = 'El efectivo queda en tu caja para rendir.';
+        accion.value = 'cobrar_cuenta_corriente';
+        confirmBtn.className = 'btn btn-cta';
+        confirmBtn.dataset.baseLabel = '<i class="fas fa-file-invoice-dollar"></i> Confirmar cobro de saldo';
+        confirmBtn.innerHTML = confirmBtn.dataset.baseLabel;
+        if (saldoBox && saldoCta > 0) {
+          saldoBox.classList.add('show');
+          saldoDeuda.textContent = 'Debe $' + fmtMoneyDec(saldoCta);
+          if (input) input.value = saldoCta.toFixed(2);
+          setSaldoToggle(true, {
+            locked: true,
+            hidden: true,
+            skipFocus: true,
+            onText: 'Cobro de saldo'
+          });
+        }
+      } else if (esCc) {
+        title.textContent = 'Cerrar entrega · Cuenta corriente';
+        amount.className = 'rmodal-amount cc';
+        amount.textContent = 'Sin cobro en mano';
+        msg.innerHTML = 'Esta venta ya está cargada en <strong>cuenta corriente</strong>. Entregá la mercadería y <strong>no cobrés efectivo por esta venta</strong>.';
+        hint.textContent = '';
+        accion.value = 'marcar_entregado';
+        confirmBtn.className = 'btn btn-cta';
+        confirmBtn.dataset.baseLabel = '<i class="fas fa-check-circle"></i> Confirmar entrega';
+        confirmBtn.innerHTML = confirmBtn.dataset.baseLabel;
+        if (saldoBox && puedeCobrarCta && saldoCta > 0) {
+          saldoBox.classList.add('show');
+          saldoDeuda.textContent = 'Debe $' + fmtMoneyDec(saldoCta);
+          if (input) {
+            input.value = '';
+            input.placeholder = 'Monto a cobrar (debe $' + fmtMoneyDec(saldoCta) + ')';
+            input.dataset.saldoMax = saldoCta.toFixed(2);
+          }
+          setSaldoToggle(false, { skipFocus: true });
+        }
+      } else if (monto > 0) {
+        title.textContent = soloCobro ? 'Cobro en efectivo' : 'Cerrar entrega · Efectivo';
+        amount.className = 'rmodal-amount cash';
+        amount.textContent = '$' + fmtMoneyDec(monto);
+        msg.innerHTML = soloCobro
+          ? 'Pedile <strong>$' + escHtml(fmtMoneyDec(monto)) + '</strong> al cliente y confirmá el cobro.'
+          : 'Tenés que cobrar <strong>$' + escHtml(fmtMoneyDec(monto)) + '</strong> al cliente al entregar.';
+        hint.textContent = 'El efectivo queda en tu caja para rendir con el cajero.';
+        accion.value = soloCobro ? 'marcar_cobrado' : 'marcar_entregado';
+        confirmBtn.className = 'btn btn-charge';
+        confirmBtn.dataset.baseLabel = soloCobro
+          ? '<i class="fas fa-hand-holding-usd"></i> Confirmar cobro'
+          : '<i class="fas fa-hand-holding-usd"></i> Cobré y entregué';
+        confirmBtn.innerHTML = confirmBtn.dataset.baseLabel;
+      } else {
+        title.textContent = 'Cerrar entrega';
+        amount.className = 'rmodal-amount';
+        amount.textContent = 'Sin cobro pendiente';
+        msg.innerHTML = 'Confirmá que entregaste el pedido. Esta venta no tiene monto para cobrar en mano.';
+        hint.textContent = '';
+        accion.value = 'marcar_entregado';
+        confirmBtn.className = 'btn btn-deliver';
+        confirmBtn.dataset.baseLabel = '<i class="fas fa-check-circle"></i> Confirmar entrega';
+        confirmBtn.innerHTML = confirmBtn.dataset.baseLabel;
+      }
+
+      backdrop.classList.add('open');
+      document.body.style.overflow = 'hidden';
+    }
+
+    document.getElementById('rmodal-saldo-toggle').addEventListener('click', function () {
+      if (this.disabled || this.classList.contains('locked')) return;
+      setSaldoToggle(!isSaldoToggleOn());
+    });
+    document.getElementById('rmodal-saldo-input').addEventListener('input', syncSaldoModalUi);
 
     function confirmarNoEntrega(form) {
       var input = form.querySelector('[name="motivo_no_entrega"]');
@@ -1807,6 +2447,10 @@ if (isset($_GET['ajax']) && (string)$_GET['ajax'] === 'repartos') {
       }
       return confirm('¿Confirmás que no pudiste entregar?\nMotivo: ' + motivo + '\n\nQuedará pendiente en la rendición con el cajero para devolver stock y cuenta corriente.');
     }
+
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape') cerrarModalCierreVenta();
+    });
 
     function escHtml(str) {
       return String(str == null ? '' : str)
@@ -1898,7 +2542,6 @@ if (isset($_GET['ajax']) && (string)$_GET['ajax'] === 'repartos') {
       var puedeCta = !!item.puede_cobrar_cta_cte;
       var puedeNoEntrega = !yaEnt && !yaCob;
       var saldo = parseFloat(item.cliente_saldo_cta_cte || 0) || 0;
-      var montoDefault = saldo > 0 ? saldo : 0;
       var nro = parseInt(item.numero_venta_balmanz || 0, 10) || 0;
       var ventaLabel = nro > 0 ? ('Venta N° ' + nro) : ('Venta ' + String(item.venta_id_balmanz || '').trim());
       var tel = String(item.telefono_cliente || '').trim();
@@ -1910,7 +2553,9 @@ if (isset($_GET['ajax']) && (string)$_GET['ajax'] === 'repartos') {
       var html = '<article class="delivery" data-id="' + id + '">';
       html += '<div class="delivery-top"><div><h2 class="delivery-title">' + escHtml(item.cliente || 'Cliente') + '</h2>';
       html += '<div class="delivery-subtitle">' + escHtml(ventaLabel) + ' · ' + fmtFechaCorta(item.fecha);
-      if (tel) html += ' · Tel: ' + escHtml(tel);
+      if (tel) {
+        html += ' · <a class="tel-link" href="tel:' + escAttr(tel.replace(/\s+/g, '')) + '"><i class="fas fa-phone"></i> ' + escHtml(tel) + '</a>';
+      }
       html += '</div></div>';
       html += '<span class="pill ' + (esCc ? 'account' : 'cash') + '"><i class="fas ' + (esCc ? 'fa-file-invoice-dollar' : 'fa-hand-holding-usd') + '"></i> '
         + (esCc ? 'Cuenta corriente' : 'Cobrar en efectivo') + '</span></div>';
@@ -1935,8 +2580,13 @@ if (isset($_GET['ajax']) && (string)$_GET['ajax'] === 'repartos') {
         + (esCc ? 'Cobro chofer' : 'Cobrar en entrega') + '</div><strong>$'
         + escHtml(fmtMoney(esCc ? 0 : montoCobrar)) + '</strong></div></div>';
 
-      html += '<div class="delivery-address"><i class="fas fa-map-marker-alt" style="color:var(--red);"></i> <span>'
-        + escHtml(dir || 'Sin dirección cargada') + '</span></div>';
+      if (dir) {
+        html += '<button type="button" class="delivery-address tap" onclick="abrirGoogleMapsDirect(' + JSON.stringify(dir) + ');">'
+          + '<i class="fas fa-map-marker-alt addr-ico"></i><span>' + escHtml(dir) + '</span>'
+          + '<span class="addr-go"><i class="fas fa-directions"></i> Ir</span></button>';
+      } else {
+        html += '<div class="delivery-address"><i class="fas fa-map-marker-alt addr-ico"></i> <span>Sin dirección cargada</span></div>';
+      }
 
       html += renderDetalle(item.detalle);
 
@@ -1944,56 +2594,79 @@ if (isset($_GET['ajax']) && (string)$_GET['ajax'] === 'repartos') {
         html += '<div class="delivery-note"><strong>Nota:</strong> ' + escHtml(nota) + '</div>';
       }
 
-      html += '<div class="action-row">';
-      if (dir) {
-        html += '<button type="button" class="nav-btn" onclick="abrirGoogleMapsDirect(' + JSON.stringify(dir) + ');"><i class="fas fa-directions"></i> Ir a la entrega</button>';
-      }
+      html += '<div class="delivery-actions">';
       if (!yaEnt) {
-        html += '<form method="post" class="action-form" onsubmit="return confirmarEntrega(this);" data-forma="'
-          + escAttr(forma) + '" data-monto="' + escAttr((cobroPendiente ? montoCobrar : 0).toFixed(2)) + '">'
-          + '<input type="hidden" name="accion_reparto" value="marcar_entregado">'
-          + '<input type="hidden" name="idVentaConductor" value="' + id + '">'
-          + '<input type="hidden" name="idVehiculoEntrega" value="' + idVeh + '">'
-          + '<button type="submit" class="btn btn-deliver"><i class="fas fa-check-circle"></i> Entregado</button></form>';
+        var payloadCierre = {
+          id: id,
+          idVehiculo: idVeh,
+          cliente: item.cliente || 'Cliente',
+          venta: ventaLabel,
+          forma: forma,
+          monto: esCc ? 0 : montoCobrar,
+          total: parseFloat(item.total || 0) || 0,
+          puedeCobrarCta: puedeCta,
+          saldoCta: Math.round(saldo * 100) / 100
+        };
+        var labelCierre = esCc ? 'Cerrar entrega' : (cobroPendiente ? 'Cobrar y cerrar' : 'Cerrar entrega');
+        html += '<button type="button" class="btn btn-deliver btn-primary-action" data-cierre="'
+          + escAttr(JSON.stringify(payloadCierre))
+          + '" onclick="abrirModalCierreVenta(JSON.parse(this.getAttribute(\'data-cierre\')))">'
+          + '<i class="fas fa-check-circle"></i> ' + escHtml(labelCierre) + '</button>';
+        html += '<div class="delivery-actions-sec' + (dir ? '' : ' one') + '">';
+        if (dir) {
+          html += '<button type="button" class="btn-nav" onclick="abrirGoogleMapsDirect(' + JSON.stringify(dir) + ');">'
+            + '<i class="fas fa-directions"></i> Cómo llegar</button>';
+        }
+        if (puedeNoEntrega) {
+          html += '<button type="button" class="btn-fail-soft" data-fail-toggle="fail-' + id + '" onclick="toggleFailPanel(this)">'
+            + '<i class="fas fa-times-circle"></i> No entregué</button>';
+        }
+        html += '</div>';
+        if (puedeNoEntrega) {
+          html += '<div class="fail-panel" id="fail-' + id + '"><div class="fail-label">Motivo de no entrega</div>'
+            + '<form method="post" onsubmit="return confirmarNoEntrega(this);">'
+            + '<input type="hidden" name="accion_reparto" value="marcar_no_entregado">'
+            + '<input type="hidden" name="idVentaConductor" value="' + id + '">'
+            + '<input type="hidden" name="idVehiculoEntrega" value="' + idVeh + '">'
+            + '<input type="text" name="motivo_no_entrega" maxlength="255" placeholder="Ej. no estaba, cerrado, rechazo" required>'
+            + '<button type="submit" class="btn btn-fail"><i class="fas fa-exclamation-triangle"></i> Confirmar no entrega</button></form></div>';
+        }
+      } else if (cobroPendiente) {
+        var payloadCobro = {
+          id: id,
+          idVehiculo: idVeh,
+          cliente: item.cliente || 'Cliente',
+          venta: ventaLabel,
+          forma: 'efectivo',
+          monto: montoCobrar,
+          total: parseFloat(item.total || 0) || 0,
+          soloCobro: true
+        };
+        html += '<button type="button" class="btn btn-charge btn-primary-action" data-cierre="'
+          + escAttr(JSON.stringify(payloadCobro))
+          + '" onclick="abrirModalCierreVenta(JSON.parse(this.getAttribute(\'data-cierre\')))">'
+          + '<i class="fas fa-hand-holding-usd"></i> Cobrar efectivo $' + escHtml(fmtMoney(montoCobrar)) + '</button>';
       }
       html += '</div>';
 
-      if (cobroPendiente) {
-        html += '<div class="cash-box"><div class="meta-label">Cobro en efectivo</div>'
-          + '<div class="cta-saldo debe">Debés cobrar $' + escHtml(montoCobrar.toFixed(2)) + '</div>'
-          + '<div class="cash-hint">Pedile el efectivo al cliente. Queda en tu caja para rendir.</div>'
-          + '<form method="post" onsubmit="return confirmarCobroEfectivo(this);" data-monto="'
-          + escAttr(montoCobrar.toFixed(2)) + '">'
-          + '<input type="hidden" name="accion_reparto" value="marcar_cobrado">'
-          + '<input type="hidden" name="idVentaConductor" value="' + id + '">'
-          + '<input type="hidden" name="idVehiculoEntrega" value="' + idVeh + '">'
-          + '<button type="submit" class="btn btn-charge"><i class="fas fa-hand-holding-usd"></i> Cobrar efectivo $'
-          + escHtml(fmtMoney(montoCobrar)) + '</button></form></div>';
-      }
-
-      if (puedeCta) {
-        var saldoCls = saldo > 0 ? 'debe' : (saldo < 0 ? 'favor' : '');
-        var saldoTxt = saldo > 0
-          ? ('Debe $' + fmtMoney(saldo))
-          : (saldo < 0 ? ('A favor $' + fmtMoney(Math.abs(saldo))) : 'Saldo $0');
-        html += '<div class="cta-box"><div class="meta-label">Cuenta corriente del cliente</div>'
-          + '<div class="cta-saldo ' + saldoCls + '">' + escHtml(saldoTxt) + '</div>'
-          + '<form method="post" onsubmit="return confirmarCobroCtaCte(this);">'
-          + '<input type="hidden" name="accion_reparto" value="cobrar_cuenta_corriente">'
-          + '<input type="hidden" name="idVentaConductor" value="' + id + '">'
-          + '<input type="hidden" name="idVehiculoEntrega" value="' + idVeh + '">'
-          + '<div class="cta-row"><input type="number" name="monto_cta_cte" min="0.01" step="0.01" value="'
-          + escAttr(montoDefault.toFixed(2)) + '" required inputmode="decimal" placeholder="Monto">'
-          + '<button type="submit" class="btn btn-cta"><i class="fas fa-file-invoice-dollar"></i> Cobrar cta. cte.</button></div></form></div>';
-      }
-
-      if (puedeNoEntrega) {
-        html += '<div class="fail-box"><form method="post" onsubmit="return confirmarNoEntrega(this);">'
-          + '<input type="hidden" name="accion_reparto" value="marcar_no_entregado">'
-          + '<input type="hidden" name="idVentaConductor" value="' + id + '">'
-          + '<input type="hidden" name="idVehiculoEntrega" value="' + idVeh + '">'
-          + '<input type="text" name="motivo_no_entrega" maxlength="255" placeholder="Motivo (ej. no estaba, cerrado, rechazo)" required>'
-          + '<button type="submit" class="btn btn-fail"><i class="fas fa-times-circle"></i> No pude entregar</button></form></div>';
+      if (yaEnt && puedeCta && saldo > 0) {
+        var payloadSaldo = {
+          id: id,
+          idVehiculo: idVeh,
+          cliente: item.cliente || 'Cliente',
+          venta: ventaLabel,
+          forma: 'cuenta_corriente',
+          monto: 0,
+          soloSaldo: true,
+          puedeCobrarCta: true,
+          saldoCta: Math.round(saldo * 100) / 100
+        };
+        html += '<div class="delivery-actions" style="border-top:none;padding-top:0;margin-top:8px;">'
+          + '<button type="button" class="btn btn-cta btn-primary-action" data-cierre="'
+          + escAttr(JSON.stringify(payloadSaldo))
+          + '" onclick="abrirModalCierreVenta(JSON.parse(this.getAttribute(\'data-cierre\')))">'
+          + '<i class="fas fa-file-invoice-dollar"></i> Cobrar saldo cta. cte. $' + escHtml(fmtMoney(saldo))
+          + '</button></div>';
       }
 
       html += '</article>';

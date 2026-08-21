@@ -9,6 +9,7 @@ $post=getContactoWeb();
 
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST'){
+    $recaptchaActiva = function_exists('appRecaptchaActiva') ? appRecaptchaActiva() : true;
     $email; $comment; $captcha;
 
     if(isset($_POST['email']))
@@ -21,12 +22,20 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST'){
     if(isset($_POST['g-recaptcha-response']))
         $captcha=$_POST['g-recaptcha-response'];
 
-    if(!$captcha){
+        if($recaptchaActiva && !$captcha){
         echo '<h2>Please check the the captcha form.</h2>';
         exit;
     }
 
-    $response = json_decode(file_get_contents("https://www.google.com/recaptcha/api/siteverify?secret=6Ld0NBUqAAAAABLyb4xRSAuGRQcmgmSXV3rIYTRR&response=".$captcha."&remoteip=".$_SERVER['REMOTE_ADDR']), true);
+        $response = ['success' => !$recaptchaActiva];
+        if ($recaptchaActiva) {
+            $verifyUrl = "https://www.google.com/recaptcha/api/siteverify?secret=6Ld0NBUqAAAAABLyb4xRSAuGRQcmgmSXV3rIYTRR&response=".$captcha."&remoteip=".$_SERVER['REMOTE_ADDR'];
+            $verifyResponse = @file_get_contents($verifyUrl);
+            $verifyData = $verifyResponse ? json_decode($verifyResponse, true) : null;
+            if (is_array($verifyData)) {
+                $response = $verifyData;
+            }
+        }
   
     if($response['success'] == false)
     {
@@ -51,6 +60,8 @@ $m="";
 if (isset($_GET['m'])) {
     $m=$_GET['m'];
 }
+
+$recaptchaActiva = function_exists('appRecaptchaActiva') ? appRecaptchaActiva() : true;
 
  ?>
 <?php
@@ -149,10 +160,8 @@ try {
                             
                             </div>
                             <div class="form-group mt-3">
-                                <button type="button" class="btn btn-lg g-recaptcha" style="background:var(--sm-primary); color:var(--sm-primary-contrast); border:none; border-radius:8px; padding:.75rem 1.25rem; font-weight:700;" 
-        data-sitekey="6Ld0NBUqAAAAAD4DQBR6llVd4JJqfU-d0GU72E-g" 
-        data-callback='onSubmit' 
-        data-action='submit'>Enviar</button>
+                                <button type="<?= $recaptchaActiva ? 'button' : 'submit' ?>" class="btn btn-lg<?= $recaptchaActiva ? ' g-recaptcha' : '' ?>" style="background:var(--sm-primary); color:var(--sm-primary-contrast); border:none; border-radius:8px; padding:.75rem 1.25rem; font-weight:700;" 
+        <?= $recaptchaActiva ? 'data-sitekey="6Ld0NBUqAAAAAD4DQBR6llVd4JJqfU-d0GU72E-g" data-callback="onSubmit" data-action="submit"' : '' ?>>Enviar</button>
                             </div>
                         </form>
                         </form>
@@ -183,7 +192,9 @@ try {
    
         
     </div>
+<?php if ($recaptchaActiva): ?>
               <script src="https://www.google.com/recaptcha/api.js"></script>
+<?php endif; ?>
 
     <script>
    function onSubmit(token) {

@@ -13,18 +13,27 @@ $modoInterfazBoot = strtolower((string)(BALMANZ_MODO_INTERFAZ ?? $_SESSION['balm
 $modoInterfazBoot = $modoInterfazBoot === 'neo' ? 'neo' : 'teclado';
 
 $balanzaNumeroBoot = (int)(defined('BALMANZ_BALANZA_NUMERO') ? BALMANZ_BALANZA_NUMERO : 1);
-$balanzaSecundariaDisponibleBoot = defined('BALMANZ_B2_HABILITADA')
-    && (int)BALMANZ_B2_HABILITADA === 1
-    && defined('BALMANZ_PUERTO_SECUNDARIO')
-    && trim((string)BALMANZ_PUERTO_SECUNDARIO) !== '';
-$balanzasDisponiblesBoot = [1];
-if ($balanzaSecundariaDisponibleBoot && $balanzaNumeroBoot > 1 && !in_array($balanzaNumeroBoot, $balanzasDisponiblesBoot, true)) {
-    $balanzasDisponiblesBoot[] = $balanzaNumeroBoot;
+if ($balanzaNumeroBoot < 1) {
+    $balanzaNumeroBoot = 1;
 }
-if ($balanzaSecundariaDisponibleBoot) {
-    $balanzasDisponiblesBoot[] = 2;
+$balanza2HabilitadaBoot = (int)(defined('BALMANZ_BALANZA_2_HABILITADA') ? BALMANZ_BALANZA_2_HABILITADA : 0) === 1;
+$balanzaSecundariaDisponibleBoot = $balanza2HabilitadaBoot && defined('BALMANZ_PUERTO_SECUNDARIO') && trim((string)BALMANZ_PUERTO_SECUNDARIO) !== '';
+$balanza2CacheBoot = $balanza2HabilitadaBoot && is_file(__DIR__ . '/tmp_peso_cache_b2.json');
+
+// Dual hardware (B1+B2) solo si está habilitada la balanza 2.
+if ($balanza2HabilitadaBoot && ($balanzaSecundariaDisponibleBoot || $balanza2CacheBoot)) {
+    $balanzasDisponiblesBoot = [1, 2];
+    if ($balanzaNumeroBoot !== 1 && $balanzaNumeroBoot !== 2) {
+        $balanzaNumeroBoot = 1;
+    }
+} else {
+    $balanzasDisponiblesBoot = [$balanzaNumeroBoot];
 }
 $balanzasDisponiblesBoot = array_values(array_unique(array_map('intval', $balanzasDisponiblesBoot)));
+if (!$balanza2HabilitadaBoot && $balanzaNumeroBoot === 2) {
+    $balanzaNumeroBoot = 1;
+    $balanzasDisponiblesBoot = [1];
+}
 
 // Modo de venta activo para registrar el origen de cada ingreso de stock
 $_modoVentaSession = strtolower(trim((string)($_SESSION['balmanz_modo_venta'] ?? '')));
@@ -37,19 +46,34 @@ $appClassesBoot = 'app sin-vendedor'
     . ($modoVentaBoot === 'mayorista' ? ' modo-mayorista' : ' modo-minorista')
     . ' ingreso-stock-app';
 $headerClassesBoot = 'header sin-vendedor';
+$esModoCocinaBoot = balmanzEsModoPreparacionPedidos();
+$volverUrlBoot = $esModoCocinaBoot ? 'cocina.php' : 'caja.php';
+$volverTituloBoot = $esModoCocinaBoot ? 'Volver a Cocina' : 'Volver a Caja';
+$volverSinClaveBoot = $esModoCocinaBoot;
 $pcIdBoot = defined('PC_ID') ? PC_ID : '';
 $idUsuarioBoot = 1;
 $pesoManualDefaultBoot = (int)(defined('BALMANZ_PESO_MANUAL_DEFAULT') ? BALMANZ_PESO_MANUAL_DEFAULT : 0);
 $claveSupervisorIngresoBoot = defined('BALMANZ_CLAVE_SUPERVISOR_INGRESO') ? (string)BALMANZ_CLAVE_SUPERVISOR_INGRESO : '';
-$nombreEmpresaBoot = defined('BALMANZ_NOMBRE_EMPRESA') ? (string)BALMANZ_NOMBRE_EMPRESA : 'Balmanz';
-$logoUrlBoot = defined('BALMANZ_LOGO_URL') ? (string)BALMANZ_LOGO_URL : '';
+
+$logoUrlBoot = '';
+if (defined('SERVIDOR_URL')) {
+    $parsedServidor = @parse_url(SERVIDOR_URL);
+    if (is_array($parsedServidor) && !empty($parsedServidor['scheme']) && !empty($parsedServidor['host'])) {
+        $basePath = isset($parsedServidor['path']) ? rtrim(str_replace('\\', '/', dirname($parsedServidor['path'])), '/') : '';
+        if ($basePath === '.' || $basePath === DIRECTORY_SEPARATOR) {
+            $basePath = '';
+        }
+        $portPart = isset($parsedServidor['port']) ? (':' . (int)$parsedServidor['port']) : '';
+        $logoUrlBoot = $parsedServidor['scheme'] . '://' . $parsedServidor['host'] . $portPart . $basePath . '/sistema/img/logo.png';
+    }
+}
 ?>
 <!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-    <title>Ingreso de Stock · <?= htmlspecialchars($nombreEmpresaBoot, ENT_QUOTES, 'UTF-8') ?></title>
+    <title>Ingreso de Stock · Balmanz</title>
     <link rel="stylesheet" href="caja.css?v=<?= (int)@filemtime(__DIR__ . '/caja.css') ?>">
     <style>
         /* === INGRESO STOCK: ajustes sobre el layout base de caja.css === */
@@ -135,9 +159,146 @@ $logoUrlBoot = defined('BALMANZ_LOGO_URL') ? (string)BALMANZ_LOGO_URL : '';
             display: flex !important;
             flex-direction: column;
             gap: 8px;
+            min-height: 0;
+            overflow: hidden;
         }
         .ingreso-stock-app #ingresoAccionesLote {
             flex-shrink: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        /* Lista de últimos ingresos: visible entre Ver lote y el teclado */
+        .ingreso-stock-app #carritoVacio {
+            flex: 0 0 auto;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 48px;
+            padding: 10px 12px;
+            border-radius: 12px;
+            border: 1px dashed rgba(201, 162, 39, 0.35);
+            color: #c4b58a;
+            font-size: 13px;
+            font-weight: 700;
+            background: rgba(20, 16, 8, 0.45);
+            text-align: center;
+        }
+        .ingreso-stock-app #carritoContenido {
+            flex: 1 1 auto;
+            min-height: 0;
+            max-height: min(34vh, 320px);
+            display: none;
+            flex-direction: column;
+            gap: 6px;
+            overflow: hidden;
+            border-radius: 12px;
+            border: 1px solid rgba(201, 162, 39, 0.22);
+            background: rgba(15, 12, 6, 0.55);
+            padding: 8px;
+        }
+        .ingreso-stock-app #carritoContenido .carrito-items {
+            flex: 1 1 auto;
+            min-height: 0;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            padding-right: 2px;
+        }
+        .ingreso-stock-app #carritoContenido .carrito-item {
+            position: relative;
+            display: grid;
+            grid-template-columns: 28px minmax(0, 1fr) auto;
+            gap: 8px;
+            align-items: start;
+            padding: 8px 28px 8px 8px;
+            border-radius: 10px;
+            border: 1px solid rgba(201, 162, 39, 0.18);
+            background: rgba(32, 26, 14, 0.9);
+        }
+        .ingreso-stock-app #carritoContenido .item-icono {
+            width: 28px;
+            height: 28px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(201, 162, 39, 0.16);
+            font-size: 14px;
+        }
+        .ingreso-stock-app #carritoContenido .item-detalles {
+            min-width: 0;
+        }
+        .ingreso-stock-app #carritoContenido .item-codigo {
+            font-size: 11px;
+            color: #a8a29e;
+            font-weight: 700;
+        }
+        .ingreso-stock-app #carritoContenido .item-nombre {
+            font-size: 13px;
+            font-weight: 800;
+            color: #f5f0e1;
+            line-height: 1.2;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .ingreso-stock-app #carritoContenido .item-cantidad {
+            font-size: 12px;
+            color: #f5d87a;
+            font-weight: 800;
+            margin-top: 2px;
+        }
+        .ingreso-stock-app #carritoContenido .item-meta {
+            display: none;
+        }
+        .ingreso-stock-app #carritoContenido .item-valores {
+            text-align: right;
+            align-self: center;
+        }
+        .ingreso-stock-app #carritoContenido .item-precio {
+            font-size: 13px;
+            font-weight: 900;
+            color: #fbbf24;
+        }
+        .ingreso-stock-app #carritoContenido .item-subtexto {
+            display: none;
+        }
+        .ingreso-stock-app #carritoContenido .item-remove {
+            position: absolute;
+            top: 4px;
+            right: 4px;
+            width: 24px;
+            height: 24px;
+            border: none;
+            border-radius: 6px;
+            background: rgba(239, 68, 68, 0.2);
+            color: #fca5a5;
+            font-size: 16px;
+            line-height: 1;
+            cursor: pointer;
+        }
+        .ingreso-stock-app #carritoContenido .carrito-resumen {
+            display: flex !important;
+            flex-wrap: wrap;
+            gap: 8px 12px;
+            padding-top: 6px;
+            border-top: 1px solid rgba(201, 162, 39, 0.2);
+            font-size: 12px;
+            color: #d6d3d1;
+        }
+        .ingreso-stock-app #carritoContenido .resumen-row {
+            display: flex;
+            gap: 6px;
+            align-items: baseline;
+        }
+        .ingreso-stock-app #carritoContenido .resumen-label {
+            opacity: 0.75;
+        }
+        .ingreso-stock-app #carritoContenido .resumen-valor {
+            font-weight: 900;
+            color: #f5d87a;
         }
         .ingreso-stock-app .panel-carrito .carrito-keypad-wrap {
             display: grid !important;
@@ -207,6 +368,7 @@ $logoUrlBoot = defined('BALMANZ_LOGO_URL') ? (string)BALMANZ_LOGO_URL : '';
 
         /* Modal lote ingreso */
         #neoModalLoteBody .neo-carrito-modal-list { max-height: 52vh; overflow-y: auto; }
+        #neoModalLoteBody .neo-carrito-modal-item-main { min-width: 0; flex: 1 1 auto; }
         #neoModalLoteResumen {
             display: flex;
             gap: 16px;
@@ -240,12 +402,12 @@ $logoUrlBoot = defined('BALMANZ_LOGO_URL') ? (string)BALMANZ_LOGO_URL : '';
     <div class="<?= htmlspecialchars($headerClassesBoot, ENT_QUOTES, 'UTF-8') ?>">
         <div class="header-top">
             <div class="header-brand">
-                <img src="<?= htmlspecialchars($logoUrlBoot, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($nombreEmpresaBoot, ENT_QUOTES, 'UTF-8') ?>" class="header-brand-logo" onerror="this.style.display='none'">
-                <div class="header-brand-text">Ingreso de Stock · <?= htmlspecialchars($nombreEmpresaBoot, ENT_QUOTES, 'UTF-8') ?></div>
+                <img src="<?= htmlspecialchars($logoUrlBoot, ENT_QUOTES, 'UTF-8') ?>" alt="Frigo 5 de Mayo" class="header-brand-logo" onerror="this.style.display='none'">
+                <div class="header-brand-text">Ingreso de Stock · Frigo5deMayo</div>
             </div>
             <div class="header-tools">
                 <div class="vendedor-actual" id="vendedorActualInfo">Iniciando lote...</div>
-                <button type="button" class="btn-volver-vendedor" onclick="IS.irACajaDesdeIngresoStock()" style="display:inline-flex;">← Volver a Caja</button>
+                <button type="button" class="btn-volver-vendedor" id="btn-volver-app" onclick="IS.irACajaDesdeIngresoStock()" style="display:inline-flex;"><?= htmlspecialchars($esModoCocinaBoot ? '← Volver a Cocina' : '← Volver a Caja', ENT_QUOTES, 'UTF-8') ?></button>
                 <div class="ingreso-stock-badge activo-siempre" id="badgeLoteIngreso">Lote #--</div>
                 <div class="ingreso-stock-badge" id="badgeItemsIngreso" style="background:rgba(99,102,241,.22);color:#a5b4fc;">0 item(s)</div>
                 <div class="header-clock" id="headerClock">--/--/---- --:--:--</div>
@@ -265,6 +427,9 @@ $logoUrlBoot = defined('BALMANZ_LOGO_URL') ? (string)BALMANZ_LOGO_URL : '';
                 <div class="weight-display" id="pesoDisplay">0,000</div>
                 <div class="peso-unidad">kg</div>
                 <div class="stability-indicator leyendo" id="estabilidadDisplay">⏳ Leyendo...</div>
+                <div id="hintEsperaCeroBalanza" style="display:none;margin-top:8px;padding:8px 10px;border-radius:8px;background:rgba(245,158,11,.18);border:1px solid rgba(245,158,11,.45);color:#fcd34d;font-size:13px;font-weight:800;text-align:center;line-height:1.3;">
+                    ⬇ Sacá la mercadería · esperando CERO en balanza
+                </div>
                 <button type="button" class="producto-touch-quick-btn" id="btnPesoManualIngreso" onclick="ejecutarAccionIngresoTouch('peso_manual')">⚖️ Peso manual</button>
             </div>
 
@@ -311,6 +476,17 @@ $logoUrlBoot = defined('BALMANZ_LOGO_URL') ? (string)BALMANZ_LOGO_URL : '';
                 </button>
             </div>
 
+            <!-- Últimos artículos del lote (visible) -->
+            <div id="carritoVacio">Sin ingresos aún</div>
+            <div id="carritoContenido" style="display:none;">
+                <div class="carrito-items" id="carritoItems"></div>
+                <div class="carrito-resumen">
+                    <div class="resumen-row"><span class="resumen-label">Ingresos</span><span class="resumen-valor" id="resumenCantidad">0</span></div>
+                    <div class="resumen-row"><span class="resumen-label">KG</span><span class="resumen-valor" id="resumenKg">0,000</span></div>
+                    <div class="resumen-row"><span class="resumen-label">UN</span><span class="resumen-valor" id="resumenUN">0</span></div>
+                </div>
+            </div>
+
             <!-- Teclado numérico (clases de caja para heredar estilos grandes) -->
             <div class="carrito-keypad-wrap" id="ingresoTouchNumpad">
                 <button type="button" class="carrito-keypad-btn" onclick="presionarTeclaIngresoTouch('7')">7</button>
@@ -329,7 +505,7 @@ $logoUrlBoot = defined('BALMANZ_LOGO_URL') ? (string)BALMANZ_LOGO_URL : '';
                 <button type="button" class="carrito-keypad-btn accion" onclick="presionarTeclaIngresoTouch('00')">00</button>
 
                 <button type="button" class="carrito-keypad-btn" onclick="presionarTeclaIngresoTouch('0')">0</button>
-                <button type="button" class="carrito-keypad-btn" onclick="presionarTeclaIngresoTouch('.')">.</button>
+                <button type="button" class="carrito-keypad-btn" onclick="presionarTeclaIngresoTouch(',')">,</button>
                 <button type="button" class="carrito-keypad-btn accion enter" onclick="presionarTeclaIngresoTouch('enter')">Enter</button>
             </div>
 
@@ -343,24 +519,13 @@ $logoUrlBoot = defined('BALMANZ_LOGO_URL') ? (string)BALMANZ_LOGO_URL : '';
                 </button>
             </div>
 
-            <!-- IDs ocultos que el JS usa internamente -->
-            <div id="carritoVacio" style="display:none;"></div>
-            <div id="carritoContenido" style="display:none;">
-                <div class="carrito-items" id="carritoItems"></div>
-                <div class="carrito-resumen" style="display:none;">
-                    <div class="resumen-row"><span class="resumen-label">Ingresos</span><span class="resumen-valor" id="resumenCantidad">0</span></div>
-                    <div class="resumen-row"><span class="resumen-label">Kilos totales</span><span class="resumen-valor" id="resumenKg">0,000</span></div>
-                    <div class="resumen-row"><span class="resumen-label">Unidades totales</span><span class="resumen-valor" id="resumenUN">0</span></div>
-                </div>
-            </div>
-
         </div>
 
     </div><!-- /contenido -->
 
     <div class="footer-brand">
-        <img src="<?= htmlspecialchars($logoUrlBoot, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($nombreEmpresaBoot, ENT_QUOTES, 'UTF-8') ?>" class="footer-brand-logo" onerror="this.style.display='none'">
-        <span><?= htmlspecialchars($nombreEmpresaBoot, ENT_QUOTES, 'UTF-8') ?> · Ingreso de Stock</span>
+        <img src="<?= htmlspecialchars($logoUrlBoot, ENT_QUOTES, 'UTF-8') ?>" alt="Frigo 5 de Mayo" class="footer-brand-logo" onerror="this.style.display='none'">
+        <span>Frigo5deMayo · Ingreso de Stock</span>
     </div>
 </div>
 
@@ -433,9 +598,12 @@ window.INGRESO_STOCK_BOOT = {
     pcId:          '<?= htmlspecialchars($pcIdBoot, ENT_QUOTES, 'UTF-8') ?>',
     pesoManualDefault: <?= (int)$pesoManualDefaultBoot ?>,
     claveSupervisorIngreso: '<?= htmlspecialchars($claveSupervisorIngresoBoot, ENT_QUOTES, 'UTF-8') ?>',
+    volverUrl: '<?= htmlspecialchars($volverUrlBoot, ENT_QUOTES, 'UTF-8') ?>',
+    volverTitulo: '<?= htmlspecialchars($volverTituloBoot, ENT_QUOTES, 'UTF-8') ?>',
+    volverSinClave: <?= $volverSinClaveBoot ? 'true' : 'false' ?>,
 };
 </script>
 <script src="balmanz_peso_manual_shared.js?v=<?= (int)@filemtime(__DIR__ . '/balmanz_peso_manual_shared.js') ?>"></script>
-<script src="ingreso_stock.js"></script>
+<script src="ingreso_stock.js?v=<?= (int)@filemtime(__DIR__ . '/ingreso_stock.js') ?>"></script>
 </body>
 </html>

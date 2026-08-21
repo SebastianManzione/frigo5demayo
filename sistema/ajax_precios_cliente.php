@@ -31,7 +31,7 @@ if ($accion === 'cargar_producto') {
         );
 
         $clientes = consultarNodata(
-            "SELECT idCliente, nombre FROM clientes ORDER BY nombre ASC"
+            "SELECT idCliente, nombre FROM clientes WHERE COALESCE(activo, 1) = 1 ORDER BY nombre ASC"
         );
 
         $prod = consultar(

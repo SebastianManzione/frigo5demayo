@@ -203,74 +203,85 @@ $totalProveedores = count($proveedoresUniq);
                 </button>
               </div>
             </div>
-            <div class="card-body p-0">
-              <table id="tablaIngresos" class="table table-sm table-bordered table-hover table-striped">
-                <thead class="bg-dark">
-                  <tr>
-                    <th style="width:60px;">#</th>
-                    <th>Fecha</th>
-                    <th>Producto</th>
-                    <th>Depósito / Sucursal</th>
-                    <th style="width:90px;">Cantidad</th>
-                    <th style="width:70px;">Tipo</th>
-                    <th style="width:100px;">Origen</th>
-                    <th>Proveedor</th>
-                    <th style="width:110px;">Precio Costo</th>
-                    <th>Detalle</th>
-                    <th>Operador</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <?php foreach ($ingresos as $ing): ?>
-                    <?php
-                      $tipoUbicacion = (string)($ing['tipoUbicacion'] ?? '');
-                      if ($tipoUbicacion === 'deposito') {
-                          $badgeTipo = '<span class="badge badge-secondary">Depósito</span>';
-                      } elseif ($tipoUbicacion === 'sucursal') {
-                          $badgeTipo = '<span class="badge badge-info">Sucursal</span>';
-                      } else {
-                          $badgeTipo = '<span class="badge badge-dark">Legacy</span>';
-                      }
-                      $badgeStock = ($ing['tipoStock'] === 'pieza')
-                        ? '<span class="badge badge-warning">Pieza</span>'
-                        : '<span class="badge badge-success">Normal</span>';
-                      $precioCosto  = (float)($ing['precioCosto'] ?? 0);
-                      $fechaAlta    = $ing['fechaAlta'] ?? '';
-                      $fechaFmt     = $fechaAlta ? date('d/m/Y H:i', strtotime($fechaAlta)) : '—';
-                      $fuente = $ing['fuente_sistema'] ?? null;
-                      if ($fuente === 'minorista') {
-                          $badgeFuente = '<span class="badge badge-success">Minorista</span>';
-                      } elseif ($fuente === 'mayorista') {
-                          $badgeFuente = '<span class="badge" style="background:#6366f1;color:#fff;">Mayorista</span>';
-                      } else {
-                          $badgeFuente = '<span class="badge badge-secondary">Manual</span>';
-                      }
-                    ?>
+            <div class="card-body">
+              <div class="table-responsive">
+                <table id="tablaIngresos" class="table table-sm table-bordered table-hover table-striped mb-0">
+                  <thead class="bg-dark">
                     <tr>
-                      <td class="text-center">
-                        <span class="badge badge-secondary"><?= (int)$ing['idIngresoStock'] ?></span>
-                      </td>
-                      <td><?= htmlspecialchars($fechaFmt, ENT_QUOTES, 'UTF-8') ?></td>
-                      <td><strong><?= htmlspecialchars($ing['producto'], ENT_QUOTES, 'UTF-8') ?></strong></td>
-                      <td>
-                        <?= $badgeTipo ?>
-                        <?= htmlspecialchars($ing['ubicacion'], ENT_QUOTES, 'UTF-8') ?>
-                      </td>
-                      <td class="text-right">
-                        <?= number_format((float)$ing['cantidad'], 2) ?>
-                      </td>
-                      <td class="text-center"><?= $badgeStock ?></td>
-                      <td class="text-center"><?= $badgeFuente ?></td>
-                      <td><?= htmlspecialchars($ing['proveedorNombre'], ENT_QUOTES, 'UTF-8') ?></td>
-                      <td class="text-right">
-                        <?= $precioCosto > 0 ? '$' . number_format($precioCosto, 2) : '<span class="text-muted">—</span>' ?>
-                      </td>
-                      <td><?= htmlspecialchars($ing['detalle'] ?? '', ENT_QUOTES, 'UTF-8') ?></td>
-                      <td><?= htmlspecialchars($ing['usuarioNombre'], ENT_QUOTES, 'UTF-8') ?></td>
+                      <th style="width:60px;">#</th>
+                      <th>Fecha</th>
+                      <th>Producto</th>
+                      <th>Depósito / Sucursal</th>
+                      <th style="width:90px;">Cantidad</th>
+                      <th style="width:70px;">Tipo</th>
+                      <th style="width:100px;">Origen</th>
+                      <th>Proveedor</th>
+                      <th style="width:110px;">Precio Costo</th>
+                      <th>Detalle</th>
+                      <th>Operador</th>
                     </tr>
-                  <?php endforeach; ?>
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    <?php if (empty($ingresos)): ?>
+                      <tr>
+                        <td colspan="11" class="text-center text-muted py-4">No hay ingresos registrados.</td>
+                      </tr>
+                    <?php else: ?>
+                      <?php foreach ($ingresos as $ing): ?>
+                        <?php
+                          $tipoUbicacion = (string)($ing['tipoUbicacion'] ?? '');
+                          if ($tipoUbicacion === 'deposito') {
+                              $badgeTipo = '<span class="badge badge-secondary">Depósito</span>';
+                          } elseif ($tipoUbicacion === 'sucursal') {
+                              $badgeTipo = '<span class="badge badge-info">Sucursal</span>';
+                          } else {
+                              $badgeTipo = '<span class="badge badge-dark">Legacy</span>';
+                          }
+                          $badgeStock = ($ing['tipoStock'] === 'pieza')
+                            ? '<span class="badge badge-warning">Pieza</span>'
+                            : '<span class="badge badge-success">Normal</span>';
+                          $precioCosto  = (float)($ing['precioCosto'] ?? 0);
+                          $fechaAlta    = $ing['fechaAlta'] ?? '';
+                          $fechaTs      = $fechaAlta ? strtotime($fechaAlta) : 0;
+                          $fechaFmt     = $fechaTs ? date('d/m/Y H:i', $fechaTs) : '—';
+                          $fuente = $ing['fuente_sistema'] ?? null;
+                          if ($fuente === 'minorista') {
+                              $badgeFuente = '<span class="badge badge-success">Minorista</span>';
+                          } elseif ($fuente === 'mayorista') {
+                              $badgeFuente = '<span class="badge" style="background:#6366f1;color:#fff;">Mayorista</span>';
+                          } else {
+                              $badgeFuente = '<span class="badge badge-secondary">Manual</span>';
+                          }
+                          $idIngreso = (int)$ing['idIngresoStock'];
+                          $cantidad  = (float)$ing['cantidad'];
+                        ?>
+                        <tr>
+                          <td class="text-center" data-order="<?= $idIngreso ?>">
+                            <span class="badge badge-secondary"><?= $idIngreso ?></span>
+                          </td>
+                          <td data-order="<?= (int)$fechaTs ?>"><?= htmlspecialchars($fechaFmt, ENT_QUOTES, 'UTF-8') ?></td>
+                          <td><strong><?= htmlspecialchars($ing['producto'], ENT_QUOTES, 'UTF-8') ?></strong></td>
+                          <td>
+                            <?= $badgeTipo ?>
+                            <?= htmlspecialchars($ing['ubicacion'], ENT_QUOTES, 'UTF-8') ?>
+                          </td>
+                          <td class="text-right" data-order="<?= $cantidad ?>">
+                            <?= number_format($cantidad, 2) ?>
+                          </td>
+                          <td class="text-center"><?= $badgeStock ?></td>
+                          <td class="text-center"><?= $badgeFuente ?></td>
+                          <td><?= htmlspecialchars($ing['proveedorNombre'], ENT_QUOTES, 'UTF-8') ?></td>
+                          <td class="text-right" data-order="<?= $precioCosto ?>">
+                            <?= $precioCosto > 0 ? '$' . number_format($precioCosto, 2) : '<span class="text-muted">—</span>' ?>
+                          </td>
+                          <td><?= htmlspecialchars($ing['detalle'] ?? '', ENT_QUOTES, 'UTF-8') ?></td>
+                          <td><?= htmlspecialchars($ing['usuarioNombre'], ENT_QUOTES, 'UTF-8') ?></td>
+                        </tr>
+                      <?php endforeach; ?>
+                    <?php endif; ?>
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         </div>
@@ -280,17 +291,22 @@ $totalProveedores = count($proveedoresUniq);
   </section>
 </div>
 
+<?php include('inc/footer.php'); ?>
+
 <script>
 $(function () {
-  $('#tablaIngresos').DataTable({
-    order: [[0, 'desc']],
-    pageLength: 25,
-    language: {
-      url: '//cdn.datatables.net/plug-ins/1.13.6/i18n/es-ES.json'
-    },
-    columnDefs: [
-      { orderable: false, targets: [] }
-    ]
-  });
+  if ($('#tablaIngresos tbody tr').length && !$('#tablaIngresos tbody td[colspan]').length) {
+    $('#tablaIngresos').DataTable({
+      stateSave: true,
+      order: [[0, 'desc']],
+      pageLength: 25,
+      lengthMenu: [[10, 25, 50, 100, -1], [10, 25, 50, 100, 'Todos']],
+      responsive: true,
+      autoWidth: false,
+      language: {
+        url: 'plugins/datatables-i18n/es-AR.json'
+      }
+    });
+  }
 });
 </script>

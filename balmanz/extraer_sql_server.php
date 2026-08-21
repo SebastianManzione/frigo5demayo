@@ -8,7 +8,7 @@
  * PRE-REQUISITO: instalar extensión PDO_SQLSRV o usar ODBC
  *   1. Restaurar el .bak en SQL Server Express (localhost\SQLEXPRESS)
  *   2. Ajustar $config abajo con nombre de la base restaurada
- *   3. Abrir: http://localhost/sistemaxpollo/balmanz/extraer_sql_server.php
+ *   3. Abrir: http://localhost/balmanz/extraer_sql_server.php
  */
 
 // =====================================================================

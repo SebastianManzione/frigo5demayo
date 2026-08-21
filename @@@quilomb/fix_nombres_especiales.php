@@ -1,6 +1,6 @@
 <?php
-$pdo = new PDO('mysql:host=localhost;dbname=frigo5demayo;charset=utf8','root','');
-$pdo->exec("SET NAMES utf8");
+require_once dirname(__DIR__) . '/config_db_runtime.php';
+$pdo = frigoDbRuntimePdo();
 
 $fixes = [
     530 => 'MARCELO IBAÑEZ',

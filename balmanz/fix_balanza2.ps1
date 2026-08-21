@@ -79,7 +79,7 @@ function Show-Summary {
 
     Write-Step 'Prueba API local B2 (sin fallback remoto)'
     try {
-        $r = Invoke-RestMethod 'http://localhost/sistemaxpollo/balmanz/api_caja.php?action=peso&balanza=2&no_remote_fallback=1'
+        $r = Invoke-RestMethod 'http://localhost/balmanz/api_caja.php?action=peso&balanza=2&no_remote_fallback=1'
         $r | Format-List
     } catch {
         Write-Warning ("Error consultando API B2: " + $_.Exception.Message)

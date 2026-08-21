@@ -159,7 +159,7 @@ $(document).ready(function() {
     "autoWidth": false,
     "stateSave": true, // Guardar estado (filtros, paginación, búsqueda)
     "language": {
-      "url": "//cdn.datatables.net/plug-ins/1.10.24/i18n/Spanish.json"
+      "url": "plugins/datatables-i18n/es-AR.json"
     },
     "order": [[0, "desc"]] // Ordenar por ID descendente (últimas primero)
   });

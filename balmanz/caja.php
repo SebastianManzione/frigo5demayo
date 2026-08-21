@@ -5,6 +5,11 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
 
 require_once __DIR__ . '/config_servidor.php';
 
+if (balmanzEsModoPreparacionPedidos()) {
+    header('Location: cocina.php', true, 302);
+    exit;
+}
+
 $modoInterfazBoot = strtolower((string)(BALMANZ_MODO_INTERFAZ ?? $_SESSION['balmanz_modo_interfaz'] ?? 'teclado'));
 $modoInterfazBoot = $modoInterfazBoot === 'neo' ? 'neo' : 'teclado';
 
@@ -13,22 +18,60 @@ $modoVentaBoot = $modoVentaBoot === 'mayorista' ? 'mayorista' : 'minorista';
 
 $modoBadgeBoot = ($modoVentaBoot === 'mayorista' ? '🔓 ' : '🔒 ') . 'Modo: ' . strtoupper($modoVentaBoot);
 $balanzaNumeroBoot = (int)(defined('BALMANZ_BALANZA_NUMERO') ? BALMANZ_BALANZA_NUMERO : 1);
-$balanzaSecundariaDisponibleBoot = defined('BALMANZ_B2_HABILITADA')
-    && (int)BALMANZ_B2_HABILITADA === 1
-    && defined('BALMANZ_PUERTO_SECUNDARIO')
-    && trim((string)BALMANZ_PUERTO_SECUNDARIO) !== '';
-$balanzasDisponiblesBoot = [1];
-if ($balanzaSecundariaDisponibleBoot && $balanzaNumeroBoot > 1 && !in_array($balanzaNumeroBoot, $balanzasDisponiblesBoot, true)) {
-    $balanzasDisponiblesBoot[] = $balanzaNumeroBoot;
+if ($balanzaNumeroBoot < 1) {
+    $balanzaNumeroBoot = 1;
 }
-if ($balanzaSecundariaDisponibleBoot) {
-    $balanzasDisponiblesBoot[] = 2;
+$balanza2HabilitadaBoot = (int)(defined('BALMANZ_BALANZA_2_HABILITADA') ? BALMANZ_BALANZA_2_HABILITADA : 0) === 1;
+$balanzaSecundariaDisponibleBoot = $balanza2HabilitadaBoot && defined('BALMANZ_PUERTO_SECUNDARIO') && trim((string)BALMANZ_PUERTO_SECUNDARIO) !== '';
+$balanza2CacheBoot = $balanza2HabilitadaBoot && is_file(__DIR__ . '/tmp_peso_cache_b2.json');
+
+// Dual hardware (B1+B2) solo si está habilitada la balanza 2.
+// Si no, esta terminal usa únicamente su balanza_numero (ej. 3).
+if ($balanza2HabilitadaBoot && ($balanzaSecundariaDisponibleBoot || $balanza2CacheBoot)) {
+    $balanzasDisponiblesBoot = [1, 2];
+    if ($balanzaNumeroBoot !== 1 && $balanzaNumeroBoot !== 2) {
+        $balanzaNumeroBoot = 1;
+    }
+} else {
+    $balanzasDisponiblesBoot = [$balanzaNumeroBoot];
 }
 $balanzasDisponiblesBoot = array_values(array_unique(array_map('intval', $balanzasDisponiblesBoot)));
+if (!$balanza2HabilitadaBoot && $balanzaNumeroBoot === 2) {
+    // Config inválida: pedían B2 pero está deshabilitada
+    $balanzaNumeroBoot = 1;
+    $balanzasDisponiblesBoot = [1];
+}
 $pesoManualDefaultBoot = (int)(defined('BALMANZ_PESO_MANUAL_DEFAULT') ? BALMANZ_PESO_MANUAL_DEFAULT : 0);
+$pesoManualModoBoot = defined('BALMANZ_PESO_MANUAL_MODO') ? (string)BALMANZ_PESO_MANUAL_MODO : 'con_clave';
 $claveSupervisorIngresoBoot = defined('BALMANZ_CLAVE_SUPERVISOR_INGRESO') ? (string)BALMANZ_CLAVE_SUPERVISOR_INGRESO : '';
-$nombreEmpresaBoot = defined('BALMANZ_NOMBRE_EMPRESA') ? (string)BALMANZ_NOMBRE_EMPRESA : 'Balmanz';
-$logoUrlBoot = defined('BALMANZ_LOGO_URL') ? (string)BALMANZ_LOGO_URL : '';
+
+$logoUrlBoot = '';
+$instanciaNombreBoot = 'Frigo5deMayo';
+if (defined('SERVIDOR_URL')) {
+    $parsedServidor = @parse_url(SERVIDOR_URL);
+    if (is_array($parsedServidor) && !empty($parsedServidor['scheme']) && !empty($parsedServidor['host'])) {
+        $pathServidor = trim((string)($parsedServidor['path'] ?? ''), '/');
+        if ($pathServidor !== '') {
+            $pathSegmentos = array_values(array_filter(explode('/', $pathServidor), static function ($segmento) {
+                return $segmento !== '';
+            }));
+            if (!empty($pathSegmentos)) {
+                $primerSegmento = (string)$pathSegmentos[0];
+                if ($primerSegmento !== '' && strpos($primerSegmento, '.') === false) {
+                    $instanciaNombreBoot = $primerSegmento;
+                }
+            }
+        } else {
+            $instanciaNombreBoot = (string)$parsedServidor['host'];
+        }
+        $basePath = isset($parsedServidor['path']) ? rtrim(str_replace('\\', '/', dirname($parsedServidor['path'])), '/') : '';
+        if ($basePath === '.' || $basePath === DIRECTORY_SEPARATOR) {
+            $basePath = '';
+        }
+        $portPart = isset($parsedServidor['port']) ? (':' . (int)$parsedServidor['port']) : '';
+        $logoUrlBoot = $parsedServidor['scheme'] . '://' . $parsedServidor['host'] . $portPart . $basePath . '/sistema/img/logo.png';
+    }
+}
 
 $appClassesBoot = 'app sin-vendedor' . ($modoInterfazBoot === 'neo' ? ' neo-mode' : '') . ($modoVentaBoot === 'mayorista' ? ' modo-mayorista' : ' modo-minorista');
 $headerClassesBoot = 'header sin-vendedor';
@@ -38,7 +81,7 @@ $headerClassesBoot = 'header sin-vendedor';
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-    <title>Balmanz Caja | <?= htmlspecialchars($nombreEmpresaBoot, ENT_QUOTES, 'UTF-8') ?></title>
+    <title>Balmanz Caja | <?= htmlspecialchars($instanciaNombreBoot, ENT_QUOTES, 'UTF-8') ?></title>
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="caja.css?v=<?= (int)@filemtime(__DIR__ . '/caja.css') ?>">
     <style>
@@ -98,10 +141,14 @@ $headerClassesBoot = 'header sin-vendedor';
     <div class="<?= htmlspecialchars($headerClassesBoot, ENT_QUOTES, 'UTF-8') ?>">
         <div class="header-top">
             <div class="header-brand">
-                <img src="<?= htmlspecialchars($logoUrlBoot, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($nombreEmpresaBoot, ENT_QUOTES, 'UTF-8') ?>" class="header-brand-logo" onerror="this.style.display='none'">
-                <div class="header-brand-text">Balanza Caja · <?= htmlspecialchars($nombreEmpresaBoot, ENT_QUOTES, 'UTF-8') ?></div>
+                <img src="<?= htmlspecialchars($logoUrlBoot, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($instanciaNombreBoot, ENT_QUOTES, 'UTF-8') ?>" class="header-brand-logo" onerror="this.style.display='none'">
+                <div class="header-brand-text">Balanza Caja · <?= htmlspecialchars($instanciaNombreBoot, ENT_QUOTES, 'UTF-8') ?></div>
             </div>
             <div class="header-tools">
+                <button type="button" class="btn-llamar-cliente-header" id="btnLlamarClienteHeader" onclick="llamarClienteTurnero()" title="Llama el próximo número del rollo en esta balanza">
+                    <span class="btn-llamar-cliente-texto">🔔 Llamar cliente</span>
+                    <span class="btn-llamar-cliente-ultimo" id="btnLlamarClienteUltimo">Último: —</span>
+                </button>
                 <div class="vendedor-actual" id="vendedorActualInfo">Esperando vendedor</div>
                 <button type="button" class="btn-volver-vendedor" id="btnVolverVendedor" onclick="limpiarVendedorActivo()">← Vendedor</button>
                 <button type="button" class="modo-venta-badge" id="modoVentaBadge" title="Cambiar modo de venta (requiere clave admin)"><?= htmlspecialchars($modoBadgeBoot, ENT_QUOTES, 'UTF-8') ?></button>
@@ -119,7 +166,7 @@ $headerClassesBoot = 'header sin-vendedor';
             <!-- Banner esperando vendedor -->
             <div class="banner-esperando activo" id="bannerEsperando">
                 <div class="banner-esperando-emoji">👤</div>
-                <div class="banner-esperando-titulo"><?= htmlspecialchars($nombreEmpresaBoot, ENT_QUOTES, 'UTF-8') ?></div>
+                <div class="banner-esperando-titulo"><?= htmlspecialchars($instanciaNombreBoot, ENT_QUOTES, 'UTF-8') ?></div>
                 <div class="banner-esperando-texto">Ingresá tu código de vendedor y presioná <strong>ENTER</strong> para abrir la caja</div>
                 <div class="banner-esperando-chip">Modo espera activo</div>
             </div>
@@ -169,8 +216,11 @@ $headerClassesBoot = 'header sin-vendedor';
                 <div class="weight-label" id="weightLabel">BALANZA #<?= (int)$balanzaNumeroBoot ?></div>
                 <?php if (count($balanzasDisponiblesBoot) > 1): ?>
                 <div class="weight-balanza-selector" style="display:flex;gap:8px;justify-content:center;margin:6px 0 8px;">
-                    <button type="button" id="btnSelBalanza1" class="producto-touch-quick-btn" style="min-width:120px;">B1 <span id="miniPesoB1">0,000</span></button>
-                    <button type="button" id="btnSelBalanza2" class="producto-touch-quick-btn" style="min-width:120px;">B2 <span id="miniPesoB2">0,000</span></button>
+                    <?php foreach ($balanzasDisponiblesBoot as $nBal): ?>
+                    <button type="button" id="btnSelBalanza<?= (int)$nBal ?>" class="producto-touch-quick-btn" style="min-width:120px;" data-balanza="<?= (int)$nBal ?>">
+                        B<?= (int)$nBal ?> <span id="miniPesoB<?= (int)$nBal ?>">0,000</span>
+                    </button>
+                    <?php endforeach; ?>
                 </div>
                 <?php endif; ?>
                 <div class="weight-display" id="pesoDisplay">0,000</div>
@@ -229,8 +279,8 @@ $headerClassesBoot = 'header sin-vendedor';
             </div>
 
             <div class="neo-brand-stage" id="neoBrandStage">
-                <img src="<?= htmlspecialchars($logoUrlBoot, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($nombreEmpresaBoot, ENT_QUOTES, 'UTF-8') ?>" class="neo-brand-stage-logo" onerror="this.style.display='none'">
-                <div class="neo-brand-stage-title"><?= htmlspecialchars($nombreEmpresaBoot, ENT_QUOTES, 'UTF-8') ?></div>
+                <img src="<?= htmlspecialchars($logoUrlBoot, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($instanciaNombreBoot, ENT_QUOTES, 'UTF-8') ?>" class="neo-brand-stage-logo" onerror="this.style.display='none'">
+                <div class="neo-brand-stage-title"><?= htmlspecialchars($instanciaNombreBoot, ENT_QUOTES, 'UTF-8') ?></div>
                 <div class="neo-brand-stage-sub">Seleccioná vendedor para comenzar. En modo Neo todo el flujo se hace con botones y modales táctiles.</div>
             </div>
 
@@ -340,6 +390,10 @@ $headerClassesBoot = 'header sin-vendedor';
             </div>
 
             <div class="action-buttons action-buttons-neo" id="actionButtonsNeo">
+                <button class="btn-action btn-llamar-cliente" id="btnLlamarClienteNeo" onclick="llamarClienteTurnero()">
+                    🔔 LLAMAR CLIENTE
+                    <span class="btn-llamar-cliente-ultimo-inline" id="btnLlamarClienteUltimoNeo">Último: —</span>
+                </button>
                 <button class="btn-action btn-finalizar" id="btnFinalizarNeo" onclick="finalizarVenta()">
                     ✓ FINALIZAR VENTA
                 </button>
@@ -353,6 +407,8 @@ $headerClassesBoot = 'header sin-vendedor';
 
             <div class="acciones-touch-panel acciones-touch-right" id="accionesTouchPanelRight">
                 <button type="button" class="accion-touch-btn secundario" onclick="ejecutarAccionTouch('volver_vendedores')">Volver a vendedores</button>
+                <button type="button" class="accion-touch-btn turnero" onclick="ejecutarAccionTouch('llamar_cliente')">🔔 Llamar cliente</button>
+                <button type="button" class="accion-touch-btn" onclick="ejecutarAccionTouch('repetir_cliente')">Repetir llamado</button>
                 <button type="button" class="accion-touch-btn" onclick="ejecutarAccionTouch('buscar_producto')">Buscar producto</button>
                 <button type="button" class="accion-touch-btn" onclick="ejecutarAccionTouch('peso_manual')">Peso manual</button>
                 <button type="button" class="accion-touch-btn exito" id="btnConfirmarPesoTouchRight" onclick="ejecutarAccionTouch('confirmar_peso')" style="display:none;">Agregar con balanza</button>
@@ -442,6 +498,10 @@ $headerClassesBoot = 'header sin-vendedor';
                 </div>
                 
                 <div class="action-buttons">
+                    <button class="btn-action btn-llamar-cliente" id="btnLlamarCliente" onclick="llamarClienteTurnero()">
+                        🔔 LLAMAR CLIENTE
+                        <span class="btn-llamar-cliente-ultimo-inline" id="btnLlamarClienteUltimoClassic">Último: —</span>
+                    </button>
                     <button class="btn-action btn-finalizar" id="btnFinalizar" onclick="finalizarVenta()">
                         ✓ FINALIZAR VENTA
                     </button>
@@ -453,8 +513,8 @@ $headerClassesBoot = 'header sin-vendedor';
         </div>
     </div>
     <div class="footer-brand">
-        <img src="<?= htmlspecialchars($logoUrlBoot, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($nombreEmpresaBoot, ENT_QUOTES, 'UTF-8') ?>" class="footer-brand-logo" onerror="this.style.display='none'">
-        <span><?= htmlspecialchars($nombreEmpresaBoot, ENT_QUOTES, 'UTF-8') ?> · Balmanz</span>
+        <img src="<?= htmlspecialchars($logoUrlBoot, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($instanciaNombreBoot, ENT_QUOTES, 'UTF-8') ?>" class="footer-brand-logo" onerror="this.style.display='none'">
+        <span><?= htmlspecialchars($instanciaNombreBoot, ENT_QUOTES, 'UTF-8') ?> · Sistemanz</span>
     </div>
 </div>
 
@@ -517,9 +577,11 @@ $headerClassesBoot = 'header sin-vendedor';
         modoInterfaz: <?= json_encode($modoInterfazBoot, JSON_UNESCAPED_UNICODE) ?>,
         modoVenta: <?= json_encode($modoVentaBoot, JSON_UNESCAPED_UNICODE) ?>,
         balanzaNumero: <?= (int)$balanzaNumeroBoot ?>,
-        balanzaSecundariaDisponible: <?= $balanzaSecundariaDisponibleBoot ? 'true' : 'false' ?>,
+        balanzaSecundariaDisponible: <?= ($balanza2HabilitadaBoot && $balanzaSecundariaDisponibleBoot) ? 'true' : 'false' ?>,
+        balanza2Habilitada: <?= $balanza2HabilitadaBoot ? 'true' : 'false' ?>,
         balanzasDisponibles: <?= json_encode($balanzasDisponiblesBoot, JSON_UNESCAPED_UNICODE) ?>,
         pesoManualDefault: <?= (int)$pesoManualDefaultBoot ?>,
+        pesoManualModo: <?= json_encode($pesoManualModoBoot, JSON_UNESCAPED_UNICODE) ?>,
         claveSupervisorIngreso: <?= json_encode($claveSupervisorIngresoBoot, JSON_UNESCAPED_UNICODE) ?>,
         displayPuerto: <?= json_encode(defined('BALMANZ_DISPLAY_PUERTO') ? BALMANZ_DISPLAY_PUERTO : 'COM1', JSON_UNESCAPED_UNICODE) ?>,
         displayBaud: <?= defined('BALMANZ_DISPLAY_BAUD') ? (int)BALMANZ_DISPLAY_BAUD : 2400 ?>,

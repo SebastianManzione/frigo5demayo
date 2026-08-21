@@ -1,15 +1,35 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param(
-    [string]$BaseUrl = "http://localhost/sistemaxpollo/balmanz",
+    [string]$BaseUrl = "http://localhost/balmanz",
     [string]$CajaPath = "caja.php",
     [string]$DisplayPath = "display_cliente.php",
     [switch]$CerrarChrome,
+    [switch]$SoloDaemons,
     [int]$DelayMs = 1200,
     [int]$CajaPantallaIndex = 0,
     [int]$DisplayPantallaIndex = 1
 )
 
 $ErrorActionPreference = 'Stop'
+
+function Get-BalanzaAppPathConfig {
+    param([object]$Config)
+
+    if ($null -eq $Config) {
+        return 'caja.php'
+    }
+
+    try {
+        $modo = [string]$Config.modo_venta_predeterminado
+        $modo = $modo.Trim().ToLowerInvariant()
+        if ($modo -in @('preparacion_pedidos', 'preparacion', 'cocina')) {
+            return 'cocina.php'
+        }
+    } catch {
+    }
+
+    return 'caja.php'
+}
 
 function Get-BalanzaConfig {
     param([string]$ScriptDir)
@@ -55,36 +75,6 @@ function Get-BalanzaPuertoConfig {
     return "COM3"
 }
 
-function Get-BalanzaB2HabilitadaConfig {
-    param([object]$Config)
-
-    try {
-        if ($Config -and $Config.PSObject.Properties.Name -contains 'balanza_b2_habilitada') {
-            $raw = [string]$Config.balanza_b2_habilitada
-            return $raw.Trim().ToLowerInvariant() -in @('1', 'true', 'on', 'si', 'yes')
-        }
-
-        $puertoSecundario = [string]$Config.balanza_puerto_secundario
-        return -not [string]::IsNullOrWhiteSpace($puertoSecundario)
-    } catch {
-        return $false
-    }
-}
-
-function Get-ChromeModoKioscoConfig {
-    param([object]$Config)
-
-    try {
-        if ($Config -and $Config.PSObject.Properties.Name -contains 'chrome_modo_kiosco') {
-            $raw = [string]$Config.chrome_modo_kiosco
-            return $raw.Trim().ToLowerInvariant() -in @('1', 'true', 'on', 'si', 'yes')
-        }
-    } catch {
-    }
-
-    return $true
-}
-
 function Get-BalanzaInstanciasConfig {
     param([object]$Config)
 
@@ -101,23 +91,61 @@ function Get-BalanzaInstanciasConfig {
     try { $baudPrimario = [int]$Config.balanza_baudrate } catch {}
     if ($baudPrimario -le 0) { $baudPrimario = 115200 }
 
+    $tipoPrimario = ''
+    try { $tipoPrimario = [string]$Config.balanza_tipo } catch {}
+    $tipoPrimario = $tipoPrimario.Trim().ToLowerInvariant()
+
+    $protocoloPrimario = ''
+    try { $protocoloPrimario = [string]$Config.balanza_protocolo } catch {}
+    $protocoloPrimario = $protocoloPrimario.Trim().ToUpperInvariant()
+
+    $esSystelPrimaria = ($tipoPrimario -in @('systel_chroma', 'systel_nexa') -or $protocoloPrimario -in @('SYSTEL_CHROMA', 'SYSTEL_NEXA'))
+    if ($esSystelPrimaria -and $baudPrimario -le 0) {
+        $baudPrimario = 9600
+    }
+    if ($esSystelPrimaria -and $baudPrimario -eq 115200) {
+        $baudPrimario = 9600
+    }
+
+    $protocoloSystelPrimario = 'SYSTEL_CHROMA'
+    if ($tipoPrimario -eq 'systel_nexa' -or $protocoloPrimario -eq 'SYSTEL_NEXA') {
+        $protocoloSystelPrimario = 'SYSTEL_NEXA'
+    }
+
+    $b2Habilitada = $true
+    try {
+        if ($Config.PSObject.Properties.Name -contains 'balanza_2_habilitada') {
+            $vB2 = [string]$Config.balanza_2_habilitada
+            $b2Habilitada = $vB2 -in @('1', 'true', 'on', 'si', 'yes', 'True', 'TRUE')
+        }
+    } catch {}
+
+    # Terminal única: usar balanza_numero de config (ej. 3).
+    # Dual B1+B2: la primaria sigue siendo #1 y la secundaria #2.
+    $numeroPrimario = if ($b2Habilitada) { 1 } else { Get-BalanzaNumeroConfig -Config $Config }
+
     $instancias += [pscustomobject]@{
-        Numero = 1
+        Numero = $numeroPrimario
         Puerto = $puertoPrimario
         Baudrate = $baudPrimario
         DataBits = 8
         Parity = 'none'
         StopBits = '1'
-        PesoDivisor = '1000'
-        PreferPython = $false
-        Nombre = 'B1'
+        PesoDivisor = $(if ($protocoloSystelPrimario -eq 'SYSTEL_NEXA') { '10' } elseif ($esSystelPrimaria) { '1000' } else { '1000' })
+        Protocol = $(if ($esSystelPrimaria) { $protocoloSystelPrimario } else { $protocoloPrimario })
+        PreferPython = $esSystelPrimaria
+        ForzarPSDaemon = $esSystelPrimaria
+        Nombre = ('B' + [string]$numeroPrimario)
+    }
+
+    if (-not $b2Habilitada) {
+        return $instancias
     }
 
     $puertoSecundario = ''
     try { $puertoSecundario = [string]$Config.balanza_puerto_secundario } catch {}
     $puertoSecundario = $puertoSecundario.Trim().ToUpperInvariant()
-    $b2Habilitada = Get-BalanzaB2HabilitadaConfig -Config $Config
-    if ($b2Habilitada -and -not [string]::IsNullOrWhiteSpace($puertoSecundario) -and $puertoSecundario -ne $puertoPrimario) {
+    if (-not [string]::IsNullOrWhiteSpace($puertoSecundario) -and $puertoSecundario -ne $puertoPrimario) {
         $baudSecundario = 9600
         try {
             if ($Config.PSObject.Properties.Name -contains 'balanza_baudrate_secundario') {
@@ -156,7 +184,17 @@ function Get-BalanzaInstanciasConfig {
         } catch {}
         if ([string]::IsNullOrWhiteSpace($stopBitsSecundario)) { $stopBitsSecundario = '1' }
 
-        $pesoDivisorSecundario = '10'
+        $protocoloSecundario = ''
+        try {
+            if ($Config.PSObject.Properties.Name -contains 'balanza_protocolo_b2') {
+                $protocoloSecundario = [string]$Config.balanza_protocolo_b2
+            } elseif ($Config.PSObject.Properties.Name -contains 'balanza_protocolo') {
+                $protocoloSecundario = [string]$Config.balanza_protocolo
+            }
+        } catch {}
+        $protocoloSecundario = $protocoloSecundario.Trim().ToUpperInvariant()
+
+        $pesoDivisorSecundario = ''
         try {
             if ($Config.PSObject.Properties.Name -contains 'balanza_peso_divisor_b2') {
                 $pesoDivisorSecundario = [string]$Config.balanza_peso_divisor_b2
@@ -164,7 +202,15 @@ function Get-BalanzaInstanciasConfig {
                 $pesoDivisorSecundario = [string]$Config.balanza_peso_divisor_secundario
             }
         } catch {}
-        if ([string]::IsNullOrWhiteSpace($pesoDivisorSecundario)) { $pesoDivisorSecundario = '10' }
+        if ([string]::IsNullOrWhiteSpace($pesoDivisorSecundario)) {
+            if ($protocoloSecundario -eq 'SYSTEL_CHROMA') {
+                $pesoDivisorSecundario = '1000'
+            } elseif ($protocoloSecundario -eq 'SYSTEL_NEXA') {
+                $pesoDivisorSecundario = '10'
+            } else {
+                $pesoDivisorSecundario = '10'
+            }
+        }
 
         $instancias += [pscustomobject]@{
             Numero = 2
@@ -174,6 +220,7 @@ function Get-BalanzaInstanciasConfig {
             Parity = $paritySecundario.Trim().ToLowerInvariant()
             StopBits = $stopBitsSecundario.Trim()
             PesoDivisor = $pesoDivisorSecundario.Trim()
+            Protocol = $protocoloSecundario
             PreferPython = $true
             ForzarPSDaemon = $true
             Nombre = 'B2'
@@ -305,6 +352,7 @@ function Start-BalanzaDaemonInstancia {
                 '-DataBits', [string]$Instancia.DataBits,
                 '-Parity', [string]$Instancia.Parity,
                 '-StopBits', [string]$Instancia.StopBits,
+                '-Protocol', [string]$Instancia.Protocol,
                 '-PesoDivisor', [string]$Instancia.PesoDivisor
             )
             Start-Process -FilePath 'powershell.exe' -ArgumentList $psArgs -WorkingDirectory $ScriptDir -WindowStyle Hidden -ErrorAction Stop
@@ -373,6 +421,7 @@ function Start-BalanzaDaemonInstancia {
                 '-DataBits', [string]$Instancia.DataBits,
                 '-Parity', [string]$Instancia.Parity,
                 '-StopBits', [string]$Instancia.StopBits,
+                '-Protocol', [string]$Instancia.Protocol,
                 '-PesoDivisor', [string]$Instancia.PesoDivisor
             )
             Start-Process -FilePath 'powershell.exe' -ArgumentList $psArgs -WorkingDirectory $ScriptDir -WindowStyle Hidden -ErrorAction Stop
@@ -388,15 +437,22 @@ function Start-BalanzaDaemonInstancia {
         }
 
         if ($Instancia.PreferPython) {
-            $b2Alive = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+            $daemonAlive = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
                 Where-Object {
-                    $_.Name -eq 'balanza_daemon_b2.exe' -and
+                    (
+                        $_.Name -eq 'balanza_daemon_b2.exe' -or
+                        (
+                            ($_.Name -eq 'powershell.exe' -or $_.Name -eq 'pwsh.exe') -and
+                            $_.CommandLine -like '*balanza_daemon_b2.ps1*'
+                        )
+                    ) -and
                     $_.CommandLine -match ('(^|\s)' + [regex]::Escape([string]$Instancia.Numero) + '(\s|$)')
                 } |
                 Select-Object -First 1
 
-            if ($b2Alive) {
-                Write-Warning "  -> $($Instancia.Nombre) aún sin lectura fresca, pero el EXE quedó vivo (PID=$($b2Alive.ProcessId)). Continúa en background."
+            if ($daemonAlive) {
+                $daemonTipo = if ($daemonAlive.Name -eq 'balanza_daemon_b2.exe') { 'EXE' } else { 'PowerShell' }
+                Write-Warning "  -> $($Instancia.Nombre) aún sin lectura fresca, pero el daemon $daemonTipo quedó vivo (PID=$($daemonAlive.ProcessId)). Revisa tmp_balanza_daemon_b$($Instancia.Numero).log para el error del puerto/protocolo."
                 return $true
             }
         }
@@ -510,8 +566,7 @@ function Start-ChromeOnScreen {
         [Parameter(Mandatory = $true)][string]$ChromeExe,
         [Parameter(Mandatory = $true)]$Screen,
         [Parameter(Mandatory = $true)][string]$Url,
-        [Parameter(Mandatory = $true)][string]$UserDataDir,
-        [bool]$KioskMode = $true
+        [Parameter(Mandatory = $true)][string]$UserDataDir
     )
 
     $bounds = $Screen.Bounds
@@ -526,29 +581,20 @@ function Start-ChromeOnScreen {
 
     $chromeArgs = @(
         "--new-window",
+        "--kiosk",
+        "--kiosk-printing",
+        "--app=$Url",
         "--window-position=$x,$y",
         "--window-size=$w,$h",
         "--user-data-dir=$UserDataDir",
         "--no-first-run",
         "--disable-session-crashed-bubble",
-        "--disable-features=Translate"
+        "--disable-features=Translate",
+        "--disable-print-preview",
+        "--autoplay-policy=no-user-gesture-required"
     )
 
-    if ($KioskMode) {
-        $chromeArgs += @(
-            "--kiosk",
-            "--kiosk-printing",
-            "--app=$Url",
-            "--disable-print-preview"
-        )
-    } else {
-        $chromeArgs += @(
-            $Url,
-            "--start-maximized"
-        )
-    }
-
-    Write-Host "Abriendo en $($Screen.DeviceName) -> X:$x Y:$y W:$w H:$h | kiosco=$KioskMode" -ForegroundColor Gray
+    Write-Host "Abriendo en $($Screen.DeviceName) -> X:$x Y:$y W:$w H:$h" -ForegroundColor Gray
     return Start-Process -FilePath $ChromeExe -ArgumentList ($chromeArgs -join " ") -PassThru
 }
 
@@ -569,6 +615,13 @@ function Start-BalanzaDaemon {
             Write-Warning "$($instancia.Nombre): quedó sin lectura fresca."
         }
     }
+}
+
+if ($SoloDaemons) {
+    Write-Host 'Modo solo daemons: no se abriran Chrome ni pantallas de kiosco.' -ForegroundColor Yellow
+    Start-BalanzaDaemon -ScriptDir $PSScriptRoot
+    Write-Host 'Daemons de balanza iniciados.' -ForegroundColor Green
+    exit 0
 }
 
 Add-Type -AssemblyName System.Windows.Forms
@@ -604,8 +657,11 @@ if ($safeDisplayIndex -eq $safeCajaIndex) {
 }
 
 $chromeExe = Get-ChromeExecutable
-$config = Get-BalanzaConfig -ScriptDir $PSScriptRoot
-$chromeModoKiosco = Get-ChromeModoKioscoConfig -Config $config
+$kioscoConfig = Get-BalanzaConfig -ScriptDir $PSScriptRoot
+if ($CajaPath -eq 'caja.php') {
+    $CajaPath = Get-BalanzaAppPathConfig -Config $kioscoConfig
+}
+$esModoPreparacion = ($CajaPath -eq 'cocina.php')
 $cajaUrl = Join-Url -Root $BaseUrl -Leaf $CajaPath
 $displayUrl = Join-Url -Root $BaseUrl -Leaf $DisplayPath
 
@@ -621,15 +677,23 @@ $profileRoot = Join-Path $env:ProgramData "balmanz\chrome-profiles"
 $cajaProfileDir = Join-Path $profileRoot "caja"
 $displayProfileDir = Join-Path $profileRoot "display"
 
-$cajaProcess = Start-ChromeOnScreen -ChromeExe $chromeExe -Screen $cajaScreen -Url $cajaUrl -UserDataDir $cajaProfileDir -KioskMode $chromeModoKiosco
+$cajaProcess = Start-ChromeOnScreen -ChromeExe $chromeExe -Screen $cajaScreen -Url $cajaUrl -UserDataDir $cajaProfileDir
 Start-Sleep -Milliseconds $DelayMs
 
-$displayProcess = Start-ChromeOnScreen -ChromeExe $chromeExe -Screen $displayScreen -Url $displayUrl -UserDataDir $displayProfileDir -KioskMode $chromeModoKiosco
+if ($esModoPreparacion) {
+    Write-Host "Balmanz kiosco iniciado (modo preparacion de pedidos)." -ForegroundColor Green
+    Write-Host "Cocina: $cajaUrl" -ForegroundColor Gray
+    Write-Host "Cocina en pantalla indice $safeCajaIndex ($($cajaScreen.DeviceName))" -ForegroundColor Gray
+    Write-Host "PID cocina: $($cajaProcess.Id)" -ForegroundColor Gray
+    Write-Host "Display cliente omitido en modo preparacion." -ForegroundColor Yellow
+    exit 0
+}
+
+$displayProcess = Start-ChromeOnScreen -ChromeExe $chromeExe -Screen $displayScreen -Url $displayUrl -UserDataDir $displayProfileDir
 
 Write-Host "Balmanz kiosco iniciado." -ForegroundColor Green
 Write-Host "Caja: $cajaUrl" -ForegroundColor Gray
 Write-Host "Display: $displayUrl" -ForegroundColor Gray
-Write-Host "Chrome modo kiosco: $chromeModoKiosco" -ForegroundColor Gray
 Write-Host "Caja en pantalla indice $safeCajaIndex ($($cajaScreen.DeviceName))" -ForegroundColor Gray
 Write-Host "Display en pantalla indice $safeDisplayIndex ($($displayScreen.DeviceName))" -ForegroundColor Gray
 Write-Host "PID caja: $($cajaProcess.Id) | PID display: $($displayProcess.Id)" -ForegroundColor Gray

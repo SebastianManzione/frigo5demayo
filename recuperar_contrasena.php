@@ -35,18 +35,29 @@ try {
 
 <script src="sistema/js/sweetalert2.all.min.js"></script> 
 
-<link href="https://cdn.jsdelivr.net/npm/sweetalert2@11.7.12/dist/sweetalert2.min.css
-" rel="stylesheet">
+<link href="sistema/js/sweetalert2.min.css" rel="stylesheet">
 
 
   <?php 
 
 
+ $recaptchaActiva = function_exists('appRecaptchaActiva') ? appRecaptchaActiva() : true;
+
 if (isset($_POST["email"])) {
   // code...
 
 $email =  filter_var($_POST["email"], FILTER_VALIDATE_EMAIL);
- if ($email && isset($_POST['g-recaptcha-response'])) {
+ $captchaValido = !$recaptchaActiva;
+ if ($recaptchaActiva) {
+    $captcha = trim((string)($_POST['g-recaptcha-response'] ?? ''));
+    if ($captcha !== '') {
+      $verifyUrl = "https://www.google.com/recaptcha/api/siteverify?secret=6Ld0NBUqAAAAABLyb4xRSAuGRQcmgmSXV3rIYTRR&response=".$captcha."&remoteip=".$_SERVER['REMOTE_ADDR'];
+      $verifyResponse = @file_get_contents($verifyUrl);
+      $verifyData = $verifyResponse ? json_decode($verifyResponse, true) : null;
+      $captchaValido = !empty($verifyData['success']);
+    }
+ }
+ if ($email && $captchaValido) {
     $usuario=getUsuarioEmail($_POST['email']);
     if (count($usuario)!=1) {
         alertar('Error el correo '.$_POST['email'].' no existe','warning');
@@ -125,10 +136,8 @@ if (1) {
                           <div class="row">
                             <div class="text-center col-12 col-sm-12 col-md-12 col-lg-12">
                        
-                                                <button class="btn btn-lg g-recaptcha" style="background:var(--sm-primary); color:var(--sm-primary-contrast); border:none; border-radius:8px; padding:.75rem 1.25rem; font-weight:700;"
-        data-sitekey="6Ld0NBUqAAAAAD4DQBR6llVd4JJqfU-d0GU72E-g" 
-        data-callback='onSubmit' 
-        data-action='submit'>Enviar codigo de recuperación</button>
+                                                <button class="btn btn-lg<?= $recaptchaActiva ? ' g-recaptcha' : '' ?>" type="<?= $recaptchaActiva ? 'button' : 'submit' ?>" style="background:var(--sm-primary); color:var(--sm-primary-contrast); border:none; border-radius:8px; padding:.75rem 1.25rem; font-weight:700;"
+        <?= $recaptchaActiva ? 'data-sitekey="6Ld0NBUqAAAAAD4DQBR6llVd4JJqfU-d0GU72E-g" data-callback="onSubmit" data-action="submit"' : '' ?>>Enviar codigo de recuperación</button>
                       
                             </div>
                          </div>
@@ -144,7 +153,9 @@ if (1) {
     <!--End Body Content-->
     <?php include('includes/footer.php'); ?>
 
+<?php if ($recaptchaActiva): ?>
               <script src="https://www.google.com/recaptcha/api.js"></script>
+<?php endif; ?>
 
     <script>
    function onSubmit(token) {

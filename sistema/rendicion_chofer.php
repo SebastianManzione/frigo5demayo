@@ -29,22 +29,24 @@
               <div class="form-group mb-3">
                 <label for="rp-select-rendicion">Seleccion</label>
                 <select id="rp-select-rendicion" class="form-control"></select>
-                <small class="form-text text-muted">Se listan choferes con ventas pendientes de rendicion, pedidos abiertos o devoluciones registradas.</small>
+                <small class="form-text text-muted">El chofer marca “no pude entregar” en el celular; acá el cajero confirma la devolución (cuenta corriente y stock) o la reabre.</small>
               </div>
               <div id="rp-resumen-chofer" class="border rounded p-3 bg-light text-sm text-muted">Cargando...</div>
               <div class="mt-3">
                 <button type="button" id="rp-btn-refrescar" class="btn btn-outline-secondary btn-sm"><i class="fas fa-sync-alt"></i> Actualizar</button>
+                <a href="historial_rendiciones_chofer" class="btn btn-outline-info btn-sm ml-2"><i class="fas fa-history"></i> Historial de reparto</a>
+                <a href="cajero" class="btn btn-outline-primary btn-sm ml-2"><i class="fas fa-cash-register"></i> Ir a caja</a>
               </div>
             </div>
           </div>
         </div>
         <div class="col-lg-8">
           <div class="row">
-            <div class="col-sm-6 col-xl mb-3">
+            <div class="col-sm-6 col-xl mb-3" id="rp-box-total-rendir-wrap">
               <div class="small-box bg-info mb-0">
                 <div class="inner">
                   <h3 id="rp-total-rendir">$0</h3>
-                  <p>Total rendicion</p>
+                  <p id="rp-label-total-rendir">Total rendicion</p>
                   <small id="rp-cant-rendicion">0 ventas</small>
                 </div>
                 <div class="icon"><i class="fas fa-cash-register"></i></div>
@@ -89,6 +91,16 @@
                 <div class="icon"><i class="fas fa-undo-alt"></i></div>
               </div>
             </div>
+            <div class="col-sm-6 col-xl mb-3">
+              <div class="small-box bg-dark mb-0">
+                <div class="inner">
+                  <h3 id="rp-total-devoluciones-cerradas">$0</h3>
+                  <p>Dev. cerradas</p>
+                  <small id="rp-cant-devoluciones-cerradas">0 ventas</small>
+                </div>
+                <div class="icon"><i class="fas fa-history"></i></div>
+              </div>
+            </div>
           </div>
           <div class="card card-outline card-success">
             <div class="card-header">
@@ -105,6 +117,8 @@
           </div>
         </div>
       </div>
+
+      <div id="rp-alerta-devoluciones" class="alert alert-warning d-none" role="alert" style="display:none;"></div>
 
       <div class="card card-outline card-success">
         <div class="card-header">
@@ -148,7 +162,7 @@
                   <th>Direccion</th>
                   <th>Detalle</th>
                   <th class="text-right">A cobrar</th>
-                  <th style="width:220px;">Devolucion</th>
+                  <th style="width:300px;">Acciones</th>
                 </tr>
               </thead>
               <tbody id="rp-tbody-pedidos">
@@ -164,6 +178,7 @@
           <h3 class="card-title"><i class="fas fa-undo"></i> Devoluciones / no entregados</h3>
         </div>
         <div class="card-body p-0">
+          <div class="px-3 pt-3 text-muted small">Quedan acá hasta <strong>cerrar la rendición</strong>; ahí pasan al historial con su motivo.</div>
           <div class="table-responsive">
             <table class="table table-sm table-hover mb-0">
               <thead class="thead-light">
@@ -174,10 +189,37 @@
                   <th>Motivo</th>
                   <th>Detalle</th>
                   <th>Nota</th>
+                  <th style="width:150px;">Acción</th>
                 </tr>
               </thead>
               <tbody id="rp-tbody-devoluciones">
-                <tr><td colspan="6" class="text-center text-muted py-3">Sin datos</td></tr>
+                <tr><td colspan="7" class="text-center text-muted py-3">Sin datos</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="card card-outline card-dark">
+        <div class="card-header">
+          <h3 class="card-title"><i class="fas fa-history"></i> Historial de devoluciones</h3>
+        </div>
+        <div class="card-body p-0">
+          <div class="px-3 pt-3 text-muted small">Quedan acá hasta <strong>cerrar la rendición</strong>; ahí pasan al historial general y esta lista se limpia.</div>
+          <div class="table-responsive">
+            <table class="table table-sm table-hover mb-0">
+              <thead class="thead-light">
+                <tr>
+                  <th>Cerrada</th>
+                  <th>Venta</th>
+                  <th>Cliente</th>
+                  <th>Motivo</th>
+                  <th>Detalle</th>
+                  <th>Nota</th>
+                </tr>
+              </thead>
+              <tbody id="rp-tbody-devoluciones-cerradas">
+                <tr><td colspan="6" class="text-center text-muted py-3">Sin devoluciones confirmadas en esta rendición abierta.</td></tr>
               </tbody>
             </table>
           </div>
@@ -260,19 +302,34 @@ function rpRenderPanelResumen(item) {
     box.innerHTML = '<span class="text-muted">Sin chofer seleccionado</span>';
     return;
   }
+  const soloCuentaCorriente = (parseFloat(item.total_rendicion || 0) || 0) <= 0
+    && (parseInt(item.cantidad_efectivo || 0, 10) || 0) <= 0
+    && (parseFloat(item.total_ctacte || 0) || 0) > 0;
   const vehiculo = String(item.patente || '').trim() || String(item.descripcion || '').trim() || ('Vehiculo #' + (parseInt(item.id_vehiculo || 0, 10) || 0));
   box.innerHTML = '<div><strong>' + rpEsc(item.nombre_chofer || 'Chofer') + '</strong></div>'
     + '<div class="text-muted">' + rpEsc(vehiculo) + '</div>'
     + '<hr class="my-2">'
-    + '<div>Total rendicion: <strong>$' + rpEsc(rpFmt(item.total_rendicion || 0)) + '</strong> · ' + rpEsc(item.cantidad_cobros || 0) + ' ventas</div>'
+    + (soloCuentaCorriente ? '' : ('<div>Total rendicion: <strong>$' + rpEsc(rpFmt(item.total_rendicion || 0)) + '</strong> · ' + rpEsc(item.cantidad_cobros || 0) + ' ventas</div>'))
     + '<div>Efectivo a caja: <strong>$' + rpEsc(rpFmt(item.total_pendiente || 0)) + '</strong> · ' + rpEsc(item.cantidad_efectivo || 0) + ' ventas</div>'
     + '<div>Cuenta corriente: <strong>$' + rpEsc(rpFmt(item.total_ctacte || 0)) + '</strong> · ' + rpEsc(item.cantidad_ctacte || 0) + ' ventas</div>'
     + '<div>Pedidos faltantes: <strong>' + rpEsc(item.pedidos_abiertos || 0) + '</strong></div>'
-    + '<div>Devoluciones: <strong>' + rpEsc(item.devoluciones || 0) + '</strong> · $' + rpEsc(rpFmt(item.total_devoluciones || 0)) + '</div>';
+    + '<div>Devoluciones: <strong>' + rpEsc(item.devoluciones || 0) + '</strong> · $' + rpEsc(rpFmt(item.total_devoluciones || 0)) + '</div>'
+    + '<div>Dev. cerradas: <strong>' + rpEsc(item.devoluciones_cerradas || 0) + '</strong></div>';
 }
 
 function rpRenderSummary(data) {
   const resumen = data && data.resumen ? data.resumen : {};
+  const soloCuentaCorriente = (parseFloat(resumen.total_rendicion || 0) || 0) <= 0
+    && (parseInt(resumen.cantidad_efectivo || 0, 10) || 0) <= 0
+    && (parseFloat(resumen.total_ctacte || 0) || 0) > 0;
+  const boxTotalRendir = document.getElementById('rp-box-total-rendir-wrap');
+  const labelTotalRendir = document.getElementById('rp-label-total-rendir');
+  if (boxTotalRendir) {
+    boxTotalRendir.style.display = soloCuentaCorriente ? 'none' : '';
+  }
+  if (labelTotalRendir) {
+    labelTotalRendir.textContent = 'Total rendicion';
+  }
   document.getElementById('rp-total-rendir').textContent = '$' + rpFmt(resumen.total_rendicion || 0);
   document.getElementById('rp-total-caja').textContent = '$' + rpFmt(resumen.total_pendiente || 0);
   document.getElementById('rp-total-ctacte').textContent = '$' + rpFmt(resumen.total_ctacte || 0);
@@ -282,6 +339,8 @@ function rpRenderSummary(data) {
   document.getElementById('rp-cant-pedidos').textContent = String(parseInt(resumen.pedidos_abiertos || 0, 10) || 0);
   document.getElementById('rp-total-devoluciones').textContent = '$' + rpFmt(resumen.total_devoluciones || 0);
   document.getElementById('rp-cant-devoluciones').textContent = String(parseInt(resumen.devoluciones || 0, 10) || 0) + ' ventas';
+  document.getElementById('rp-total-devoluciones-cerradas').textContent = '$' + rpFmt(resumen.total_devoluciones_cerradas || 0);
+  document.getElementById('rp-cant-devoluciones-cerradas').textContent = String(parseInt(resumen.devoluciones_cerradas || 0, 10) || 0) + ' ventas';
 }
 
 function rpRenderCobros(items) {
@@ -291,18 +350,44 @@ function rpRenderCobros(items) {
     return;
   }
   tbody.innerHTML = items.map(function (item) {
-    const totalRendicion = parseFloat(item.total_rendicion || item.total || item.monto_rendir || item.monto_cobrar || 0) || 0;
+    const esCobroCta = String(item.origen || '') === 'cobro_ctacte_chofer';
+    const esCc = !esCobroCta && String(item.forma_cobro || 'efectivo') === 'cuenta_corriente';
+    const totalVenta = parseFloat(item.total || 0) || 0;
+    const efectivoRendir = parseFloat(item.monto_rendir || 0) || 0;
     const fechaCobro = String(item.cobrado_at || item.entregado_at || '').trim();
     const nota = String(item.nota || '').trim();
-    const metodo = String(item.forma_cobro || 'efectivo') === 'cuenta_corriente' ? 'Cuenta corriente' : 'Efectivo';
+    let metodo = 'Efectivo';
+    if (esCobroCta) {
+      metodo = 'Cobro saldo cta.cte. (efectivo a caja)';
+    } else if (esCc) {
+      metodo = efectivoRendir > 0
+        ? 'Cuenta corriente + cobro saldo'
+        : 'Cuenta corriente (sin efectivo)';
+    }
     const notaRendicion = (nota ? nota + ' | ' : '') + metodo;
-    return '<tr>'
+    let montoTxt;
+    if (esCobroCta) {
+      montoTxt = '$' + rpEsc(rpFmt(efectivoRendir));
+    } else if (esCc && efectivoRendir > 0) {
+      montoTxt = '$' + rpEsc(rpFmt(efectivoRendir))
+        + ' <span class="text-muted" style="font-weight:600;font-size:12px;">efectivo saldo · venta $'
+        + rpEsc(rpFmt(totalVenta)) + '</span>';
+    } else if (esCc) {
+      montoTxt = '$0 <span class="text-muted" style="font-weight:600;font-size:12px;">(venta $'
+        + rpEsc(rpFmt(totalVenta)) + ')</span>';
+    } else {
+      montoTxt = '$' + rpEsc(rpFmt(efectivoRendir));
+    }
+    const labelVenta = esCobroCta
+      ? ('Saldo · ' + rpVentaLabel(item))
+      : rpVentaLabel(item);
+    return '<tr' + (esCobroCta ? ' style="background:#f8fafc;"' : '') + '>'
       + '<td>' + rpEsc(item.fecha || '') + '</td>'
-      + '<td>' + rpEsc(rpVentaLabel(item)) + '</td>'
+      + '<td>' + rpEsc(labelVenta) + '</td>'
       + '<td>' + rpEsc(item.cliente || 'Cliente') + '</td>'
       + '<td>' + rpEsc(item.direccion_entrega || '—') + '</td>'
       + '<td>' + rpEsc(notaRendicion) + '</td>'
-      + '<td class="text-right font-weight-bold">$' + rpEsc(rpFmt(totalRendicion)) + '</td>'
+      + '<td class="text-right font-weight-bold">' + montoTxt + '</td>'
       + '<td>' + rpEsc(fechaCobro || '—') + '</td>'
       + '</tr>';
   }).join('');
@@ -338,6 +423,8 @@ function rpRenderPedidos(items) {
       + (puedeCobrar
         ? '<button type="button" class="btn btn-success btn-sm btn-block mb-1" onclick="rpMarcarCobro(' + parseInt(item.idVentaConductor || 0, 10) + ', ' + rpEsc(JSON.stringify(rpVentaLabel(item))) + ')"><i class="fas fa-hand-holding-usd"></i> Cobrar ahora</button>'
         : '')
+      + '<button type="button" class="btn btn-outline-secondary btn-sm btn-block mb-1" onclick="rpDevolverACaja(' + parseInt(item.idVentaConductor || 0, 10) + ', ' + rpEsc(JSON.stringify(rpVentaLabel(item))) + ')"><i class="fas fa-store"></i> Regresar a caja</button>'
+      + '<button type="button" class="btn btn-danger btn-sm btn-block mb-1" onclick="rpCancelarPedido(' + parseInt(item.idVentaConductor || 0, 10) + ', ' + rpEsc(JSON.stringify(rpVentaLabel(item))) + ')"><i class="fas fa-ban"></i> Cancelar pedido</button>'
       + '<textarea class="form-control form-control-sm mb-1 rp-motivo-dev" data-id="' + rpEsc(item.idVentaConductor) + '" rows="2" placeholder="Motivo: cliente ausente, rechazo, direccion cerrada..."></textarea>'
       + '<button type="button" class="btn btn-outline-danger btn-sm btn-block" onclick="rpMarcarDevolucion(' + parseInt(item.idVentaConductor || 0, 10) + ')"><i class="fas fa-undo"></i> Marcar devolucion</button>'
       + '</td>'
@@ -396,15 +483,69 @@ async function rpMarcarCobro(idVentaConductor, ventaLabel) {
   await rpCargarPanel();
 }
 
+function rpRenderAlertaDevoluciones(items) {
+  const box = document.getElementById('rp-alerta-devoluciones');
+  if (!box) return;
+  if (!Array.isArray(items) || !items.length) {
+    box.classList.add('d-none');
+    box.style.display = 'none';
+    box.innerHTML = '';
+    return;
+  }
+  const lista = items.map(function (item) {
+    const cliente = String(item.cliente || 'Cliente').trim() || 'Cliente';
+    const motivo = String(item.motivo_no_entrega || '').trim();
+    const venta = rpVentaLabel(item);
+    return '<li class="mb-1"><strong>' + rpEsc(cliente) + '</strong> · ' + rpEsc(venta)
+      + (motivo ? (': <em>' + rpEsc(motivo) + '</em>') : ' <span class="text-muted">(sin motivo)</span>')
+      + '</li>';
+  }).join('');
+  box.classList.remove('d-none');
+  box.style.display = '';
+  box.innerHTML = '<h5 class="alert-heading mb-2"><i class="fas fa-undo"></i> Devoluciones / no entregados (' + items.length + ')</h5>'
+    + '<p class="mb-2">El chofer marcó estos pedidos como no entregados. Confirmá cada uno para devolver stock y cuenta corriente, o se completa al cerrar la rendición:</p>'
+    + '<ul class="mb-0 pl-3">' + lista + '</ul>';
+}
+
 function rpRenderDevoluciones(items) {
   const tbody = document.getElementById('rp-tbody-devoluciones');
+  rpRenderAlertaDevoluciones(items);
   if (!Array.isArray(items) || !items.length) {
-    tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-3">No hay devoluciones registradas.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-3">No hay devoluciones registradas.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = items.map(function (item) {
+    const motivo = String(item.motivo_no_entrega || '').trim();
+    const motivoHtml = motivo
+      ? '<span class="badge badge-warning text-wrap text-left" style="white-space:normal;font-size:12px;font-weight:600;">' + rpEsc(motivo) + '</span>'
+      : '<span class="text-muted">Sin motivo</span>';
+    return '<tr class="table-warning">'
+      + '<td>' + rpEsc(item.devuelto_at || item.fecha || '') + '</td>'
+      + '<td>' + rpEsc(rpVentaLabel(item)) + '</td>'
+      + '<td>' + rpEsc(item.cliente || 'Cliente') + '</td>'
+      + '<td>' + motivoHtml + '</td>'
+      + '<td>' + rpDetalleHtml(item.detalle) + '</td>'
+      + '<td>' + rpEsc(item.nota || '—') + '</td>'
+      + '<td>'
+      + '<button type="button" class="btn btn-success btn-sm btn-block mb-1" onclick="rpCerrarDevolucion(' + parseInt(item.idVentaConductor || 0, 10) + ', ' + rpEsc(JSON.stringify(rpVentaLabel(item))) + ')"><i class="fas fa-check"></i> Confirmar devolución</button>'
+      + '<button type="button" class="btn btn-info btn-sm btn-block mb-1" onclick="rpReintentarEntrega(' + parseInt(item.idVentaConductor || 0, 10) + ', ' + rpEsc(JSON.stringify(rpVentaLabel(item))) + ')"><i class="fas fa-redo"></i> Reintentar</button>'
+      + '<button type="button" class="btn btn-outline-secondary btn-sm btn-block mb-1" onclick="rpDevolverACaja(' + parseInt(item.idVentaConductor || 0, 10) + ', ' + rpEsc(JSON.stringify(rpVentaLabel(item))) + ')"><i class="fas fa-store"></i> Regresar a caja</button>'
+      + '<button type="button" class="btn btn-danger btn-sm btn-block" onclick="rpCancelarPedido(' + parseInt(item.idVentaConductor || 0, 10) + ', ' + rpEsc(JSON.stringify(rpVentaLabel(item))) + ')"><i class="fas fa-ban"></i> Cancelar pedido</button>'
+      + '</td>'
+      + '</tr>';
+  }).join('');
+}
+
+function rpRenderDevolucionesCerradas(items) {
+  const tbody = document.getElementById('rp-tbody-devoluciones-cerradas');
+  if (!tbody) return;
+  if (!Array.isArray(items) || !items.length) {
+    tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-3">Sin devoluciones confirmadas en esta rendición abierta.</td></tr>';
     return;
   }
   tbody.innerHTML = items.map(function (item) {
     return '<tr>'
-      + '<td>' + rpEsc(item.devuelto_at || item.fecha || '') + '</td>'
+      + '<td>' + rpEsc(item.cerrado_at || item.devuelto_at || item.fecha || '') + '</td>'
       + '<td>' + rpEsc(rpVentaLabel(item)) + '</td>'
       + '<td>' + rpEsc(item.cliente || 'Cliente') + '</td>'
       + '<td>' + rpEsc(item.motivo_no_entrega || '—') + '</td>'
@@ -412,6 +553,157 @@ function rpRenderDevoluciones(items) {
       + '<td>' + rpEsc(item.nota || '—') + '</td>'
       + '</tr>';
   }).join('');
+}
+
+async function rpCerrarDevolucion(idVentaConductor, ventaLabel) {
+  if (!rpActual) return;
+  const conf = await Swal.fire({
+    icon: 'question',
+    title: 'Confirmar devolución',
+    text: 'Se devolverá stock y se descontará cuenta corriente (si corresponde) de ' + ventaLabel + '.',
+    showCancelButton: true,
+    confirmButtonText: 'Confirmar devolución',
+    cancelButtonText: 'Cancelar'
+  });
+  if (!conf.isConfirmed) return;
+
+  const res = await rpApi('reparto_cerrar_devolucion', {
+    id_venta_conductor: idVentaConductor,
+    id_chofer: rpActual.id_chofer,
+    id_vehiculo: rpActual.id_vehiculo
+  }, 'POST');
+  if (!res.success) {
+    Swal.fire('Error', res.error || 'No se pudo confirmar la devolución', 'error');
+    return;
+  }
+  const data = res.data || {};
+  const ctaTxt = (parseFloat(data.monto_ctacte_revertido || 0) || 0) > 0
+    ? ('Se descontó $' + rpFmt(data.monto_ctacte_revertido) + ' de la cuenta corriente.')
+    : 'Sin cargo de cuenta corriente para revertir.';
+  const stockItems = Array.isArray(data.stock_restaurado) ? data.stock_restaurado : [];
+  const stockTxt = stockItems.length
+    ? (stockItems.length + ' producto' + (stockItems.length === 1 ? '' : 's') + ' devuelto' + (stockItems.length === 1 ? '' : 's') + ' a stock')
+    : 'Sin ítems de stock pendientes de devolver';
+  await Swal.fire({
+    icon: 'success',
+    title: 'Devolución confirmada',
+    html: ctaTxt + '<br>' + stockTxt
+  });
+  await rpCargarPanel();
+}
+
+async function rpReintentarEntrega(idVentaConductor, ventaLabel) {
+  if (!rpActual) return;
+  const conf = await Swal.fire({
+    icon: 'question',
+    title: 'Reintentar entrega',
+    text: 'La devolución ' + ventaLabel + ' volverá a pedidos pendientes para intentar entregarla otra vez.',
+    showCancelButton: true,
+    confirmButtonText: 'Reabrir entrega',
+    cancelButtonText: 'Cancelar'
+  });
+  if (!conf.isConfirmed) return;
+
+  const res = await rpApi('reparto_reintentar_entrega', {
+    id_venta_conductor: idVentaConductor,
+    id_chofer: rpActual.id_chofer,
+    id_vehiculo: rpActual.id_vehiculo
+  }, 'POST');
+  if (!res.success) {
+    Swal.fire('Error', res.error || 'No se pudo reabrir la entrega', 'error');
+    return;
+  }
+  await Swal.fire({ icon: 'success', title: 'Entrega reabierta', timer: 1400, showConfirmButton: false });
+  await rpCargarPanel();
+}
+
+async function rpDevolverACaja(idVentaConductor, ventaLabel) {
+  if (!rpActual) return;
+  const motivoPrompt = await Swal.fire({
+    icon: 'question',
+    title: 'Regresar pedido a caja',
+    input: 'textarea',
+    inputLabel: 'Motivo para caja',
+    inputPlaceholder: 'Ej.: corregir items, cobrar en mostrador, cambiar cliente... ',
+    inputValue: 'Revisar venta en caja',
+    showCancelButton: true,
+    confirmButtonText: 'Regresar a caja',
+    cancelButtonText: 'Cancelar',
+    inputValidator: function (value) {
+      return String(value || '').trim() === '' ? 'Indicá un motivo para caja.' : null;
+    }
+  });
+  if (!motivoPrompt.isConfirmed) return;
+
+  const res = await rpApi('reparto_devolver_a_caja', {
+    id_venta_conductor: idVentaConductor,
+    id_chofer: rpActual.id_chofer,
+    id_vehiculo: rpActual.id_vehiculo,
+    motivo: String(motivoPrompt.value || '').trim()
+  }, 'POST');
+  if (!res.success) {
+    Swal.fire('Error', res.error || 'No se pudo devolver el pedido a caja', 'error');
+    return;
+  }
+  const seguirACaja = await Swal.fire({
+    icon: 'success',
+    title: 'Pedido regresado a caja',
+    text: 'La venta volverá a pendientes para poder cobrarla o editarla desde caja.',
+    showCancelButton: true,
+    confirmButtonText: 'Ir a caja ahora',
+    cancelButtonText: 'Seguir en rendición'
+  });
+  if (seguirACaja.isConfirmed) {
+    window.location.href = 'cajero.php';
+    return;
+  }
+  await rpCargarPanel();
+}
+
+async function rpCancelarPedido(idVentaConductor, ventaLabel) {
+  if (!rpActual) return;
+  const motivoPrompt = await Swal.fire({
+    icon: 'warning',
+    title: 'Cancelar pedido',
+    html: 'Se cancelará <strong>' + rpEsc(ventaLabel || 'el pedido') + '</strong>.<br>'
+      + 'Se revertirá el cargo de cuenta corriente (si había) y se devolverá el stock al depósito.',
+    input: 'textarea',
+    inputLabel: 'Motivo de cancelación',
+    inputPlaceholder: 'Ej.: cliente canceló, no se pudo entregar, error de carga...',
+    showCancelButton: true,
+    confirmButtonText: 'Cancelar pedido',
+    confirmButtonColor: '#dc3545',
+    cancelButtonText: 'Volver',
+    inputValidator: function (value) {
+      return String(value || '').trim() === '' ? 'Indicá un motivo de cancelación.' : null;
+    }
+  });
+  if (!motivoPrompt.isConfirmed) return;
+
+  const res = await rpApi('reparto_cancelar_pedido', {
+    id_venta_conductor: idVentaConductor,
+    id_chofer: rpActual.id_chofer,
+    id_vehiculo: rpActual.id_vehiculo,
+    motivo: String(motivoPrompt.value || '').trim()
+  }, 'POST');
+  if (!res.success) {
+    Swal.fire('Error', res.error || 'No se pudo cancelar el pedido', 'error');
+    return;
+  }
+  const data = res.data || {};
+  const stockItems = Array.isArray(data.stock_restaurado) ? data.stock_restaurado : [];
+  const stockTxt = stockItems.length
+    ? (stockItems.length + ' producto' + (stockItems.length === 1 ? '' : 's') + ' devuelto' + (stockItems.length === 1 ? '' : 's') + ' a stock')
+    : 'Sin ítems de stock para devolver';
+  const ctaTxt = (parseFloat(data.monto_ctacte_revertido || 0) || 0) > 0
+    ? ('Se descontó $' + rpFmt(data.monto_ctacte_revertido) + ' de la cuenta corriente.')
+    : 'No había cargo de cuenta corriente para revertir.';
+  await Swal.fire({
+    icon: 'success',
+    title: 'Pedido cancelado',
+    html: ctaTxt + '<br>' + stockTxt
+  });
+  await rpCargarPanel();
 }
 
 async function rpCargarTurno() {
@@ -442,11 +734,17 @@ async function rpCargarPanel() {
     rpRenderCobros([]);
     rpRenderPedidos([]);
     rpRenderDevoluciones([]);
+    rpRenderDevolucionesCerradas([]);
     return;
   }
   select.innerHTML = rpPanel.map(function (item, index) {
     const vehiculo = String(item.patente || '').trim() || String(item.descripcion || '').trim() || ('Vehiculo #' + item.id_vehiculo);
-    const label = (item.nombre_chofer || 'Chofer') + ' · ' + vehiculo + ' · total $' + rpFmt(item.total_rendicion || 0) + ' · caja $' + rpFmt(item.total_pendiente || 0) + ' · pendientes ' + (item.pedidos_abiertos || 0);
+    const nDev = parseInt(item.devoluciones || 0, 10) || 0;
+    const label = (item.nombre_chofer || 'Chofer') + ' · ' + vehiculo
+      + ' · total $' + rpFmt(item.total_rendicion || 0)
+      + ' · caja $' + rpFmt(item.total_pendiente || 0)
+      + ' · pendientes ' + (item.pedidos_abiertos || 0)
+      + (nDev > 0 ? (' · ' + nDev + ' devolucion' + (nDev === 1 ? '' : 'es')) : '');
     return '<option value="' + index + '">' + rpEsc(label) + '</option>';
   }).join('');
   rpRenderPanelResumen(rpPanel[0]);
@@ -462,6 +760,7 @@ async function rpCargarDetalle(index) {
     rpRenderCobros([]);
     rpRenderPedidos([]);
     rpRenderDevoluciones([]);
+    rpRenderDevolucionesCerradas([]);
     return;
   }
   const res = await rpApi('reparto_rendicion_detalle', { id_chofer: item.id_chofer, id_vehiculo: item.id_vehiculo });
@@ -478,13 +777,16 @@ async function rpCargarDetalle(index) {
     cantidad_ctacte: res.data && res.data.resumen ? res.data.resumen.cantidad_ctacte : 0,
     pedidos_abiertos: res.data && res.data.resumen ? res.data.resumen.pedidos_abiertos : 0,
     devoluciones: res.data && res.data.resumen ? res.data.resumen.devoluciones : 0,
-    total_devoluciones: res.data && res.data.resumen ? res.data.resumen.total_devoluciones : 0
+    total_devoluciones: res.data && res.data.resumen ? res.data.resumen.total_devoluciones : 0,
+    devoluciones_cerradas: res.data && res.data.resumen ? res.data.resumen.devoluciones_cerradas : 0,
+    total_devoluciones_cerradas: res.data && res.data.resumen ? res.data.resumen.total_devoluciones_cerradas : 0
   });
   rpRenderPanelResumen(rpActual);
   rpRenderSummary(res.data);
   rpRenderCobros(res.data.cobros_pendientes || []);
   rpRenderPedidos(res.data.pedidos_abiertos || []);
   rpRenderDevoluciones(res.data.devoluciones || []);
+  rpRenderDevolucionesCerradas(res.data.devoluciones_cerradas || []);
 }
 
 async function rpMarcarDevolucion(idVentaConductor) {
@@ -514,7 +816,22 @@ async function rpMarcarDevolucion(idVentaConductor) {
     Swal.fire('Error', res.error || 'No se pudo marcar la devolucion', 'error');
     return;
   }
-  await Swal.fire({ icon: 'success', title: 'Devolucion registrada', timer: 1400, showConfirmButton: false });
+  const motivoOk = String((res.data && res.data.motivo_no_entrega) || motivo || '').trim();
+  const ctaTxt = (parseFloat((res.data && res.data.monto_ctacte_revertido) || 0) || 0) > 0
+    ? ('Se descontó $' + rpFmt(res.data.monto_ctacte_revertido) + ' de la cuenta corriente.')
+    : 'No había cargo de cuenta corriente para revertir.';
+  const stockItems = Array.isArray(res.data && res.data.stock_restaurado) ? res.data.stock_restaurado : [];
+  const stockTxt = stockItems.length
+    ? (stockItems.length + ' producto' + (stockItems.length === 1 ? '' : 's') + ' devuelto' + (stockItems.length === 1 ? '' : 's') + ' a stock')
+    : 'Sin ítems de stock para devolver';
+  await Swal.fire({
+    icon: 'success',
+    title: 'Devolucion registrada',
+    html: (motivoOk
+      ? ('Motivo: <strong>' + rpEsc(motivoOk) + '</strong><br>')
+      : '')
+      + ctaTxt + '<br>' + stockTxt + '<br>El pedido pasó a la sección de devoluciones.'
+  });
   await rpCargarPanel();
 }
 
@@ -540,7 +857,18 @@ async function rpIngresarCobros() {
     return;
   }
   const data = res.data || {};
-  Swal.fire('Rendicion ingresada', 'Se cerro una rendicion total de $' + rpFmt(data.total_rendicion || 0) + ' para ' + (data.chofer && data.chofer.nombre ? data.chofer.nombre : 'el chofer') + ', con $' + rpFmt(data.monto_caja || 0) + ' ingresados en caja.', 'success');
+  const nDev = parseInt(data.cantidad_devoluciones || 0, 10) || 0;
+  const extraDev = nDev > 0
+    ? (' Se archivaron ' + nDev + ' devolucion' + (nDev === 1 ? '' : 'es') + ' y se limpió el historial del panel.')
+    : '';
+  Swal.fire(
+    'Rendicion ingresada',
+    'Se cerro una rendicion total de $' + rpFmt(data.total_rendicion || 0)
+      + ' para ' + (data.chofer && data.chofer.nombre ? data.chofer.nombre : 'el chofer')
+      + ', con $' + rpFmt(data.monto_caja || 0) + ' ingresados en caja.'
+      + extraDev,
+    'success'
+  );
   document.getElementById('rp-observacion').value = '';
   await rpCargarTurno();
   await rpCargarPanel();

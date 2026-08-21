@@ -120,6 +120,177 @@
         };
     }
 
+    function injectClaveTouchStyles() {
+        if (document.getElementById('balmanz-clave-touch-style')) return;
+        var style = document.createElement('style');
+        style.id = 'balmanz-clave-touch-style';
+        style.textContent = ''
+            + '.balmanz-clave-touch-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.78);z-index:99999;align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(4px)}'
+            + '.balmanz-clave-touch-overlay.show{display:flex}'
+            + '.balmanz-clave-touch-modal{background:#141a22;border:1px solid #2a3441;border-radius:16px;width:min(360px,100%);padding:20px;box-shadow:0 12px 40px rgba(0,0,0,.45);color:#eef2f7;font-family:Segoe UI,system-ui,sans-serif}'
+            + '.balmanz-clave-touch-title{margin:0 0 6px;font-size:20px;font-weight:800}'
+            + '.balmanz-clave-touch-sub{margin:0 0 14px;font-size:13px;color:#8b9cb3}'
+            + '.balmanz-clave-touch-display{font-size:34px;font-weight:900;text-align:center;padding:14px 12px;background:#0a0e14;border:1px solid #2a3441;border-radius:12px;letter-spacing:.22em;min-height:58px;line-height:1.2;font-variant-numeric:tabular-nums}'
+            + '.balmanz-clave-touch-error{display:none;margin:10px 0 0;font-size:13px;font-weight:700;color:#f87171;text-align:center}'
+            + '.balmanz-clave-touch-error.show{display:block}'
+            + '.balmanz-clave-touch-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}'
+            + '.balmanz-clave-touch-key{min-height:54px;border:1px solid #2a3441;background:#1a222d;color:#eef2f7;border-radius:10px;font-size:24px;font-weight:800;cursor:pointer;touch-action:manipulation}'
+            + '.balmanz-clave-touch-key.alt{background:#243142}'
+            + '.balmanz-clave-touch-key.danger{background:#3a1e1e;color:#ffb4b4}'
+            + '.balmanz-clave-touch-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}'
+            + '.balmanz-clave-touch-btn{border:none;border-radius:10px;min-height:48px;font-size:14px;font-weight:800;cursor:pointer;touch-action:manipulation}'
+            + '.balmanz-clave-touch-btn.cancel{background:#1a222d;color:#c9d1d9;border:1px solid #2a3441}'
+            + '.balmanz-clave-touch-btn.ok{background:#3b82f6;color:#fff}';
+        document.head.appendChild(style);
+    }
+
+    function ensureClaveTouchModal() {
+        injectClaveTouchStyles();
+        if (document.getElementById('balmanz-clave-touch-overlay')) return;
+
+        var overlay = document.createElement('div');
+        overlay.id = 'balmanz-clave-touch-overlay';
+        overlay.className = 'balmanz-clave-touch-overlay';
+        overlay.innerHTML = ''
+            + '<div class="balmanz-clave-touch-modal" role="dialog" aria-modal="true">'
+            + '  <h2 class="balmanz-clave-touch-title" id="balmanzClaveTouchTitle">Clave supervisor</h2>'
+            + '  <p class="balmanz-clave-touch-sub" id="balmanzClaveTouchSub">Ingresá la clave numérica</p>'
+            + '  <div class="balmanz-clave-touch-display" id="balmanzClaveTouchDisplay">••••</div>'
+            + '  <div class="balmanz-clave-touch-error" id="balmanzClaveTouchError">Clave incorrecta</div>'
+            + '  <div class="balmanz-clave-touch-grid" id="balmanzClaveTouchGrid">'
+            + '    <button type="button" class="balmanz-clave-touch-key" data-k="7">7</button>'
+            + '    <button type="button" class="balmanz-clave-touch-key" data-k="8">8</button>'
+            + '    <button type="button" class="balmanz-clave-touch-key" data-k="9">9</button>'
+            + '    <button type="button" class="balmanz-clave-touch-key" data-k="4">4</button>'
+            + '    <button type="button" class="balmanz-clave-touch-key" data-k="5">5</button>'
+            + '    <button type="button" class="balmanz-clave-touch-key" data-k="6">6</button>'
+            + '    <button type="button" class="balmanz-clave-touch-key" data-k="1">1</button>'
+            + '    <button type="button" class="balmanz-clave-touch-key" data-k="2">2</button>'
+            + '    <button type="button" class="balmanz-clave-touch-key" data-k="3">3</button>'
+            + '    <button type="button" class="balmanz-clave-touch-key alt" data-k="clear">C</button>'
+            + '    <button type="button" class="balmanz-clave-touch-key" data-k="0">0</button>'
+            + '    <button type="button" class="balmanz-clave-touch-key danger" data-k="back">⌫</button>'
+            + '  </div>'
+            + '  <div class="balmanz-clave-touch-actions">'
+            + '    <button type="button" class="balmanz-clave-touch-btn cancel" id="balmanzClaveTouchCancel">Cancelar</button>'
+            + '    <button type="button" class="balmanz-clave-touch-btn ok" id="balmanzClaveTouchOk">Validar</button>'
+            + '  </div>'
+            + '</div>';
+        document.body.appendChild(overlay);
+    }
+
+    function maskClaveDisplay(valor) {
+        var len = String(valor || '').length;
+        if (!len) return '—';
+        return Array(len + 1).join('•');
+    }
+
+    function solicitarClaveSupervisorTouch(opts) {
+        opts = opts || {};
+        ensureClaveTouchModal();
+
+        var titulo = String(opts.titulo || 'Validación de supervisor');
+        var subtitulo = String(opts.subtitulo || 'Ingresá la clave numérica con el teclado en pantalla');
+        var claveEsperada = String(opts.claveEsperada || '1234');
+        var validarClave = opts.validarClave !== false;
+        var retornarValor = opts.retornarValor === true;
+        var swalError = typeof opts.onError === 'function' ? opts.onError : function () {};
+
+        return new Promise(function (resolve) {
+            var overlay = document.getElementById('balmanz-clave-touch-overlay');
+            var titleEl = document.getElementById('balmanzClaveTouchTitle');
+            var subEl = document.getElementById('balmanzClaveTouchSub');
+            var displayEl = document.getElementById('balmanzClaveTouchDisplay');
+            var errorEl = document.getElementById('balmanzClaveTouchError');
+            var btnCancel = document.getElementById('balmanzClaveTouchCancel');
+            var btnOk = document.getElementById('balmanzClaveTouchOk');
+            var grid = document.getElementById('balmanzClaveTouchGrid');
+            var valor = '';
+            var cerrado = false;
+
+            function actualizarDisplay() {
+                if (displayEl) displayEl.textContent = maskClaveDisplay(valor);
+            }
+
+            function cerrar(resultado) {
+                if (cerrado) return;
+                cerrado = true;
+                overlay.classList.remove('show');
+                overlay.removeEventListener('click', onOverlayClick);
+                if (grid) grid.removeEventListener('click', onGridClick);
+                if (btnCancel) btnCancel.removeEventListener('click', onCancel);
+                if (btnOk) btnOk.removeEventListener('click', onOk);
+                resolve(resultado);
+            }
+
+            function mostrarError(msg) {
+                if (!errorEl) return;
+                if (msg) {
+                    errorEl.textContent = msg;
+                    errorEl.classList.add('show');
+                } else {
+                    errorEl.textContent = '';
+                    errorEl.classList.remove('show');
+                }
+            }
+
+            function onTecla(key) {
+                if (key === 'back') {
+                    valor = valor.slice(0, -1);
+                } else if (key === 'clear') {
+                    valor = '';
+                } else if (/^\d$/.test(key)) {
+                    if (valor.length < 12) valor += key;
+                }
+                mostrarError('');
+                actualizarDisplay();
+            }
+
+            function onGridClick(ev) {
+                var btn = ev.target.closest('[data-k]');
+                if (!btn) return;
+                onTecla(String(btn.getAttribute('data-k') || ''));
+            }
+
+            function onCancel() {
+                cerrar(retornarValor ? '' : false);
+            }
+
+            function onOk() {
+                if (!valor) {
+                    mostrarError('Ingresá la clave');
+                    return;
+                }
+                if (validarClave && String(valor) !== claveEsperada) {
+                    mostrarError('Clave incorrecta');
+                    swalError('Clave incorrecta');
+                    valor = '';
+                    actualizarDisplay();
+                    return;
+                }
+                if (typeof opts.onConfirm === 'function') {
+                    opts.onConfirm(valor);
+                }
+                cerrar(retornarValor ? valor : true);
+            }
+
+            function onOverlayClick(ev) {
+                if (ev.target === overlay) onCancel();
+            }
+
+            if (titleEl) titleEl.textContent = titulo;
+            if (subEl) subEl.textContent = subtitulo;
+            valor = '';
+            mostrarError('');
+            actualizarDisplay();
+            overlay.classList.add('show');
+            overlay.addEventListener('click', onOverlayClick);
+            if (grid) grid.addEventListener('click', onGridClick);
+            if (btnCancel) btnCancel.addEventListener('click', onCancel);
+            if (btnOk) btnOk.addEventListener('click', onOk);
+        });
+    }
+
     async function solicitarClaveSupervisorPrompt(opts) {
         opts = opts || {};
         var titulo = String(opts.titulo || 'Validación de supervisor');
@@ -127,15 +298,16 @@
         var claveEsperada = String(opts.claveEsperada || '1234');
         var swalError = typeof opts.onError === 'function' ? opts.onError : function () {};
         var SwalRef = opts.Swal || window.Swal;
+        var preferTouch = opts.preferTouch === true || opts.touch === true;
 
-        if (!SwalRef) {
-            var clave = window.prompt('Contraseña de administrador:');
-            if (clave === null) return false;
-            if (String(clave) !== claveEsperada) {
-                swalError('Clave incorrecta');
-                return false;
-            }
-            return true;
+        if (!SwalRef || preferTouch) {
+            return solicitarClaveSupervisorTouch({
+                titulo: titulo,
+                subtitulo: placeholder || 'Ingresá la clave numérica con el teclado en pantalla',
+                claveEsperada: claveEsperada,
+                onError: swalError,
+                validarClave: true
+            });
         }
 
         var resultado = await SwalRef.fire({
@@ -244,6 +416,8 @@
         normalizarTeclaCombo: normalizarTeclaCombo,
         createComboTracker: createComboTracker,
         createManualAuthManager: createManualAuthManager,
+        solicitarClaveSupervisorTouch: solicitarClaveSupervisorTouch,
         solicitarClaveSupervisorPrompt: solicitarClaveSupervisorPrompt,
+        maskClaveDisplay: maskClaveDisplay,
     };
 })(window);

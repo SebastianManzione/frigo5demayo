@@ -30,6 +30,81 @@ function labelTipoMovimientoCajaAdmin($tipo) {
   return ucfirst($tipo !== '' ? $tipo : 'Movimiento');
 }
 
+function cajaAdminSlugMetodo($nombre) {
+  $s = strtolower(trim((string)$nombre));
+  $s = strtr($s, [
+    'á'=>'a','é'=>'e','í'=>'i','ó'=>'o','ú'=>'u','ü'=>'u','ñ'=>'n',
+    'Á'=>'a','É'=>'e','Í'=>'i','Ó'=>'o','Ú'=>'u','Ü'=>'u','Ñ'=>'n',
+  ]);
+  $s = preg_replace('/[^a-z0-9]+/', '_', $s);
+  $s = trim((string)$s, '_');
+  return $s !== '' ? $s : ('metodo_' . substr(md5((string)$nombre), 0, 6));
+}
+
+function cajaAdminAsegurarMetodosPago(PDO $pdo) {
+  $pdo->exec("CREATE TABLE IF NOT EXISTS caja_admin_metodos_pago (
+      id_metodo INT(11) NOT NULL AUTO_INCREMENT,
+      codigo VARCHAR(40) NOT NULL,
+      nombre VARCHAR(100) NOT NULL,
+      activo TINYINT(1) NOT NULL DEFAULT 1,
+      orden INT(11) NOT NULL DEFAULT 0,
+      fecha_alta TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (id_metodo),
+      UNIQUE KEY uk_codigo (codigo),
+      INDEX idx_activo_orden (activo, orden)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
+
+  $count = (int)$pdo->query("SELECT COUNT(*) FROM caja_admin_metodos_pago")->fetchColumn();
+  if ($count === 0) {
+    $seed = [
+      ['efectivo', 'Efectivo', 1],
+      ['transferencia', 'Transferencia', 2],
+      ['cheque', 'Cheque', 3],
+      ['qr', 'QR', 4],
+      ['otro', 'Otro', 5],
+    ];
+    $st = $pdo->prepare("INSERT INTO caja_admin_metodos_pago (codigo, nombre, activo, orden) VALUES (:c,:n,1,:o)");
+    foreach ($seed as $row) {
+      $st->execute([':c' => $row[0], ':n' => $row[1], ':o' => $row[2]]);
+    }
+  }
+}
+
+function cajaAdminMetodosActivos(PDO $pdo) {
+  return $pdo->query("SELECT id_metodo, codigo, nombre, orden
+                      FROM caja_admin_metodos_pago
+                      WHERE activo=1
+                      ORDER BY orden ASC, nombre ASC")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+}
+
+function cajaAdminMetodosTodos(PDO $pdo) {
+  return $pdo->query("SELECT id_metodo, codigo, nombre, activo, orden, fecha_alta
+                      FROM caja_admin_metodos_pago
+                      ORDER BY orden ASC, nombre ASC")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+}
+
+function cajaAdminNormalizarMetodo(PDO $pdo, $metodo, $default = 'Efectivo') {
+  $metodo = trim((string)$metodo);
+  $activos = cajaAdminMetodosActivos($pdo);
+  $nombres = [];
+  foreach ($activos as $m) {
+    $nombres[] = (string)$m['nombre'];
+  }
+  if ($metodo !== '' && in_array($metodo, $nombres, true)) {
+    return $metodo;
+  }
+  if (!empty($nombres)) {
+    // Preferir Efectivo si existe; si no, el primero
+    foreach ($nombres as $n) {
+      if (strcasecmp($n, $default) === 0) {
+        return $n;
+      }
+    }
+    return $nombres[0];
+  }
+  return $default;
+}
+
 // ─── Asegurar estructura de tablas ────────────────────────────────────────────
 try {
   asegurarColumnasDetalleCtaCte();
@@ -86,6 +161,25 @@ try {
         INDEX idx_fecha (fecha)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
 
+    // columnas de anulacion en cobros_clientes
+    $colsCobros = $pdo->query("SHOW COLUMNS FROM cobros_clientes")->fetchAll(PDO::FETCH_ASSOC);
+    $mapCobros = array_column($colsCobros, 'Field');
+    if (!in_array('estado', $mapCobros, true)) {
+        $pdo->exec("ALTER TABLE cobros_clientes ADD COLUMN estado VARCHAR(20) NOT NULL DEFAULT 'activo' AFTER fecha");
+    }
+    if (!in_array('anulado_at', $mapCobros, true)) {
+        $pdo->exec("ALTER TABLE cobros_clientes ADD COLUMN anulado_at DATETIME NULL DEFAULT NULL AFTER estado");
+    }
+    if (!in_array('anulado_por', $mapCobros, true)) {
+        $pdo->exec("ALTER TABLE cobros_clientes ADD COLUMN anulado_por INT(11) NULL DEFAULT NULL AFTER anulado_at");
+    }
+    if (!in_array('anulado_por_nombre', $mapCobros, true)) {
+        $pdo->exec("ALTER TABLE cobros_clientes ADD COLUMN anulado_por_nombre VARCHAR(150) NULL DEFAULT NULL AFTER anulado_por");
+    }
+    if (!in_array('motivo_anulacion', $mapCobros, true)) {
+        $pdo->exec("ALTER TABLE cobros_clientes ADD COLUMN motivo_anulacion VARCHAR(500) NULL DEFAULT NULL AFTER anulado_por_nombre");
+    }
+
     // columnas de ctaCte en proveedores si faltan
     foreach (['ctaCte TINYINT(1) NOT NULL DEFAULT 0', 'saldoCtaCte DECIMAL(14,2) NOT NULL DEFAULT 0.00'] as $colDef) {
         $col = explode(' ', $colDef)[0];
@@ -109,11 +203,37 @@ try {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
 
     // columna id_turno_admin_control en balmanz_movimientos_caja si no existe
-    $colsMov = $pdo->query("SHOW COLUMNS FROM balmanz_movimientos_caja")->fetchAll();
+    $colsMov = $pdo->query("SHOW COLUMNS FROM balmanz_movimientos_caja")->fetchAll(PDO::FETCH_ASSOC);
     $mapM = array_column($colsMov, 'Field');
-    if (!in_array('id_turno_admin_control', $mapM)) {
+    if (!in_array('id_turno_admin_control', $mapM, true)) {
         $pdo->exec("ALTER TABLE balmanz_movimientos_caja ADD COLUMN id_turno_admin_control INT DEFAULT NULL AFTER id_admin_control");
     }
+    // estado anulado + rastro (ingresos/egresos de caja admin)
+    $estadoMovCol = null;
+    foreach ($colsMov as $cm) {
+        if (($cm['Field'] ?? '') === 'estado') {
+            $estadoMovCol = (string)($cm['Type'] ?? '');
+            break;
+        }
+    }
+    if ($estadoMovCol !== null && stripos($estadoMovCol, 'anulado') === false) {
+        $pdo->exec("ALTER TABLE balmanz_movimientos_caja
+            MODIFY COLUMN estado ENUM('pendiente','confirmado','rechazado','anulado') NOT NULL DEFAULT 'pendiente'");
+    }
+    if (!in_array('anulado_at', $mapM, true)) {
+        $pdo->exec("ALTER TABLE balmanz_movimientos_caja ADD COLUMN anulado_at DATETIME NULL DEFAULT NULL");
+    }
+    if (!in_array('anulado_por', $mapM, true)) {
+        $pdo->exec("ALTER TABLE balmanz_movimientos_caja ADD COLUMN anulado_por INT(11) NULL DEFAULT NULL");
+    }
+    if (!in_array('anulado_por_nombre', $mapM, true)) {
+        $pdo->exec("ALTER TABLE balmanz_movimientos_caja ADD COLUMN anulado_por_nombre VARCHAR(150) NULL DEFAULT NULL");
+    }
+    if (!in_array('motivo_anulacion', $mapM, true)) {
+        $pdo->exec("ALTER TABLE balmanz_movimientos_caja ADD COLUMN motivo_anulacion VARCHAR(500) NULL DEFAULT NULL");
+    }
+
+    cajaAdminAsegurarMetodosPago($pdo);
 
 } catch (Exception $e) {
     $msgErr = 'Error de estructura BD: ' . htmlspecialchars($e->getMessage());
@@ -157,16 +277,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $msgErr === '') {
             $totalPagos = round((float)($stPag->fetch()['total'] ?? 0), 2);
 
             // Total cobros a clientes en el turno
-            $stCob = $pdo->prepare("SELECT COALESCE(SUM(monto),0) AS total FROM cobros_clientes WHERE id_turno_admin=:t");
+            $stCob = $pdo->prepare("SELECT COALESCE(SUM(monto),0) AS total FROM cobros_clientes WHERE id_turno_admin=:t AND COALESCE(estado,'activo')='activo'");
             $stCob->execute([':t' => $idTurno]);
             $totalCobros = round((float)($stCob->fetch()['total'] ?? 0), 2);
 
             // Totales de movimientos manuales del admin en el turno
-            $stIng = $pdo->prepare("SELECT COALESCE(SUM(monto),0) AS total FROM balmanz_movimientos_caja WHERE id_turno_caja=:t AND estado='confirmado' AND tipo='ingreso'");
+            // Excluye CTACTE-CARGO-* (ajustes de deuda visibles en caja pero sin mover efectivo)
+            $stIng = $pdo->prepare("SELECT COALESCE(SUM(monto),0) AS total FROM balmanz_movimientos_caja WHERE id_turno_caja=:t AND estado='confirmado' AND tipo='ingreso' AND COALESCE(referencia,'') NOT LIKE 'CTACTE-%'");
             $stIng->execute([':t' => $idTurno]);
             $totalIngresos = round((float)($stIng->fetch()['total'] ?? 0), 2);
 
-            $stEgr = $pdo->prepare("SELECT COALESCE(SUM(monto),0) AS total FROM balmanz_movimientos_caja WHERE id_turno_caja=:t AND estado='confirmado' AND tipo='egreso'");
+            $stEgr = $pdo->prepare("SELECT COALESCE(SUM(monto),0) AS total FROM balmanz_movimientos_caja WHERE id_turno_caja=:t AND estado='confirmado' AND tipo='egreso' AND COALESCE(referencia,'') NOT LIKE 'CTACTE-%'");
             $stEgr->execute([':t' => $idTurno]);
             $totalEgresos = round((float)($stEgr->fetch()['total'] ?? 0), 2);
 
@@ -235,8 +356,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $msgErr === '') {
         $idProv  = (int)($_POST['idProveedor'] ?? 0);
         $monto   = round((float)str_replace(',', '.', $_POST['monto'] ?? '0'), 2);
         $concepto = trim((string)($_POST['concepto'] ?? ''));
-        $metodo   = trim((string)($_POST['metodo_pago'] ?? 'Efectivo'));
-        $metodo   = in_array($metodo, ['Efectivo','Transferencia','Cheque','Otro'], true) ? $metodo : 'Efectivo';
+        $metodo   = cajaAdminNormalizarMetodo($pdo, trim((string)($_POST['metodo_pago'] ?? 'Efectivo')));
 
         // Obtener turno abierto (puede pagarse sin turno si no hay uno abierto, pero el turno lo agrupa)
         $stTA = $pdo->prepare("SELECT id_turno_caja FROM balmanz_caja_turnos WHERE estado='abierto' AND id_cajero=:id AND COALESCE(tipo_turno,'cajero')='admin_buzon' ORDER BY opened_at DESC LIMIT 1");
@@ -274,8 +394,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $msgErr === '') {
         $idCli   = (int)($_POST['idCliente'] ?? 0);
         $monto   = round((float)str_replace(',', '.', $_POST['monto_cobro'] ?? '0'), 2);
         $concepto = trim((string)($_POST['concepto_cobro'] ?? ''));
-        $metodo   = trim((string)($_POST['metodo_cobro'] ?? 'Efectivo'));
-        $metodo   = in_array($metodo, ['Efectivo','Transferencia','Cheque','QR','Otro'], true) ? $metodo : 'Efectivo';
+        $metodo   = cajaAdminNormalizarMetodo($pdo, trim((string)($_POST['metodo_cobro'] ?? 'Efectivo')));
 
         $stTA = $pdo->prepare("SELECT id_turno_caja FROM balmanz_caja_turnos WHERE estado='abierto' AND id_cajero=:id AND COALESCE(tipo_turno,'cajero')='admin_buzon' ORDER BY opened_at DESC LIMIT 1");
         $stTA->execute([':id' => $idAdmin]);
@@ -291,7 +410,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $msgErr === '') {
         } else {
             if ($concepto === '') { $concepto = 'Cobro a cliente'; }
             try {
-                $pdo->prepare("INSERT INTO cobros_clientes (idCliente, monto, concepto, metodo_pago, id_usuario, nombre_usuario, id_turno_admin) VALUES (:c,:m,:conc,:met,:u,:n,:t)")
+                $pdo->prepare("INSERT INTO cobros_clientes (idCliente, monto, concepto, metodo_pago, id_usuario, nombre_usuario, id_turno_admin, estado) VALUES (:c,:m,:conc,:met,:u,:n,:t,'activo')")
                     ->execute([':c' => $idCli, ':m' => $monto, ':conc' => $concepto, ':met' => $metodo, ':u' => $idAdmin, ':n' => $nombreAdmin, ':t' => $idTurnoActual]);
 
               $idCobro = (int)$pdo->lastInsertId();
@@ -313,13 +432,91 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $msgErr === '') {
         }
     }
 
+
+    // ── Anular cobro a cliente (solo caja abierta) ──
+    if ($accion === 'anular_cobro') {
+        $idCobro = (int)($_POST['idCobro'] ?? 0);
+        $motivo  = trim((string)($_POST['motivo_anulacion'] ?? ''));
+
+        $stTA = $pdo->prepare("SELECT id_turno_caja FROM balmanz_caja_turnos WHERE estado='abierto' AND id_cajero=:id AND COALESCE(tipo_turno,'cajero')='admin_buzon' ORDER BY opened_at DESC LIMIT 1");
+        $stTA->execute([':id' => $idAdmin]);
+        $taRow = $stTA->fetch();
+        $idTurnoActual = $taRow ? (int)$taRow['id_turno_caja'] : 0;
+
+        if ($idCobro <= 0) {
+            $msgErr = 'Cobro inválido.';
+        } elseif ($motivo === '') {
+            $msgErr = 'Indicá el motivo de anulación.';
+        } elseif ($idTurnoActual <= 0) {
+            $msgErr = 'Abrí la caja antes de anular cobros.';
+        } else {
+            try {
+                $pdo->beginTransaction();
+                $stCob = $pdo->prepare("SELECT * FROM cobros_clientes WHERE idCobro=:id LIMIT 1 FOR UPDATE");
+                $stCob->execute([':id' => $idCobro]);
+                $cobro = $stCob->fetch(PDO::FETCH_ASSOC);
+                if (!$cobro) {
+                    throw new Exception('Cobro no encontrado.');
+                }
+                if ((string)($cobro['estado'] ?? 'activo') !== 'activo') {
+                    throw new Exception('El cobro ya está anulado.');
+                }
+                if ((int)($cobro['id_turno_admin'] ?? 0) !== $idTurnoActual) {
+                    throw new Exception('Solo se puede anular un cobro del turno abierto actual.');
+                }
+
+                $montoAnula = round((float)($cobro['monto'] ?? 0), 2);
+                $idCliAnula = (int)($cobro['idCliente'] ?? 0);
+                if ($montoAnula <= 0 || $idCliAnula <= 0) {
+                    throw new Exception('Datos del cobro inválidos.');
+                }
+
+                $pdo->prepare("UPDATE cobros_clientes SET
+                        estado='anulado',
+                        anulado_at=NOW(),
+                        anulado_por=:por,
+                        anulado_por_nombre=:nombre,
+                        motivo_anulacion=:motivo
+                    WHERE idCobro=:id AND COALESCE(estado,'activo')='activo'")
+                    ->execute([
+                        ':por' => $idAdmin,
+                        ':nombre' => $nombreAdmin ?: ("Admin #$idAdmin"),
+                        ':motivo' => $motivo,
+                        ':id' => $idCobro,
+                    ]);
+
+                $conceptoAnula = 'Anulación cobro #' . $idCobro . ': ' . $motivo;
+                $referenciaAnula = 'COB-' . $idCobro . '-ANULA';
+                $pdo->prepare("INSERT INTO ctacte (idCliente, debe, haber, fecha, concepto, origen, referencia)
+                    VALUES (:c, :d, 0, NOW(), :concepto, :origen, :referencia)")
+                    ->execute([
+                        ':c' => $idCliAnula,
+                        ':d' => $montoAnula,
+                        ':concepto' => $conceptoAnula,
+                        ':origen' => 'anulacion_cobro_admin',
+                        ':referencia' => $referenciaAnula,
+                    ]);
+
+                $pdo->prepare("UPDATE clientes SET saldoCtaCte = ROUND(COALESCE(saldoCtaCte,0) + :m, 2) WHERE idCliente = :c")
+                    ->execute([':m' => $montoAnula, ':c' => $idCliAnula]);
+
+                $pdo->commit();
+                $msgOk = 'Cobro anulado. Queda el rastro y se revirtió la cuenta corriente.';
+            } catch (Exception $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                $msgErr = 'Error al anular cobro: ' . htmlspecialchars($e->getMessage());
+            }
+        }
+    }
+
       // ── Registrar movimiento manual (ingreso/egreso) ──
       if ($accion === 'registrar_movimiento') {
         $tipoMov   = trim((string)($_POST['tipo_mov'] ?? ''));
         $montoMov  = round((float)str_replace(',', '.', $_POST['monto_mov'] ?? '0'), 2);
         $concepto  = trim((string)($_POST['concepto_mov'] ?? ''));
-        $metodo    = trim((string)($_POST['metodo_mov'] ?? 'Efectivo'));
-        $metodo    = in_array($metodo, ['Efectivo','Transferencia','Cheque','QR','Otro'], true) ? $metodo : 'Efectivo';
+        $metodo    = cajaAdminNormalizarMetodo($pdo, trim((string)($_POST['metodo_mov'] ?? 'Efectivo')));
 
         $stTA = $pdo->prepare("SELECT id_turno_caja FROM balmanz_caja_turnos WHERE estado='abierto' AND id_cajero=:id AND COALESCE(tipo_turno,'cajero')='admin_buzon' ORDER BY opened_at DESC LIMIT 1");
         $stTA->execute([':id' => $idAdmin]);
@@ -371,7 +568,185 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $msgErr === '') {
           }
         }
       }
-}
+
+    // ── Anular ingreso/egreso manual del turno abierto ──
+    if ($accion === 'anular_movimiento') {
+        $idMov = (int)($_POST['id_movimiento'] ?? 0);
+        $motivo = trim((string)($_POST['motivo_anulacion'] ?? ''));
+
+        $stTA = $pdo->prepare("SELECT id_turno_caja FROM balmanz_caja_turnos WHERE estado='abierto' AND id_cajero=:id AND COALESCE(tipo_turno,'cajero')='admin_buzon' ORDER BY opened_at DESC LIMIT 1");
+        $stTA->execute([':id' => $idAdmin]);
+        $taRow = $stTA->fetch();
+        $idTurnoActual = $taRow ? (int)$taRow['id_turno_caja'] : 0;
+
+        if ($idMov <= 0) {
+            $msgErr = 'Movimiento inválido.';
+        } elseif ($motivo === '') {
+            $msgErr = 'Indicá el motivo de anulación.';
+        } elseif ($idTurnoActual <= 0) {
+            $msgErr = 'Abrí la caja antes de anular movimientos.';
+        } else {
+            try {
+                $pdo->beginTransaction();
+                $stMov = $pdo->prepare("SELECT * FROM balmanz_movimientos_caja WHERE id_movimiento=:id LIMIT 1 FOR UPDATE");
+                $stMov->execute([':id' => $idMov]);
+                $mov = $stMov->fetch(PDO::FETCH_ASSOC);
+                if (!$mov) {
+                    throw new Exception('Movimiento no encontrado.');
+                }
+                $tipoMov = (string)($mov['tipo'] ?? '');
+                if (!in_array($tipoMov, ['ingreso', 'egreso'], true)) {
+                    throw new Exception('Solo se pueden anular ingresos o egresos manuales.');
+                }
+                if ((string)($mov['estado'] ?? '') === 'anulado') {
+                    throw new Exception('El movimiento ya está anulado.');
+                }
+                if ((string)($mov['estado'] ?? '') !== 'confirmado') {
+                    throw new Exception('Solo se pueden anular movimientos confirmados.');
+                }
+                if ((int)($mov['id_turno_caja'] ?? 0) !== $idTurnoActual) {
+                    throw new Exception('Solo se puede anular un movimiento del turno abierto actual.');
+                }
+
+                $refMov = (string)($mov['referencia'] ?? '');
+                $esCargoCta = (bool)preg_match('/^CTACTE-CARGO-(\d+)$/', $refMov, $mRef);
+                $idCtacteCargo = $esCargoCta ? (int)$mRef[1] : 0;
+                $montoMov = round((float)($mov['monto'] ?? 0), 2);
+
+                // Si es cargo de cta cte: revertir en cuenta del cliente
+                if ($esCargoCta) {
+                    if ($idCtacteCargo <= 0 || $montoMov <= 0) {
+                        throw new Exception('Referencia de cargo cta cte inválida.');
+                    }
+                    $stCta = $pdo->prepare("SELECT idMovimiento, idCliente, debe, haber, concepto FROM ctacte WHERE idMovimiento=:id LIMIT 1 FOR UPDATE");
+                    $stCta->execute([':id' => $idCtacteCargo]);
+                    $cta = $stCta->fetch(PDO::FETCH_ASSOC);
+                    if (!$cta) {
+                        throw new Exception('No se encontró el movimiento de cuenta corriente vinculado.');
+                    }
+                    $idCliCargo = (int)($cta['idCliente'] ?? 0);
+                    $debeOrig = round((float)($cta['debe'] ?? 0), 2);
+                    $haberOrig = round((float)($cta['haber'] ?? 0), 2);
+                    if ($idCliCargo <= 0 || $debeOrig <= 0 || $haberOrig > 0) {
+                        throw new Exception('El movimiento de cta cte vinculado no es un cargo (debe) válido.');
+                    }
+                    // Ya anulado previamente?
+                    $stPrev = $pdo->prepare("SELECT idMovimiento FROM ctacte WHERE idCliente=:c AND referencia=:r LIMIT 1");
+                    $stPrev->execute([':c' => $idCliCargo, ':r' => 'CTACTE-CARGO-' . $idCtacteCargo . '-ANULA']);
+                    if ($stPrev->fetch()) {
+                        throw new Exception('Este cargo de cta cte ya fue anulado en la cuenta.');
+                    }
+
+                    $conceptoAnula = 'Anulación cargo cta cte #' . $idCtacteCargo . ': ' . $motivo;
+                    $pdo->prepare("INSERT INTO ctacte (idCliente, debe, haber, fecha, concepto, origen, referencia)
+                        VALUES (:c, 0, :h, NOW(), :concepto, 'anulacion_cargo_admin', :ref)")
+                        ->execute([
+                            ':c' => $idCliCargo,
+                            ':h' => $debeOrig,
+                            ':concepto' => $conceptoAnula,
+                            ':ref' => 'CTACTE-CARGO-' . $idCtacteCargo . '-ANULA',
+                        ]);
+                    $pdo->prepare("UPDATE clientes SET saldoCtaCte = ROUND(COALESCE(saldoCtaCte,0) - :m, 2) WHERE idCliente = :c")
+                        ->execute([':m' => $debeOrig, ':c' => $idCliCargo]);
+                }
+
+                $pdo->prepare("UPDATE balmanz_movimientos_caja SET
+                        estado='anulado',
+                        anulado_at=NOW(),
+                        anulado_por=:por,
+                        anulado_por_nombre=:nombre,
+                        motivo_anulacion=:motivo,
+                        observacion_control=CONCAT(COALESCE(observacion_control,''), CASE WHEN COALESCE(observacion_control,'')='' THEN '' ELSE ' | ' END, 'ANULADO: ', :motivo2)
+                    WHERE id_movimiento=:id AND estado='confirmado'")
+                    ->execute([
+                        ':por' => $idAdmin,
+                        ':nombre' => $nombreAdmin ?: ("Admin #$idAdmin"),
+                        ':motivo' => $motivo,
+                        ':motivo2' => $motivo,
+                        ':id' => $idMov,
+                    ]);
+
+                if ($pdo->inTransaction()) {
+                    $pdo->commit();
+                }
+                $msgOk = $esCargoCta
+                    ? 'Cargo de cuenta corriente anulado. Se revirtió el saldo del cliente y queda el rastro.'
+                    : 'Movimiento anulado. Queda el rastro y no suma en el cierre.';
+            } catch (Exception $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                $msgErr = 'Error al anular movimiento: ' . htmlspecialchars($e->getMessage());
+            }
+        }
+    }
+
+    // ── Métodos de pago (lista propia de caja admin) ──
+    if ($accion === 'metodo_alta') {
+        $nombre = trim((string)($_POST['nombre_metodo'] ?? ''));
+        $orden = (int)($_POST['orden_metodo'] ?? 0);
+        if ($nombre === '') {
+            $msgErr = 'Indicá el nombre del método.';
+        } else {
+            try {
+                cajaAdminAsegurarMetodosPago($pdo);
+                $codigo = cajaAdminSlugMetodo($nombre);
+                $base = $codigo;
+                $i = 2;
+                while (true) {
+                    $stEx = $pdo->prepare("SELECT id_metodo FROM caja_admin_metodos_pago WHERE codigo=:c LIMIT 1");
+                    $stEx->execute([':c' => $codigo]);
+                    if (!$stEx->fetch()) break;
+                    $codigo = $base . '_' . $i;
+                    $i++;
+                    if ($i > 50) throw new Exception('No se pudo generar un código único');
+                }
+                if ($orden <= 0) {
+                    $orden = (int)$pdo->query("SELECT COALESCE(MAX(orden),0)+1 FROM caja_admin_metodos_pago")->fetchColumn();
+                }
+                $pdo->prepare("INSERT INTO caja_admin_metodos_pago (codigo, nombre, activo, orden) VALUES (:c,:n,1,:o)")
+                    ->execute([':c' => $codigo, ':n' => $nombre, ':o' => $orden]);
+                $msgOk = 'Método agregado.';
+            } catch (Exception $e) {
+                $msgErr = 'Error al agregar método: ' . htmlspecialchars($e->getMessage());
+            }
+        }
+    }
+
+    if ($accion === 'metodo_editar') {
+        $idMetodo = (int)($_POST['id_metodo'] ?? 0);
+        $nombre = trim((string)($_POST['nombre_metodo'] ?? ''));
+        $orden = (int)($_POST['orden_metodo'] ?? 0);
+        if ($idMetodo <= 0 || $nombre === '') {
+            $msgErr = 'Datos inválidos para editar el método.';
+        } else {
+            try {
+                $pdo->prepare("UPDATE caja_admin_metodos_pago SET nombre=:n, orden=:o WHERE id_metodo=:id")
+                    ->execute([':n' => $nombre, ':o' => max(0, $orden), ':id' => $idMetodo]);
+                $msgOk = 'Método actualizado.';
+            } catch (Exception $e) {
+                $msgErr = 'Error al editar método: ' . htmlspecialchars($e->getMessage());
+            }
+        }
+    }
+
+    if ($accion === 'metodo_toggle') {
+        $idMetodo = (int)($_POST['id_metodo'] ?? 0);
+        $activo = ((int)($_POST['activo'] ?? 0) > 0) ? 1 : 0;
+        if ($idMetodo <= 0) {
+            $msgErr = 'Método inválido.';
+        } else {
+            try {
+                $pdo->prepare("UPDATE caja_admin_metodos_pago SET activo=:a WHERE id_metodo=:id")
+                    ->execute([':a' => $activo, ':id' => $idMetodo]);
+                $msgOk = $activo ? 'Método activado.' : 'Método desactivado.';
+            } catch (Exception $e) {
+                $msgErr = 'Error al cambiar estado: ' . htmlspecialchars($e->getMessage());
+            }
+        }
+    }
+
+} // fin POST
 
 // ─── Cargar datos ─────────────────────────────────────────────────────────────
 $turno = null;
@@ -386,6 +761,8 @@ $cobrosDelTurno = [];
 $movimientosTurno = [];
 $proveedores    = [];
 $clientes       = [];
+$metodosPagoAdmin = [];
+$metodosPagoAdminTodos = [];
 
 try {
     $stT = $pdo->prepare("SELECT * FROM balmanz_caja_turnos WHERE estado='abierto' AND id_cajero=:id AND COALESCE(tipo_turno,'cajero')='admin_buzon' ORDER BY opened_at DESC LIMIT 1");
@@ -405,28 +782,32 @@ try {
         $rx2 = $r2->fetch();
         $totPagos = ['cantidad' => (int)$rx2['c'], 'total' => (float)$rx2['t']];
 
-        $r3 = $pdo->prepare("SELECT COUNT(*) AS c, COALESCE(SUM(monto),0) AS t FROM cobros_clientes WHERE id_turno_admin=:id");
+        $r3 = $pdo->prepare("SELECT COUNT(*) AS c, COALESCE(SUM(monto),0) AS t FROM cobros_clientes WHERE id_turno_admin=:id AND COALESCE(estado,'activo')='activo'");
         $r3->execute([':id' => $idTA]);
         $rx3 = $r3->fetch();
         $totCobros = ['cantidad' => (int)$rx3['c'], 'total' => (float)$rx3['t']];
 
         $rIng = $pdo->prepare("SELECT COUNT(*) AS c, COALESCE(SUM(monto),0) AS t
                    FROM balmanz_movimientos_caja
-                   WHERE id_turno_caja=:id AND estado='confirmado' AND tipo='ingreso'");
+                   WHERE id_turno_caja=:id AND estado='confirmado' AND tipo='ingreso'
+                     AND COALESCE(referencia,'') NOT LIKE 'CTACTE-%'");
         $rIng->execute([':id' => $idTA]);
         $rxIng = $rIng->fetch();
         $totMovIngresos = ['cantidad' => (int)$rxIng['c'], 'total' => (float)$rxIng['t']];
 
         $rEgr = $pdo->prepare("SELECT COUNT(*) AS c, COALESCE(SUM(monto),0) AS t
                    FROM balmanz_movimientos_caja
-                   WHERE id_turno_caja=:id AND estado='confirmado' AND tipo='egreso'");
+                   WHERE id_turno_caja=:id AND estado='confirmado' AND tipo='egreso'
+                     AND COALESCE(referencia,'') NOT LIKE 'CTACTE-%'");
         $rEgr->execute([':id' => $idTA]);
         $rxEgr = $rEgr->fetch();
         $totMovEgresos = ['cantidad' => (int)$rxEgr['c'], 'total' => (float)$rxEgr['t']];
 
-        $stMovTurno = $pdo->prepare("SELECT id_movimiento, tipo, monto, referencia, descripcion, created_at
+        $stMovTurno = $pdo->prepare("SELECT id_movimiento, tipo, monto, referencia, descripcion, created_at, estado,
+                    anulado_at, anulado_por_nombre, motivo_anulacion
                     FROM balmanz_movimientos_caja
-                    WHERE id_turno_caja=:id AND estado='confirmado' AND tipo IN ('ingreso','egreso')
+                    WHERE id_turno_caja=:id AND tipo IN ('ingreso','egreso')
+                      AND estado IN ('confirmado','anulado')
                     ORDER BY created_at DESC, id_movimiento DESC");
         $stMovTurno->execute([':id' => $idTA]);
         $movimientosTurno = $stMovTurno->fetchAll();
@@ -437,7 +818,9 @@ try {
         $stPagT->execute([':id' => $idTA]);
         $pagosDelTurno = $stPagT->fetchAll();
 
-        $stCobT = $pdo->prepare("SELECT cc.idCobro, cc.monto, cc.concepto, cc.metodo_pago, cc.nombre_usuario, cc.fecha, c.nombre AS nombre_cliente
+        $stCobT = $pdo->prepare("SELECT cc.idCobro, cc.monto, cc.concepto, cc.metodo_pago, cc.nombre_usuario, cc.fecha,
+                                         COALESCE(cc.estado,'activo') AS estado, cc.anulado_at, cc.anulado_por_nombre, cc.motivo_anulacion,
+                                         c.nombre AS nombre_cliente
                                   FROM cobros_clientes cc LEFT JOIN clientes c ON c.idCliente = cc.idCliente
                                   WHERE cc.id_turno_admin=:id ORDER BY cc.fecha DESC");
         $stCobT->execute([':id' => $idTA]);
@@ -457,14 +840,48 @@ try {
     $stProv = $pdo->query("SELECT idProveedor, nombre, COALESCE(saldoCtaCte,0) AS saldo FROM proveedores WHERE activo=1 ORDER BY nombre ASC");
     $proveedores = $stProv ? $stProv->fetchAll() : [];
 
-    $stCli = $pdo->query("SELECT idCliente, nombre, COALESCE(saldoCtaCte,0) AS saldo FROM clientes WHERE ctaCte=1 AND idCliente > 1 ORDER BY nombre ASC");
+    $stCli = $pdo->query("SELECT idCliente, nombre, COALESCE(saldoCtaCte,0) AS saldo FROM clientes WHERE ctaCte=1 AND COALESCE(activo,1)=1 AND idCliente > 1 ORDER BY nombre ASC");
     $clientes = $stCli ? $stCli->fetchAll() : [];
+
+    cajaAdminAsegurarMetodosPago($pdo);
+    $metodosPagoAdmin = cajaAdminMetodosActivos($pdo);
+    $metodosPagoAdminTodos = cajaAdminMetodosTodos($pdo);
 
 } catch (Exception $e) {
     $msgErr = $msgErr ?: htmlspecialchars($e->getMessage());
 }
 
 $saldoNeto = $totTiradas['total'] + $totCobros['total'] + $totMovIngresos['total'] - $totPagos['total'] - $totMovEgresos['total'];
+
+if (empty($metodosPagoAdmin)) {
+  $metodosPagoAdmin = [['id_metodo'=>0,'codigo'=>'efectivo','nombre'=>'Efectivo','orden'=>1]];
+}
+$metodosPagoAdminNombres = array_map(static function ($m) { return (string)($m['nombre'] ?? ''); }, $metodosPagoAdmin);
+
+// Mantener la pestaña activa tras un POST (si no, vuelve siempre a Pendientes)
+$tabsCajaAdminValidas = ['buzon', 'pagos', 'cobros', 'movimientos', 'cierre', 'metodos'];
+$tabActiva = 'buzon';
+$mapAccionTab = [
+  'aprobar_mov' => 'buzon',
+  'rechazar_mov' => 'buzon',
+  'registrar_pago' => 'pagos',
+  'registrar_cobro' => 'cobros',
+  'anular_cobro' => 'cobros',
+  'registrar_movimiento' => 'movimientos',
+  'anular_movimiento' => 'movimientos',
+  'cerrar_turno' => 'cierre',
+  'metodo_alta' => 'metodos',
+  'metodo_editar' => 'metodos',
+  'metodo_toggle' => 'metodos',
+];
+$accionParaTab = trim((string)($_POST['accion'] ?? ''));
+$tabPost = trim((string)($_POST['caja_tab'] ?? ($_GET['tab'] ?? '')));
+if ($tabPost !== '' && in_array($tabPost, $tabsCajaAdminValidas, true)) {
+  $tabActiva = $tabPost;
+} elseif ($accionParaTab !== '' && isset($mapAccionTab[$accionParaTab])) {
+  $tabActiva = $mapAccionTab[$accionParaTab];
+}
+
 ?>
 
 <div class="content-wrapper">
@@ -583,7 +1000,7 @@ $saldoNeto = $totTiradas['total'] + $totCobros['total'] + $totMovIngresos['total
           <div class="card-header p-0 pt-1">
             <ul class="nav nav-tabs" id="tabsCajaAdmin" role="tablist">
               <li class="nav-item">
-                <a class="nav-link active" id="tab-buzon-tab" data-toggle="pill" href="#tab-buzon" role="tab">
+                <a class="nav-link<?= $tabActiva === 'buzon' ? ' active' : '' ?>" id="tab-buzon-tab" data-toggle="pill" href="#tab-buzon" role="tab">
                   <i class="fas fa-tasks text-danger"></i> Pendientes
                   <?php if (count($movPendientes) > 0): ?>
                     <span class="badge badge-danger"><?= count($movPendientes) ?></span>
@@ -591,23 +1008,28 @@ $saldoNeto = $totTiradas['total'] + $totCobros['total'] + $totMovIngresos['total
                 </a>
               </li>
               <li class="nav-item">
-                <a class="nav-link" id="tab-pagos-tab" data-toggle="pill" href="#tab-pagos" role="tab">
+                <a class="nav-link<?= $tabActiva === 'pagos' ? ' active' : '' ?>" id="tab-pagos-tab" data-toggle="pill" href="#tab-pagos" role="tab">
                   <i class="fas fa-money-bill-wave text-success"></i> Pagos a Proveedores
                 </a>
               </li>
               <li class="nav-item">
-                <a class="nav-link" id="tab-cobros-tab" data-toggle="pill" href="#tab-cobros" role="tab">
+                <a class="nav-link<?= $tabActiva === 'cobros' ? ' active' : '' ?>" id="tab-cobros-tab" data-toggle="pill" href="#tab-cobros" role="tab">
                   <i class="fas fa-hand-holding-usd text-indigo"></i> Cobros a Clientes
                 </a>
               </li>
               <li class="nav-item">
-                <a class="nav-link" id="tab-movimientos-tab" data-toggle="pill" href="#tab-movimientos" role="tab">
+                <a class="nav-link<?= $tabActiva === 'movimientos' ? ' active' : '' ?>" id="tab-movimientos-tab" data-toggle="pill" href="#tab-movimientos" role="tab">
                   <i class="fas fa-exchange-alt text-info"></i> Ingresos / Egresos
                 </a>
               </li>
               <li class="nav-item">
-                <a class="nav-link" id="tab-cierre-tab" data-toggle="pill" href="#tab-cierre" role="tab">
+                <a class="nav-link<?= $tabActiva === 'cierre' ? ' active' : '' ?>" id="tab-cierre-tab" data-toggle="pill" href="#tab-cierre" role="tab">
                   <i class="fas fa-lock text-secondary"></i> Cerrar Caja
+                </a>
+              </li>
+              <li class="nav-item">
+                <a class="nav-link<?= $tabActiva === 'metodos' ? ' active' : '' ?>" id="tab-metodos-tab" data-toggle="pill" href="#tab-metodos" role="tab">
+                  <i class="fas fa-credit-card text-primary"></i> Métodos de pago
                 </a>
               </li>
             </ul>
@@ -616,7 +1038,7 @@ $saldoNeto = $totTiradas['total'] + $totCobros['total'] + $totMovIngresos['total
             <div class="tab-content" id="tabsCajaAdminContent">
 
               <!-- ── TAB PENDIENTES ── -->
-              <div class="tab-pane fade show active" id="tab-buzon" role="tabpanel">
+              <div class="tab-pane fade<?= $tabActiva === 'buzon' ? ' show active' : '' ?>" id="tab-buzon" role="tabpanel">
                 <?php if (empty($movPendientes)): ?>
                   <div class="text-center text-muted py-4"><i class="fas fa-check-circle fa-2x text-success"></i><br>Sin movimientos pendientes.</div>
                 <?php else: ?>
@@ -670,7 +1092,7 @@ $saldoNeto = $totTiradas['total'] + $totCobros['total'] + $totMovIngresos['total
               </div>
 
               <!-- ── TAB PAGOS ── -->
-              <div class="tab-pane fade" id="tab-pagos" role="tabpanel">
+              <div class="tab-pane fade<?= $tabActiva === 'pagos' ? ' show active' : '' ?>" id="tab-pagos" role="tabpanel">
                 <div class="row">
                   <!-- Formulario -->
                   <div class="col-lg-5">
@@ -701,8 +1123,8 @@ $saldoNeto = $totTiradas['total'] + $totCobros['total'] + $totMovIngresos['total
                       <div class="form-group">
                         <label><i class="fas fa-credit-card"></i> Método</label>
                         <select name="metodo_pago" class="form-control">
-                          <?php foreach (['Efectivo','Transferencia','Cheque','Otro'] as $mp): ?>
-                            <option><?= $mp ?></option>
+                          <?php foreach ($metodosPagoAdmin as $mp): ?>
+                            <option value="<?= htmlspecialchars((string)$mp['nombre']) ?>"><?= htmlspecialchars((string)$mp['nombre']) ?></option>
                           <?php endforeach; ?>
                         </select>
                       </div>
@@ -773,7 +1195,7 @@ $saldoNeto = $totTiradas['total'] + $totCobros['total'] + $totMovIngresos['total
               </div>
 
               <!-- ── TAB COBROS ── -->
-              <div class="tab-pane fade" id="tab-cobros" role="tabpanel">
+              <div class="tab-pane fade<?= $tabActiva === 'cobros' ? ' show active' : '' ?>" id="tab-cobros" role="tabpanel">
                 <div class="row">
                   <!-- Formulario cobro -->
                   <div class="col-lg-5">
@@ -804,8 +1226,8 @@ $saldoNeto = $totTiradas['total'] + $totCobros['total'] + $totMovIngresos['total
                       <div class="form-group">
                         <label><i class="fas fa-credit-card"></i> Método</label>
                         <select name="metodo_cobro" class="form-control">
-                          <?php foreach (['Efectivo','Transferencia','Cheque','QR','Otro'] as $mc): ?>
-                            <option><?= $mc ?></option>
+                          <?php foreach ($metodosPagoAdmin as $mc): ?>
+                            <option value="<?= htmlspecialchars((string)$mc['nombre']) ?>"><?= htmlspecialchars((string)$mc['nombre']) ?></option>
                           <?php endforeach; ?>
                         </select>
                       </div>
@@ -847,25 +1269,51 @@ $saldoNeto = $totTiradas['total'] + $totCobros['total'] + $totMovIngresos['total
                       <div class="table-responsive">
                         <table class="table table-sm table-hover">
                           <thead class="thead-light">
-                            <tr><th>Cliente</th><th class="text-right">Monto</th><th>Método</th><th>Concepto</th><th>Hora</th></tr>
+                            <tr><th>Cliente</th><th class="text-right">Monto</th><th>Método</th><th>Concepto</th><th>Estado</th><th>Hora</th><th></th></tr>
                           </thead>
                           <tbody>
                             <?php $totCobTurno = 0; ?>
-                            <?php foreach ($cobrosDelTurno as $cb): $totCobTurno += (float)$cb['monto']; ?>
-                              <tr>
+                            <?php foreach ($cobrosDelTurno as $cb):
+                              $estCob = (string)($cb['estado'] ?? 'activo');
+                              $esAnulado = ($estCob === 'anulado');
+                              if (!$esAnulado) { $totCobTurno += (float)$cb['monto']; }
+                            ?>
+                              <tr class="<?= $esAnulado ? 'table-secondary text-muted' : '' ?>">
                                 <td><?= htmlspecialchars($cb['nombre_cliente'] ?? '—') ?></td>
-                                <td class="text-right text-indigo font-weight-bold"><?= fmtA($cb['monto']) ?></td>
+                                <td class="text-right text-indigo font-weight-bold <?= $esAnulado ? 'text-decoration-line-through' : '' ?>"><?= fmtA($cb['monto']) ?></td>
                                 <td><span class="badge badge-secondary"><?= htmlspecialchars($cb['metodo_pago'] ?? '') ?></span></td>
-                                <td class="text-muted small"><?= htmlspecialchars($cb['concepto'] ?? '') ?></td>
+                                <td class="text-muted small">
+                                  <?= htmlspecialchars($cb['concepto'] ?? '') ?>
+                                  <?php if ($esAnulado && !empty($cb['motivo_anulacion'])): ?>
+                                    <br><span class="text-danger">Motivo: <?= htmlspecialchars((string)$cb['motivo_anulacion']) ?></span>
+                                  <?php endif; ?>
+                                </td>
+                                <td>
+                                  <?php if ($esAnulado): ?>
+                                    <span class="badge badge-danger">Anulado</span>
+                                  <?php else: ?>
+                                    <span class="badge badge-success">Activo</span>
+                                  <?php endif; ?>
+                                </td>
                                 <td class="text-muted small text-nowrap"><?= date('H:i', strtotime($cb['fecha'])) ?></td>
+                                <td class="text-nowrap">
+                                  <?php if (!$esAnulado): ?>
+                                    <button type="button" class="btn btn-xs btn-outline-danger"
+                                      onclick="anularCobroCliente(<?= (int)$cb['idCobro'] ?>, '<?= htmlspecialchars((string)($cb['nombre_cliente'] ?? ''), ENT_QUOTES) ?>', <?= (float)$cb['monto'] ?>)">
+                                      Anular
+                                    </button>
+                                  <?php else: ?>
+                                    <small class="text-muted"><?= htmlspecialchars((string)($cb['anulado_por_nombre'] ?? '')) ?></small>
+                                  <?php endif; ?>
+                                </td>
                               </tr>
                             <?php endforeach; ?>
                           </tbody>
                           <tfoot class="font-weight-bold">
                             <tr>
-                              <td>Total</td>
+                              <td>Total activos</td>
                               <td class="text-right text-indigo"><?= fmtA($totCobTurno) ?></td>
-                              <td colspan="3"></td>
+                              <td colspan="5"></td>
                             </tr>
                           </tfoot>
                         </table>
@@ -876,7 +1324,7 @@ $saldoNeto = $totTiradas['total'] + $totCobros['total'] + $totMovIngresos['total
               </div>
 
               <!-- ── TAB MOVIMIENTOS ── -->
-              <div class="tab-pane fade" id="tab-movimientos" role="tabpanel">
+              <div class="tab-pane fade<?= $tabActiva === 'movimientos' ? ' show active' : '' ?>" id="tab-movimientos" role="tabpanel">
                 <div class="row">
                   <div class="col-lg-5">
                     <form method="POST" id="formMovimientoAdmin">
@@ -898,8 +1346,8 @@ $saldoNeto = $totTiradas['total'] + $totCobros['total'] + $totMovIngresos['total
                       <div class="form-group">
                         <label><i class="fas fa-credit-card"></i> Método</label>
                         <select name="metodo_mov" class="form-control">
-                          <?php foreach (['Efectivo','Transferencia','Cheque','QR','Otro'] as $mm): ?>
-                            <option><?= $mm ?></option>
+                          <?php foreach ($metodosPagoAdmin as $mm): ?>
+                            <option value="<?= htmlspecialchars((string)$mm['nombre']) ?>"><?= htmlspecialchars((string)$mm['nombre']) ?></option>
                           <?php endforeach; ?>
                         </select>
                       </div>
@@ -918,23 +1366,129 @@ $saldoNeto = $totTiradas['total'] + $totCobros['total'] + $totMovIngresos['total
                       <div class="table-responsive">
                         <table class="table table-sm table-hover">
                           <thead class="thead-light">
-                            <tr><th>Tipo</th><th class="text-right">Monto</th><th>Descripción</th><th>Hora</th></tr>
+                            <tr><th>Tipo</th><th class="text-right">Monto</th><th>Descripción</th><th>Estado</th><th>Hora</th><th></th></tr>
                           </thead>
                           <tbody>
                             <?php foreach ($movimientosTurno as $mv): ?>
-                              <tr>
+                              <?php
+                                $refMov = (string)($mv['referencia'] ?? '');
+                                $esAjusteCta = (strpos($refMov, 'CTACTE-') === 0);
+                                $estMov = (string)($mv['estado'] ?? 'confirmado');
+                                $esAnuladoMov = ($estMov === 'anulado');
+                                $puedeAnularMov = !$esAnuladoMov && $estMov === 'confirmado';
+                              ?>
+                              <tr class="<?= $esAnuladoMov ? 'table-secondary text-muted' : ($esAjusteCta ? 'table-warning' : '') ?>">
                                 <td>
-                                  <?php if (($mv['tipo'] ?? '') === 'ingreso'): ?>
+                                  <?php if ($esAjusteCta): ?>
+                                    <span class="badge badge-warning">Cargo cta cte</span>
+                                  <?php elseif (($mv['tipo'] ?? '') === 'ingreso'): ?>
                                     <span class="badge badge-success">Ingreso</span>
                                   <?php else: ?>
                                     <span class="badge badge-danger">Egreso</span>
                                   <?php endif; ?>
                                 </td>
-                                <td class="text-right font-weight-bold <?= ($mv['tipo'] ?? '') === 'ingreso' ? 'text-success' : 'text-danger' ?>">
+                                <td class="text-right font-weight-bold <?= $esAnuladoMov ? 'text-decoration-line-through' : ($esAjusteCta ? 'text-warning' : (($mv['tipo'] ?? '') === 'ingreso' ? 'text-success' : 'text-danger')) ?>">
                                   <?= (($mv['tipo'] ?? '') === 'ingreso' ? '+' : '-') . fmtA($mv['monto'] ?? 0) ?>
                                 </td>
-                                <td class="text-muted small"><?= htmlspecialchars((string)($mv['descripcion'] ?? $mv['referencia'] ?? '—')) ?></td>
+                                <td class="text-muted small">
+                                  <?= htmlspecialchars((string)($mv['descripcion'] ?? $mv['referencia'] ?? '—')) ?>
+                                  <?php if ($esAnuladoMov && !empty($mv['motivo_anulacion'])): ?>
+                                    <br><span class="text-danger">Motivo: <?= htmlspecialchars((string)$mv['motivo_anulacion']) ?></span>
+                                  <?php endif; ?>
+                                </td>
+                                <td>
+                                  <?php if ($esAnuladoMov): ?>
+                                    <span class="badge badge-danger">Anulado</span>
+                                  <?php else: ?>
+                                    <span class="badge badge-success">Activo</span>
+                                  <?php endif; ?>
+                                </td>
                                 <td class="text-muted small text-nowrap"><?= date('H:i', strtotime($mv['created_at'])) ?></td>
+                                <td class="text-nowrap">
+                                  <?php if ($puedeAnularMov): ?>
+                                    <button type="button" class="btn btn-xs btn-outline-danger"
+                                      onclick="anularMovimientoCaja(<?= (int)$mv['id_movimiento'] ?>, '<?= htmlspecialchars((string)($mv['tipo'] ?? ''), ENT_QUOTES) ?>', <?= (float)($mv['monto'] ?? 0) ?>, <?= $esAjusteCta ? 'true' : 'false' ?>)">
+                                      Anular
+                                    </button>
+                                  <?php elseif ($esAnuladoMov): ?>
+                                    <small class="text-muted"><?= htmlspecialchars((string)($mv['anulado_por_nombre'] ?? '')) ?></small>
+                                  <?php endif; ?>
+                                </td>
+                              </tr>
+                            <?php endforeach; ?>
+                          </tbody>
+                        </table>
+                      </div>
+                    <?php endif; ?>
+                  </div>
+                </div>
+              </div>
+
+              <!-- ── TAB METODOS ── -->
+              <div class="tab-pane fade<?= $tabActiva === 'metodos' ? ' show active' : '' ?>" id="tab-metodos" role="tabpanel">
+                <div class="row">
+                  <div class="col-lg-5">
+                    <h6 class="text-muted mb-2"><i class="fas fa-plus"></i> Agregar método</h6>
+                    <form method="POST" class="mb-3">
+                      <input type="hidden" name="accion" value="metodo_alta">
+                      <div class="form-group">
+                        <label>Nombre</label>
+                        <input type="text" name="nombre_metodo" class="form-control" maxlength="100" required placeholder="Ej: Mercado Pago">
+                      </div>
+                      <div class="form-group">
+                        <label>Orden</label>
+                        <input type="number" name="orden_metodo" class="form-control" min="0" value="0" placeholder="0 = al final">
+                      </div>
+                      <button type="submit" class="btn btn-primary btn-block"><i class="fas fa-save"></i> Agregar</button>
+                    </form>
+                    <div class="alert alert-light border small">
+                      Lista independiente de Caja Admin (no afecta los métodos de cajero).
+                      Para dejar de usarlo, desactivalo: el historial conserva el nombre.
+                    </div>
+                  </div>
+                  <div class="col-lg-7">
+                    <h6 class="text-muted mb-2"><i class="fas fa-list"></i> Métodos configurados</h6>
+                    <?php if (empty($metodosPagoAdminTodos)): ?>
+                      <div class="text-muted text-center py-3">Sin métodos cargados.</div>
+                    <?php else: ?>
+                      <div class="table-responsive">
+                        <table class="table table-sm table-hover">
+                          <thead class="thead-light">
+                            <tr><th>Orden</th><th>Nombre</th><th>Código</th><th>Estado</th><th></th></tr>
+                          </thead>
+                          <tbody>
+                            <?php foreach ($metodosPagoAdminTodos as $mm): ?>
+                              <?php $activoMm = (int)($mm['activo'] ?? 0) === 1; ?>
+                              <tr class="<?= $activoMm ? '' : 'table-secondary text-muted' ?>">
+                                <td colspan="5" class="p-2">
+                                  <form method="POST" class="form-inline flex-wrap align-items-end">
+                                    <input type="hidden" name="accion" value="metodo_editar">
+                                    <input type="hidden" name="id_metodo" value="<?= (int)$mm['id_metodo'] ?>">
+                                    <div class="form-group mr-2 mb-1">
+                                      <label class="mr-1 small">Orden</label>
+                                      <input type="number" name="orden_metodo" class="form-control form-control-sm" style="width:80px" value="<?= (int)$mm['orden'] ?>">
+                                    </div>
+                                    <div class="form-group mr-2 mb-1">
+                                      <label class="mr-1 small">Nombre</label>
+                                      <input type="text" name="nombre_metodo" class="form-control form-control-sm" maxlength="100" value="<?= htmlspecialchars((string)$mm['nombre']) ?>" required>
+                                    </div>
+                                    <span class="badge badge-light mr-2 mb-1"><?= htmlspecialchars((string)$mm['codigo']) ?></span>
+                                    <?php if ($activoMm): ?>
+                                      <span class="badge badge-success mr-2 mb-1">Activo</span>
+                                    <?php else: ?>
+                                      <span class="badge badge-secondary mr-2 mb-1">Inactivo</span>
+                                    <?php endif; ?>
+                                    <button type="submit" class="btn btn-xs btn-outline-primary mr-1 mb-1">Guardar</button>
+                                  </form>
+                                  <form method="POST" class="d-inline">
+                                    <input type="hidden" name="accion" value="metodo_toggle">
+                                    <input type="hidden" name="id_metodo" value="<?= (int)$mm['id_metodo'] ?>">
+                                    <input type="hidden" name="activo" value="<?= $activoMm ? 0 : 1 ?>">
+                                    <button type="submit" class="btn btn-xs <?= $activoMm ? 'btn-outline-secondary' : 'btn-outline-success' ?>">
+                                      <?= $activoMm ? 'Desactivar' : 'Activar' ?>
+                                    </button>
+                                  </form>
+                                </td>
                               </tr>
                             <?php endforeach; ?>
                           </tbody>
@@ -946,7 +1500,7 @@ $saldoNeto = $totTiradas['total'] + $totCobros['total'] + $totMovIngresos['total
               </div>
 
               <!-- ── TAB CIERRE ── -->
-              <div class="tab-pane fade" id="tab-cierre" role="tabpanel">
+              <div class="tab-pane fade<?= $tabActiva === 'cierre' ? ' show active' : '' ?>" id="tab-cierre" role="tabpanel">
                 <div class="row justify-content-center">
                   <div class="col-lg-7">
                     <div class="card card-outline card-danger">
@@ -1112,6 +1666,69 @@ function precargarPago(idProv, monto) {
   document.getElementById('formPago').scrollIntoView({ behavior: 'smooth' });
 }
 
+function anularCobroCliente(idCobro, nombreCliente, monto) {
+  var motivo = prompt('Motivo de anulación del cobro a ' + nombreCliente + ' por $' + Number(monto).toFixed(2) + ':');
+  if (motivo === null) return;
+  motivo = String(motivo).trim();
+  if (!motivo) {
+    alert('Debés indicar un motivo para anular el cobro.');
+    return;
+  }
+  if (!confirm('¿Anular este cobro? Quedará el rastro y se revertirá la cuenta corriente. No sumará en la caja.')) {
+    return;
+  }
+  var form = document.createElement('form');
+  form.method = 'POST';
+  form.style.display = 'none';
+  function addField(name, value) {
+    var input = document.createElement('input');
+    input.type = 'hidden';
+    input.name = name;
+    input.value = value;
+    form.appendChild(input);
+  }
+  addField('accion', 'anular_cobro');
+  addField('caja_tab', 'cobros');
+  addField('idCobro', String(idCobro));
+  addField('motivo_anulacion', motivo);
+  document.body.appendChild(form);
+  form.submit();
+}
+
+function anularMovimientoCaja(idMov, tipo, monto, esCargoCta) {
+  esCargoCta = !!esCargoCta;
+  var label = esCargoCta ? 'cargo de cuenta corriente' : ((tipo === 'ingreso') ? 'ingreso' : 'egreso');
+  var motivo = prompt('Motivo de anulación del ' + label + ' por $' + Number(monto).toFixed(2) + ':');
+  if (motivo === null) return;
+  motivo = String(motivo).trim();
+  if (!motivo) {
+    alert('Debés indicar un motivo para anular el movimiento.');
+    return;
+  }
+  var msgConfirm = esCargoCta
+    ? '¿Anular este cargo de cuenta corriente? Quedará el rastro y se revertirá el saldo del cliente.'
+    : ('¿Anular este ' + label + '? Quedará el rastro y no sumará en el cierre de caja.');
+  if (!confirm(msgConfirm)) {
+    return;
+  }
+  var form = document.createElement('form');
+  form.method = 'POST';
+  form.style.display = 'none';
+  function addField(name, value) {
+    var input = document.createElement('input');
+    input.type = 'hidden';
+    input.name = name;
+    input.value = value;
+    form.appendChild(input);
+  }
+  addField('accion', 'anular_movimiento');
+  addField('caja_tab', 'movimientos');
+  addField('id_movimiento', String(idMov));
+  addField('motivo_anulacion', motivo);
+  document.body.appendChild(form);
+  form.submit();
+}
+
 function precargarCobro(idCli, monto) {
   var sel = document.getElementById('idCliente');
   sel.value = idCli;
@@ -1121,5 +1738,57 @@ function precargarCobro(idCli, monto) {
   document.getElementById('formCobro').scrollIntoView({ behavior: 'smooth' });
 }
 </script>
+
+
+      <div class="card card-outline card-secondary mt-3">
+        <div class="card-header">
+          <h3 class="card-title"><i class="fas fa-credit-card"></i> Métodos de pago (Caja Admin)</h3>
+          <div class="card-tools"><span class="badge badge-light">Independientes de cajero</span></div>
+        </div>
+        <div class="card-body">
+          <div class="row">
+            <div class="col-md-4">
+              <form method="POST">
+                <input type="hidden" name="accion" value="metodo_alta">
+                <div class="form-group">
+                  <label>Nuevo método</label>
+                  <input type="text" name="nombre_metodo" class="form-control" maxlength="100" required placeholder="Ej: Mercado Pago">
+                </div>
+                <div class="form-group">
+                  <label>Orden</label>
+                  <input type="number" name="orden_metodo" class="form-control" min="0" value="0">
+                </div>
+                <button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-plus"></i> Agregar</button>
+              </form>
+            </div>
+            <div class="col-md-8">
+              <div class="table-responsive">
+                <table class="table table-sm mb-0">
+                  <thead><tr><th>Orden</th><th>Nombre</th><th>Estado</th><th></th></tr></thead>
+                  <tbody>
+                    <?php foreach ($metodosPagoAdminTodos as $mm): ?>
+                      <?php $activoMm = (int)($mm['activo'] ?? 0) === 1; ?>
+                      <tr class="<?= $activoMm ? '' : 'text-muted' ?>">
+                        <td><?= (int)$mm['orden'] ?></td>
+                        <td><?= htmlspecialchars((string)$mm['nombre']) ?></td>
+                        <td><?= $activoMm ? '<span class="badge badge-success">Activo</span>' : '<span class="badge badge-secondary">Inactivo</span>' ?></td>
+                        <td>
+                          <form method="POST" class="d-inline">
+                            <input type="hidden" name="accion" value="metodo_toggle">
+                            <input type="hidden" name="id_metodo" value="<?= (int)$mm['id_metodo'] ?>">
+                            <input type="hidden" name="activo" value="<?= $activoMm ? 0 : 1 ?>">
+                            <button class="btn btn-xs btn-outline-secondary" type="submit"><?= $activoMm ? 'Desactivar' : 'Activar' ?></button>
+                          </form>
+                        </td>
+                      </tr>
+                    <?php endforeach; ?>
+                  </tbody>
+                </table>
+              </div>
+              <small class="text-muted">Con la caja abierta también podés editar nombres/orden en la pestaña Métodos de pago.</small>
+            </div>
+          </div>
+        </div>
+      </div>
 
 <?php include('inc/footer.php'); ?>

@@ -172,7 +172,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && isset($_
         "pageLength": 25,
         "order": [[0, "desc"]], // Ordenar por ID descendente (más recientes primero)
         "language": {
-          "url": "//cdn.datatables.net/plug-ins/1.13.6/i18n/es-ES.json"
+          "url": "plugins/datatables-i18n/es-AR.json"
         },
         "buttons": [
           {

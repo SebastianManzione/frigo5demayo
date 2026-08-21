@@ -503,11 +503,19 @@ function pedidosPrepMinutosDesde(?string $fecha): ?int
     if ($fecha === null || trim($fecha) === '') {
         return null;
     }
-    $ts = strtotime($fecha);
-    if ($ts === false) {
-        return null;
+    // Usar zona Argentina: el ctrl AJAX a veces no carga config.php y PHP queda en Europa.
+    try {
+        $tz = new DateTimeZone('America/Argentina/Buenos_Aires');
+        $start = new DateTime(trim($fecha), $tz);
+        $now = new DateTime('now', $tz);
+        return max(0, (int)floor(($now->getTimestamp() - $start->getTimestamp()) / 60));
+    } catch (Throwable $e) {
+        $ts = strtotime($fecha);
+        if ($ts === false) {
+            return null;
+        }
+        return max(0, (int)floor((time() - $ts) / 60));
     }
-    return max(0, (int)floor((time() - $ts) / 60));
 }
 
 function pedidosPrepObtenerVendidosHoy(PDO $pdo, int $limite = 50): array
@@ -1130,9 +1138,13 @@ function pedidosPrepResolverPrecioUnitario(PDO $pdo, int $idProducto, float $can
     $cantidad = $cantidad > 0 ? $cantidad : 1.0;
     $tipoPrecio = strtolower(trim($tipoPrecio)) === 'mayorista' ? 'mayorista' : 'minorista';
 
+    if (function_exists('asegurarColumnasPreciosProducto')) {
+        asegurarColumnasPreciosProducto();
+    }
+
     try {
         $stmt = $pdo->prepare("
-            SELECT idProducto, precio, precioMayorista,
+            SELECT idProducto, precio, precioMayorista, COALESCE(precioOferta, 0) AS precioOferta,
                    COALESCE(unidadesMayorista1, 0) AS unidadesMayorista1,
                    COALESCE(precioMayorista1, 0) AS precioMayorista1,
                    COALESCE(unidadesMayorista2, 0) AS unidadesMayorista2,
@@ -1150,6 +1162,11 @@ function pedidosPrepResolverPrecioUnitario(PDO $pdo, int $idProducto, float $can
     }
     if (!$prod) {
         return 0.0;
+    }
+
+    $precioOferta = (float)($prod['precioOferta'] ?? 0);
+    if ($precioOferta > 0) {
+        return $precioOferta;
     }
 
     $resolverBaseModo = static function (array $prod, string $tipoPrecio, float $cantidad): float {

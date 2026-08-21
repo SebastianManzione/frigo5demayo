@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lp-tv-pwa-v1';
+const CACHE_NAME = 'lp-tv-pwa-v4-android-fix';
 const APP_SHELL = [
   './lista_precios_tv.php?hide_header=1',
   './pwa_lista_precios_tv.webmanifest',

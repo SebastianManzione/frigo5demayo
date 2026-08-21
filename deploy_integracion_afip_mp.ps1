@@ -106,7 +106,8 @@ Write-Host "⚠️  SIGUIENTES PASOS MANUALES:" -ForegroundColor Yellow
 Write-Host ""
 Write-Host "1️⃣  EJECUTAR MIGRACIÓN DE BASE DE DATOS" -ForegroundColor White
 Write-Host "   Conectarse por SSH y ejecutar:" -ForegroundColor Gray
-Write-Host "   mysql -u u985794923_root -p u985794923_someliermeats < migracion_afip_mp_comprobantes.sql" -ForegroundColor Cyan
+Write-Host "   mysql -u <usuario_prod> -p <base_prod> < migracion_afip_mp_comprobantes.sql" -ForegroundColor Cyan
+Write-Host "   Variables sugeridas: SOMELIER_PROD_DB_USER / SOMELIER_PROD_DB_NAME" -ForegroundColor DarkGray
 Write-Host ""
 Write-Host "2️⃣  CONFIGURAR VALORES EN TABLA CONFIG" -ForegroundColor White
 Write-Host "   Actualizar con datos reales:" -ForegroundColor Gray

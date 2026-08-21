@@ -61,18 +61,69 @@ function asegurarColumnaLimiteSaldoDeudorClientePdo(): void {
 
 asegurarColumnaLimiteSaldoDeudorClientePdo();
 
-function esMetodoPagoCuentaCorrientePdo(int $idMetodoPago): bool {
-  if ($idMetodoPago <= 0) {
-    return false;
+function asegurarColumnaActivoClientePdo(): void {
+  static $verificada = false;
+  if ($verificada) {
+    return;
   }
 
   require __DIR__ . '/clases/conexion.php';
-  $stmt = $pdo->prepare("SELECT nombre FROM metodos_pago WHERE idMetodoPago = :idMetodoPago LIMIT 1");
-  $stmt->execute(['idMetodoPago' => $idMetodoPago]);
-  $row = $stmt->fetch(PDO::FETCH_ASSOC);
-  $nombreMetodo = mb_strtolower(trim((string)($row['nombre'] ?? '')), 'UTF-8');
+  $stmt = $pdo->query("SHOW COLUMNS FROM clientes LIKE 'activo'");
+  if ($stmt && $stmt->rowCount() === 0) {
+    $pdo->exec("ALTER TABLE clientes ADD COLUMN activo TINYINT(1) NOT NULL DEFAULT 1 AFTER fechaAlta");
+  }
 
-  return strpos($nombreMetodo, 'cuenta') !== false && strpos($nombreMetodo, 'corriente') !== false;
+  $verificada = true;
+}
+
+asegurarColumnaActivoClientePdo();
+
+require_once __DIR__ . '/clases/cliente_ops.php';
+
+// Desactivar / reactivar cliente (soft-delete)
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['accion']) && $_POST['accion'] === 'toggle_activo') {
+    try {
+        $idCliente = intval($_POST['idCliente'] ?? 0);
+        $activo = isset($_POST['activo']) ? (intval($_POST['activo']) ? 1 : 0) : 0;
+        if ($idCliente <= 0) {
+            throw new Exception('Cliente inválido');
+        }
+
+        $resul = insertarOActualizar(['activo' => $activo], 'clientes', 'idCliente', $idCliente);
+        if ($resul) {
+            if ($activo === 1) {
+                alertarNew("Cliente reactivado", "El cliente volvió a estar disponible para ventas y búsquedas.", "success");
+                redireccionarLento('cliente?idCliente=' . $idCliente);
+            } else {
+                alertarNew("Cliente desactivado", "El cliente ya no aparecerá en caja ni en búsquedas. El historial se conserva.", "success");
+                redireccionarLento('clientes');
+            }
+            exit();
+        }
+        alertarNew("Error", "No se pudo cambiar el estado del cliente", "error");
+    } catch (Exception $e) {
+        alertarNew("Error", "Error al cambiar estado: " . $e->getMessage(), "error");
+    }
+}
+
+// Eliminación definitiva (p.ej. duplicados sin historial)
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['accion']) && $_POST['accion'] === 'eliminar_definitivo') {
+    try {
+        $idCliente = intval($_POST['idCliente'] ?? 0);
+        eliminarClienteDefinitivo($idCliente);
+        alertarNew("Cliente eliminado", "El cliente #{$idCliente} se eliminó definitivamente.", "success");
+        redireccionarLento('clientes');
+        exit();
+    } catch (Exception $e) {
+        alertarNew("No se pudo eliminar", $e->getMessage(), "error");
+        $idRedirect = intval($_POST['idCliente'] ?? 0);
+        if ($idRedirect > 0) {
+            redireccionarLento('cliente?idCliente=' . $idRedirect);
+        } else {
+            redireccionarLento('clientes');
+        }
+        exit();
+    }
 }
 
 // Procesar actualización del cliente
@@ -81,10 +132,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['telefono'])){
         $idCliente = intval($_POST['idCliente']);
         $idMetodoPago = intval($_POST['idMetodoPago']);
         $ctaCte = isset($_POST['ctaCte']) ? 1 : 0;
+        $activo = isset($_POST['activo']) ? 1 : 0;
     $limiteSaldoDeudor = isset($_POST['limiteSaldoDeudor']) ? round((float)str_replace(',', '.', (string)$_POST['limiteSaldoDeudor']), 2) : 0;
-    if (!esMetodoPagoCuentaCorrientePdo($idMetodoPago)) {
-      $ctaCte = 0;
-    }
     if ($limiteSaldoDeudor < 0) {
       $limiteSaldoDeudor = 0;
     }
@@ -99,6 +148,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['telefono'])){
           'idMetodoPago'  => $idMetodoPago,
             'idListaPrecio' => !empty($_POST['idListaPrecio']) ? intval($_POST['idListaPrecio']) : null,
             'ctaCte'        => $ctaCte,
+            'activo'        => $activo,
       'limiteSaldoDeudor' => $limiteSaldoDeudor,
       'cuitCliente'       => !empty($_POST['cuitCliente']) ? trim($_POST['cuitCliente']) : null,
       'razonSocialCliente' => !empty($_POST['razonSocialCliente']) ? trim($_POST['razonSocialCliente']) : null,
@@ -138,6 +188,25 @@ try {
     }
     
     $cliente = $dato[0];
+    $clienteActivo = !isset($cliente['activo']) || (int)$cliente['activo'] === 1;
+    $motivosBloqueoEliminar = motivosBloqueoEliminarCliente($idCliente);
+    $puedeEliminarDefinitivo = empty($motivosBloqueoEliminar);
+
+    // Posibles duplicados (mismo nombre, ignorando mayúsculas/espacios)
+    $duplicados = [];
+    try {
+        $duplicados = consultar(
+            [':id' => $idCliente, ':nombre' => trim((string)($cliente['nombre'] ?? ''))],
+            "SELECT idCliente, nombre, telefono, direccion, ctaCte, saldoCtaCte, COALESCE(activo,1) AS activo
+             FROM clientes
+             WHERE idCliente <> :id
+               AND LOWER(TRIM(nombre)) = LOWER(TRIM(:nombre))
+             ORDER BY idCliente ASC"
+        ) ?: [];
+    } catch (Throwable $e) {
+        $duplicados = [];
+    }
+
     $saldoCtaCteCliente = round((float)($cliente['saldoCtaCte'] ?? 0), 2);
     $limiteSaldoDeudorCliente = max(0, round((float)($cliente['limiteSaldoDeudor'] ?? 0), 2));
     $saldoNivelClase = 'label-success';
@@ -339,6 +408,12 @@ try {
               <div class="client-info">
                 <i class="fa fa-phone"></i> <?= isset($cliente['telefono']) ? htmlspecialchars($cliente['telefono']) : 'Sin teléfono' ?> &nbsp;&nbsp;|&nbsp;&nbsp;
                 <i class="fa fa-map-marker"></i> <?= isset($cliente['direccion']) ? htmlspecialchars($cliente['direccion']) : 'Sin dirección' ?>
+                <?php if (!$clienteActivo): ?>
+                  &nbsp;&nbsp;|&nbsp;&nbsp;
+                  <span class="badge badge-status" style="background: #6c757d;">
+                    <i class="fa fa-ban"></i> Cliente desactivado
+                  </span>
+                <?php endif; ?>
                 <?php if (isset($cliente['ctaCte']) && $cliente['ctaCte'] == 1): ?>
                   &nbsp;&nbsp;|&nbsp;&nbsp;
                   <span class="badge badge-status" style="background: #00c0ef;">
@@ -479,10 +554,21 @@ try {
                 <div class="form-group">
                   <div class="checkbox">
                     <label>
-                      <input type="checkbox" name="ctaCte" value="1" 
+                      <input type="checkbox" name="ctaCte" id="ctaCte" value="1"
                              <?= (isset($cliente['ctaCte']) && $cliente['ctaCte']) ? 'checked' : '' ?>>
                       <strong>Habilitar Cuenta Corriente</strong>
-                      <small class="text-muted">(Permite registrar debe/haber)</small>
+                      <small class="text-muted">(Permite cobrar a cuenta en caja y registrar debe/haber)</small>
+                    </label>
+                  </div>
+                  <small class="form-text text-muted">Independiente del método de pago preferido del cliente.</small>
+                </div>
+
+                <div class="form-group">
+                  <div class="checkbox">
+                    <label>
+                      <input type="checkbox" name="activo" value="1" <?= $clienteActivo ? 'checked' : '' ?>>
+                      <strong>Cliente activo</strong>
+                      <small class="text-muted">(Si se desmarca, no aparecerá en caja ni en búsquedas; el historial se conserva)</small>
                     </label>
                   </div>
                 </div>
@@ -579,9 +665,70 @@ try {
                 <i class="fas fa-tags"></i> Precios por Producto (Cliente)
               </a>
               
-              <a href="clientes" class="btn btn-default btn-block">
+              <a href="clientes" class="btn btn-default btn-block" style="margin-bottom: 10px;">
                 <i class="fa fa-users"></i> Todos los Clientes
               </a>
+
+              <?php if ($clienteActivo): ?>
+                <form method="post" id="formDesactivarCliente" style="margin-bottom: 10px;"
+                      onsubmit="return confirm('¿Desactivar este cliente?\n\nNo aparecerá en caja ni en búsquedas. El historial de ventas y cuenta corriente se conserva.');">
+                  <input type="hidden" name="accion" value="toggle_activo">
+                  <input type="hidden" name="idCliente" value="<?= $idCliente ?>">
+                  <input type="hidden" name="activo" value="0">
+                  <button type="submit" class="btn btn-warning btn-block">
+                    <i class="fa fa-ban"></i> Desactivar
+                  </button>
+                </form>
+              <?php else: ?>
+                <form method="post" id="formReactivarCliente" style="margin-bottom: 10px;"
+                      onsubmit="return confirm('¿Reactivar este cliente? Volverá a estar disponible en caja y búsquedas.');">
+                  <input type="hidden" name="accion" value="toggle_activo">
+                  <input type="hidden" name="idCliente" value="<?= $idCliente ?>">
+                  <input type="hidden" name="activo" value="1">
+                  <button type="submit" class="btn btn-success btn-block">
+                    <i class="fa fa-undo"></i> Reactivar Cliente
+                  </button>
+                </form>
+              <?php endif; ?>
+
+              <?php if ($puedeEliminarDefinitivo): ?>
+                <form method="post" style="margin-bottom: 10px;"
+                      onsubmit="return confirm('¿ELIMINAR DEFINITIVAMENTE este cliente?\n\nEsta acción no se puede deshacer. Solo usalo para duplicados sin historial.');">
+                  <input type="hidden" name="accion" value="eliminar_definitivo">
+                  <input type="hidden" name="idCliente" value="<?= $idCliente ?>">
+                  <button type="submit" class="btn btn-danger btn-block">
+                    <i class="fa fa-trash"></i> Eliminar definitivamente
+                  </button>
+                </form>
+              <?php else: ?>
+                <div class="alert alert-warning" style="font-size: 12px; margin-bottom: 10px;">
+                  <strong><i class="fa fa-lock"></i> No se puede borrar:</strong>
+                  <ul style="margin: 6px 0 0 16px; padding: 0;">
+                    <?php foreach ($motivosBloqueoEliminar as $motivo): ?>
+                      <li><?= htmlspecialchars($motivo) ?></li>
+                    <?php endforeach; ?>
+                  </ul>
+                  <small>Para esos casos usá <strong>Desactivar</strong>.</small>
+                </div>
+              <?php endif; ?>
+
+              <?php if (!empty($duplicados)): ?>
+                <div class="alert alert-danger" style="font-size: 12px; margin-bottom: 10px;">
+                  <strong><i class="fa fa-copy"></i> Posibles duplicados (mismo nombre):</strong>
+                  <ul style="margin: 6px 0 0 0; padding-left: 16px;">
+                    <?php foreach ($duplicados as $dup): ?>
+                      <li>
+                        <a href="cliente?idCliente=<?= (int)$dup['idCliente'] ?>">
+                          #<?= (int)$dup['idCliente'] ?> — <?= htmlspecialchars($dup['nombre']) ?>
+                        </a>
+                        <?php if ((int)($dup['activo'] ?? 1) !== 1): ?>
+                          <span class="label label-default">Inactivo</span>
+                        <?php endif; ?>
+                      </li>
+                    <?php endforeach; ?>
+                  </ul>
+                </div>
+              <?php endif; ?>
               
               <hr>
               
@@ -592,6 +739,14 @@ try {
                 
                 <p><strong><i class="fa fa-hashtag"></i> ID Cliente:</strong><br>
                 #<?= $idCliente ?>
+                </p>
+
+                <p><strong><i class="fa fa-power-off"></i> Disponibilidad:</strong><br>
+                <?php if ($clienteActivo): ?>
+                  <span class="label label-success">Activo</span>
+                <?php else: ?>
+                  <span class="label label-default">Desactivado</span>
+                <?php endif; ?>
                 </p>
                 
                 <p><strong><i class="fa fa-info-circle"></i> Estado:</strong><br>
@@ -616,10 +771,8 @@ try {
 <script>
 function validarYGuardar() {
     const nombre = document.querySelector('input[name="nombre"]').value.trim();
-    const telefono = document.querySelector('input[name="telefono"]').value.trim();
   const ctaCte = document.querySelector('input[name="ctaCte"]');
   const limiteInput = document.querySelector('input[name="limiteSaldoDeudor"]');
-  const metodoPagoSelect = document.getElementById('idMetodoPago');
     
     if (nombre === '') {
         alert('Por favor, ingrese el nombre del cliente.');
@@ -627,12 +780,13 @@ function validarYGuardar() {
     }
     
     if (limiteInput) {
+      limiteInput.disabled = false;
       const limiteVal = parseFloat(limiteInput.value || '0');
       if (limiteVal < 0) {
         alert('El límite de saldo deudor no puede ser negativo.');
         return false;
       }
-      if (!ctaCte.checked) {
+      if (!ctaCte || !ctaCte.checked) {
         limiteInput.value = '0';
       }
     }
@@ -645,20 +799,9 @@ function validarYGuardar() {
   (function () {
     const ctaCte = document.querySelector('input[name="ctaCte"]');
     const limiteInput = document.querySelector('input[name="limiteSaldoDeudor"]');
-    const metodoPagoSelect = document.getElementById('idMetodoPago');
-    if (!ctaCte || !limiteInput || !metodoPagoSelect) return;
-
-    function metodoSeleccionadoEsCuentaCorriente() {
-      const option = metodoPagoSelect.options[metodoPagoSelect.selectedIndex];
-      const texto = option ? String(option.text || '').toLowerCase() : '';
-      return texto.indexOf('cuenta') !== -1 && texto.indexOf('corriente') !== -1;
-    }
+    if (!ctaCte || !limiteInput) return;
 
     function syncEstadoLimite() {
-      if (!metodoSeleccionadoEsCuentaCorriente()) {
-        ctaCte.checked = false;
-      }
-      ctaCte.disabled = !metodoSeleccionadoEsCuentaCorriente();
       limiteInput.disabled = !ctaCte.checked;
       if (!ctaCte.checked) {
         limiteInput.value = '0.00';
@@ -666,7 +809,6 @@ function validarYGuardar() {
     }
 
     ctaCte.addEventListener('change', syncEstadoLimite);
-    metodoPagoSelect.addEventListener('change', syncEstadoLimite);
     syncEstadoLimite();
   })();
 </script>

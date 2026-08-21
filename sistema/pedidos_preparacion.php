@@ -8,7 +8,7 @@ include('includes.php');
 
 // Obtener productos activos para la búsqueda
 $productos = consultar([], "SELECT idProducto, nombre, detalle, precio, precioMayorista, codProd, stockPieza, idUnidad FROM productos WHERE activo = 1 ORDER BY nombre ASC");
-$clientes  = consultar([], "SELECT idCliente, nombre FROM clientes ORDER BY nombre ASC");
+$clientes  = consultar([], "SELECT idCliente, nombre FROM clientes WHERE COALESCE(activo, 1) = 1 ORDER BY nombre ASC");
 ?>
 
 <style>
@@ -81,6 +81,9 @@ $clientes  = consultar([], "SELECT idCliente, nombre FROM clientes ORDER BY nomb
             Ingresá los productos del pedido, completá el nombre del cliente y las observaciones, y enviá a preparación. Los carniceros lo verán en la pantalla de cocina.
             &nbsp;<a href="pedidos_preparacion_cocina" target="_blank" class="btn btn-xs btn-outline-info">
               <i class="fas fa-eye"></i> Ver pantalla de cocina
+            </a>
+            &nbsp;<a href="pedidos_preparacion_panel" target="_blank" class="btn btn-xs btn-outline-warning">
+              <i class="fas fa-th-large"></i> Panel general
             </a>
           </div>
         </div>
@@ -180,6 +183,12 @@ $clientes  = consultar([], "SELECT idCliente, nombre FROM clientes ORDER BY nomb
                 <small class="text-muted">Elegí un cliente cargado para usar su lista/precio mayorista cuando corresponda.</small>
               </div>
 
+              <div class="form-group mt-3">
+                <label>Para el día</label>
+                <input type="date" id="fechaProgramadaPP" class="form-control" />
+                <small class="text-muted">Podés programar el pedido para otro día. Cocina verá la fecha.</small>
+              </div>
+
               <div class="form-group">
                 <label>Observaciones <span class="text-muted">(opcional)</span></label>
                 <textarea id="observacionesPP" class="form-control" rows="3"
@@ -210,6 +219,15 @@ let idClientePP = 0;
 let timerRecalculoPP = null;
 const preciosProductoPP = {};
 
+(function initFechaProgramadaPP() {
+  const el = document.getElementById('fechaProgramadaPP');
+  if (!el) return;
+  const d = new Date();
+  const hoy = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  el.value = hoy;
+  el.min = hoy;
+})();
+
 document.querySelectorAll('#listaProductosPP .pp-producto-item').forEach(function (el) {
   const id = parseInt(el.dataset.id, 10);
   if (!id) return;
@@ -233,13 +251,9 @@ function agregarProducto(el) {
   const nombre     = el.dataset.nombre;
   const precio     = obtenerPrecioProducto(idProducto);
 
-  const idx = carritoPP.findIndex(function (i) { return i.idProducto === idProducto; });
-  if (idx >= 0) {
-    carritoPP[idx].cantidad = parseFloat((carritoPP[idx].cantidad + 1).toFixed(3));
-    carritoPP[idx].subtotal = parseFloat((carritoPP[idx].cantidad * carritoPP[idx].precio).toFixed(2));
-  } else {
-    carritoPP.push({ idProducto: idProducto, nombre: nombre, cantidad: 1, precio: precio, subtotal: precio });
-  }
+  // Siempre agregar línea nueva: mismo artículo puede ir con distintos pesos
+  // (ej. 1 nalga entera + 1 feteada).
+  carritoPP.push({ idProducto: idProducto, nombre: nombre, cantidad: 1, precio: precio, subtotal: precio });
   programarRecalculoCarritoPP();
   renderCarritoPP();
 }
@@ -390,6 +404,7 @@ function enviarPedido() {
     ? String(clienteSel.options[clienteSel.selectedIndex].text || 'Cliente').replace(/\s*\(ID\s*\d+\)\s*$/i, '').trim()
     : 'Cliente';
   const observaciones  = document.getElementById('observacionesPP').value.trim();
+  const fechaProgramada = String(document.getElementById('fechaProgramadaPP')?.value || '').slice(0, 10);
   const tipoPrecio     = (document.getElementById('tipoPrecioPP').value === 'mayorista') ? 'mayorista' : 'minorista';
   const totalPedido    = carritoPP.reduce(function (s, i) { return s + i.subtotal; }, 0);
 
@@ -403,6 +418,7 @@ function enviarPedido() {
   fd.append('idCliente', idCliente > 0 ? String(idCliente) : '0');
   fd.append('tipoPrecio', tipoPrecio);
   fd.append('observaciones', observaciones);
+  fd.append('fechaProgramada', fechaProgramada);
   fd.append('carritoData',   JSON.stringify(carritoPP));
   fd.append('totalPedido',   totalPedido.toFixed(2));
 
@@ -410,17 +426,29 @@ function enviarPedido() {
     .then(function (r) { return r.json(); })
     .then(function (res) {
       if (res.success) {
+        const fp = String((res.data && res.data.fechaProgramada) || fechaProgramada).slice(0, 10);
+        const parts = fp.split('-');
+        const fpTxt = parts.length === 3 ? (parts[2] + '/' + parts[1] + '/' + parts[0]) : fp;
+        const hoy = (function () {
+          const d = new Date();
+          return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+        })();
+        const diaHtml = fp === hoy
+          ? 'para hoy'
+          : ('programado para el <strong>' + escapeHtml(fpTxt) + '</strong>');
         Swal.fire({
           icon: 'success',
           title: '¡Pedido enviado!',
           html: 'Código: <strong>' + escapeHtml(res.data.codPedido) + '</strong><br>'
-              + 'Los carniceros ya pueden verlo en pantalla.',
+              + 'Pedido ' + diaHtml + '. Cocina ya puede verlo.',
           confirmButtonText: 'Nuevo pedido',
         }).then(function () {
           limpiarCarritoPP();
           document.getElementById('clientePP').value = '';
           idClientePP = 0;
           document.getElementById('observacionesPP').value  = '';
+          const fechaEl = document.getElementById('fechaProgramadaPP');
+          if (fechaEl) fechaEl.value = hoy;
           document.getElementById('inputBuscarProducto').value = '';
           document.querySelectorAll('#listaProductosPP .pp-producto-item').forEach(function (el) { el.style.display = ''; });
           document.getElementById('inputBuscarProducto').focus();

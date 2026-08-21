@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Cajero – Frigo 5 de Mayo</title>
-<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="sistema/js/sweetalert2.all.min.js"></script>
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 :root {

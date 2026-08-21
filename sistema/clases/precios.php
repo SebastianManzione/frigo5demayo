@@ -160,6 +160,16 @@ function eliminarPrecioCliente($idPrecioCliente) {
  * @return float precio final
  */
 function getPrecioParaCliente($idProducto, $idCliente) {
+    asegurarColumnasPreciosProducto();
+    $prodsOferta = consultar(
+        [':id' => (int)$idProducto],
+        "SELECT COALESCE(precioOferta, 0) AS precioOferta FROM productos WHERE idProducto = :id"
+    );
+    $precioOferta = (float)($prodsOferta[0]['precioOferta'] ?? 0);
+    if ($precioOferta > 0) {
+        return round($precioOferta, 2);
+    }
+
     // 1) Prioridad máxima: precio específico cliente-producto
     $precioCliente = consultar(
         [':idCliente' => (int)$idCliente, ':idProducto' => (int)$idProducto],

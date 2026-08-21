@@ -22,7 +22,7 @@ $lockFile = __DIR__ . '/tmp_balanza_worker_b' . $balanzaNumero . '.lock';
 $serialLockFile = __DIR__ . '/tmp_peso_lock_b' . $balanzaNumero . '.lock';
 $pidFile = __DIR__ . '/tmp_balanza_worker_b' . $balanzaNumero . '.pid';
 
-$intervalMs = 110;
+$intervalMs = 80;
 if (isset($argv[1])) {
     $arg = (int)$argv[1];
     if ($arg > 0) {

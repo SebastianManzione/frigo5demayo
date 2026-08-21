@@ -58,8 +58,7 @@ if($resu1){
 
 }*/
 ?>
- <script src="https://unpkg.com/htmx.org@1.9.2"></script>
-    
+
   <!-- Content Wrapper. Contains page content -->
   <div class="content-wrapper">
     <!-- Content Header (Page header) -->

@@ -1,5 +1,7 @@
 <?php  include('includes.php');
 
+asegurarColumnasPreciosProducto();
+
 if ($_SERVER['REQUEST_METHOD'] == 'GET'){
   $idProducto=$_GET['idProducto'];
   $producto=getProducto($idProducto);
@@ -172,33 +174,18 @@ $precioOferta=0;
 if (isset($_POST['precioOferta'])) {
   $precioOferta=$_POST['precioOferta'];
 }
+$alicuota_iva = 10.50;
+if (isset($_POST['alicuota_iva'])) {
+  $alicuota_iva = (float)$_POST['alicuota_iva'];
+  if ($alicuota_iva != 10.5 && $alicuota_iva != 21) {
+    $alicuota_iva = 10.50;
+  }
+}
     $activo=0;
 
 setProductoDestacado($destacado, $idProducto);
 
-$data=['nombre'=>$nombre, 'descripcionCorta'=>$descripcionCorta, 'descripcion'=>$descripcion, 'activo'=>$activo, 'precio'=>$precio, 'stock'=>$stock, 'stockPieza'=>$stockPieza, 'detalle'=>$_POST['detalle'], 'codProd'=>$_POST['codProd'], 'activo'=>$prodActivo,'idUnidad'=>$_POST['idUnidad'],'tienda'=>$tienda,'stockPieza'=>$stockPieza,'precio'=>$precio, 'precioAnterior'=>$_POST['precioAnterior'], 'precioMayorista'=>$precioMayorista, 'precioCosto'=>$precioCosto, 'diasConsumirPreferentemente'=>$_POST['diasConsumirPreferentemente'], 'diasVencimiento'=>$_POST['diasVencimiento']];
-
-if (isset($producto['unidadesMayorista1'])) {
-  $data['unidadesMayorista1'] = $unidadesMayorista1;
-}
-if (isset($producto['precioMayorista1'])) {
-  $data['precioMayorista1'] = $precioMayorista1;
-}
-if (isset($producto['unidadesMayorista2'])) {
-  $data['unidadesMayorista2'] = $unidadesMayorista2;
-}
-if (isset($producto['precioMayorista2'])) {
-  $data['precioMayorista2'] = $precioMayorista2;
-}
-if (isset($producto['unidadesMayorista3'])) {
-  $data['unidadesMayorista3'] = $unidadesMayorista3;
-}
-if (isset($producto['precioMayorista3'])) {
-  $data['precioMayorista3'] = $precioMayorista3;
-}
-if (isset($producto['precioOferta'])) {
-  $data['precioOferta'] = $precioOferta;
-}
+$data=['nombre'=>$nombre, 'descripcionCorta'=>$descripcionCorta, 'descripcion'=>$descripcion, 'activo'=>$activo, 'precio'=>$precio, 'stock'=>$stock, 'stockPieza'=>$stockPieza, 'detalle'=>$_POST['detalle'], 'codProd'=>$_POST['codProd'], 'activo'=>$prodActivo,'idUnidad'=>$_POST['idUnidad'],'tienda'=>$tienda,'stockPieza'=>$stockPieza,'precio'=>$precio, 'precioAnterior'=>$_POST['precioAnterior'], 'precioMayorista'=>$precioMayorista, 'precioCosto'=>$precioCosto, 'diasConsumirPreferentemente'=>$_POST['diasConsumirPreferentemente'], 'diasVencimiento'=>$_POST['diasVencimiento'], 'unidadesMayorista1'=>$unidadesMayorista1, 'precioMayorista1'=>$precioMayorista1, 'unidadesMayorista2'=>$unidadesMayorista2, 'precioMayorista2'=>$precioMayorista2, 'unidadesMayorista3'=>$unidadesMayorista3, 'precioMayorista3'=>$precioMayorista3, 'precioOferta'=>$precioOferta, 'alicuota_iva'=>$alicuota_iva];
 $resu=insertarOActualizar($data, 'productos', 'idProducto', $idProducto);
 
 
@@ -431,10 +418,20 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['idProducto'])){
                <small class="form-text text-muted mb-2">Importante: los precios de tramo son por unidad (no total de la linea). Ejemplo: tramo 2 desde 6 KG/UN con precio unitario de $ 4583.33.</small>
 
                <label for="">Precio Costo (Base)</label>
-               <div class="input-group mb-1">
+               <div class="input-group mb-2">
                  <div class="input-group-prepend"><span class="input-group-text">$</span></div>
                  <input class="form-control" type="number" name="precioCosto" value="<?= isset($producto['precioCosto']) ? $producto['precioCosto'] : 0 ?>" step="0.01" min="0" placeholder="0.00">
                </div>
+
+               <?php
+               $alicuotaActual = isset($producto['alicuota_iva']) ? (float)$producto['alicuota_iva'] : 10.5;
+               ?>
+               <label for="alicuota_iva">Alícuota IVA</label>
+               <select class="form-control mb-1" name="alicuota_iva" id="alicuota_iva">
+                 <option value="10.5" <?= abs($alicuotaActual - 10.5) < 0.01 ? 'selected' : '' ?>>10,5%</option>
+                 <option value="21" <?= abs($alicuotaActual - 21) < 0.01 ? 'selected' : '' ?>>21%</option>
+               </select>
+               <small class="form-text text-muted mb-2">Se guarda en el producto para facturación y cambios futuros. Por ahora no afecta el cálculo de precios.</small>
               </div>
              
 <div class="row">

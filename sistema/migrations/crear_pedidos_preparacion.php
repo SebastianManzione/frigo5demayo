@@ -114,7 +114,8 @@ if ($idPadre > 0) {
     $subItems = [
         ['Ingresar Pedido', 'pedidos_preparacion',          '<i class="nav-icon fas fa-plus-circle"></i>', 1],
         ['Vista Cocina',    'pedidos_preparacion_cocina',   '<i class="nav-icon fas fa-eye"></i>',         2],
-        ['Historial',       'pedidos_preparacion_historial','<i class="nav-icon fas fa-history"></i>',     3],
+        ['Panel Cocina',    'pedidos_preparacion_panel',    '<i class="nav-icon fas fa-th-large"></i>',    3],
+        ['Historial',       'pedidos_preparacion_historial','<i class="nav-icon fas fa-history"></i>',     4],
     ];
     foreach ($subItems as [$nombre, $archivo, $icono, $orden]) {
         $existeSub = (int)$pdo->prepare("SELECT COUNT(*) FROM items_sidebar_sub WHERE nombre_archivo = ?")->execute([$archivo]);
@@ -161,6 +162,7 @@ if ($idPadre > 0) {
 <div class="links">
   <a href="../pedidos_preparacion">Ir a Ingresar Pedido</a>
   <a href="../pedidos_preparacion_cocina">Ir a Vista Cocina</a>
+  <a href="../pedidos_preparacion_panel">Ir a Panel Cocina</a>
   <a href="../index">Ir al Sistema</a>
 </div>
 </body>

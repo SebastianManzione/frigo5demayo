@@ -338,6 +338,7 @@ $nombreEmpresa = htmlspecialchars($config['nombre_empresa'] ?? 'Cocina');
   <span class="badge-new" id="badge-new"></span>
   <span class="sep"></span>
   <span class="meta" id="meta-refresh">Actualizando...</span>
+  <a href="pedidos_preparacion_panel" class="btn-fs" title="Vista general" style="text-decoration:none;display:inline-flex;align-items:center;">📊 Panel</a>
   <button class="btn-fs" onclick="toggleFullscreen()" title="Pantalla completa">
     <i class="fas fa-expand" id="ico-fs"></i>
   </button>
@@ -429,6 +430,42 @@ function fmtHora(ts) {
   var d = new Date(ts.replace(' ', 'T'));
   return d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
 }
+function fmtFechaCorta(fecha) {
+  var s = String(fecha || '').slice(0, 10);
+  var parts = s.split('-');
+  if (parts.length !== 3) return s;
+  return parts[2] + '/' + parts[1] + '/' + parts[0];
+}
+function hoyISO() {
+  var d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function etiquetaDiaPedido(p) {
+  var fp = String(p.fechaProgramada || p.fechaAlta || '').slice(0, 10);
+  if (!fp) return fmtHora(p.fechaAlta);
+  if (fp === hoyISO()) return 'Hoy · ' + fmtHora(p.fechaAlta);
+  return 'PROGRAMADO · ' + fmtFechaCorta(fp);
+}
+function etiquetaHorariosPrep(p) {
+  var partes = [];
+  if (p && p.fechaInicioPrep) partes.push('Inicio ' + fmtHora(p.fechaInicioPrep));
+  if (p && p.fechaPreparado) partes.push('Listo ' + fmtHora(p.fechaPreparado));
+  return partes.join(' · ');
+}
+function badgeProgramadoHtml(p) {
+  var fp = String(p.fechaProgramada || '').slice(0, 10);
+  if (!fp || fp === hoyISO()) return '';
+  var parts = fp.split('-');
+  var diaSemana = '';
+  try {
+    var d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+    diaSemana = d.toLocaleDateString('es-AR', { weekday: 'long' });
+    diaSemana = diaSemana.charAt(0).toUpperCase() + diaSemana.slice(1);
+  } catch (e) {}
+  var fechaTxt = fmtFechaCorta(fp);
+  var label = diaSemana ? (diaSemana + ' ' + fechaTxt) : fechaTxt;
+  return '<div class="ck-badge-programado" style="margin:0 0 10px;padding:10px 14px;border-radius:10px;background:linear-gradient(135deg,#9a3412,#c2410c);color:#fff7ed;font-size:15px;font-weight:900;text-align:center;border:1px solid #fb923c;">📅 PROGRAMADO PARA ' + escHtml(label) + '</div>';
+}
 function fmtCant(n) {
   return parseFloat(n || 0).toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 3 });
 }
@@ -453,6 +490,20 @@ var LABEL_ESTADO = {
 
 function labelTipoPrecio(tipo) {
   return tipo === 'mayorista' ? 'Mayorista' : 'Minorista';
+}
+
+function pedidoBloqueadoEnCaja(p) {
+  if (!p) return '';
+  if (parseInt(p.bloqueado_cocina || 0, 10) === 1) {
+    var ec = String(p.estado_cobro_venta || '').toLowerCase();
+    return ec === 'pagado' ? 'cobrado' : 'caja';
+  }
+  if (p.venta_id) {
+    var ec2 = String(p.estado_cobro_venta || '').toLowerCase();
+    if (ec2 === 'pagado') return 'cobrado';
+    if (ec2 && ec2 !== 'cancelado') return 'caja';
+  }
+  return '';
 }
 
 /* ── Renderizar una card ─────────────────────────────────────────────── */
@@ -491,12 +542,19 @@ function renderCard(p, esNuevo) {
       + 'Volver a pendiente'
       + '</button>';
   } else if (p.estado === 'preparado') {
-    btnsHtml = '<button class="ck-btn btn-cancelar" onclick="cambiarEstado(' + p.idPedidoPrep + ',\'en_preparacion\')">'
-      + '<i class="fas fa-undo"></i> Volver a preparación'
-      + '</button>';
+    var bloqueoCaja = pedidoBloqueadoEnCaja(p);
+    if (bloqueoCaja === 'cobrado') {
+      btnsHtml = '<div class="ck-card-obs" style="margin:0;color:#56d364;">✓ Cobrado en caja</div>';
+    } else if (bloqueoCaja === 'caja') {
+      btnsHtml = '<div class="ck-card-obs" style="margin:0;color:#79c0ff;">En caja — no se puede volver a preparación</div>';
+    } else {
+      btnsHtml = '<button class="ck-btn btn-cancelar" onclick="cambiarEstado(' + p.idPedidoPrep + ',\'en_preparacion\')">'
+        + '<i class="fas fa-undo"></i> Volver a preparación'
+        + '</button>';
+    }
   }
 
-  return '<div class="ck-card ' + p.estado + (esNuevo ? ' nuevo' : '') + '" id="card-' + p.idPedidoPrep + '">'
+  return '<div class="ck-card ' + p.estado + (esNuevo ? ' nuevo' : '') + (parseInt(p.es_programado || 0, 10) === 1 ? ' programado' : '') + '" id="card-' + p.idPedidoPrep + '">'
     + '<div class="ck-card-header">'
     +   '<div>'
     +     '<div class="d-flex align-items-center gap-2" style="gap:8px;">'
@@ -506,8 +564,10 @@ function renderCard(p, esNuevo) {
     +     '<div class="ck-card-cliente"><i class="fas fa-user" style="margin-right:4px;"></i>' + escHtml(p.nombreCliente) + '</div>'
     +     '<div class="ck-card-tipo ' + (p.tipoPrecio === 'mayorista' ? 'mayorista' : 'minorista') + '"><i class="fas fa-tags" style="margin-right:4px;"></i>' + labelTipoPrecio(p.tipoPrecio) + '</div>'
     +   '</div>'
-    +   '<span class="ck-card-hora"><i class="fas fa-clock" style="margin-right:4px;"></i>' + fmtHora(p.fechaAlta) + '</span>'
+    +   '<span class="ck-card-hora" style="' + (parseInt(p.es_programado || 0, 10) === 1 ? 'color:#fbbf24;font-weight:800;' : '') + '"><i class="fas fa-calendar-day" style="margin-right:4px;"></i>' + escHtml(etiquetaDiaPedido(p)) + '</span>'
     + '</div>'
+    + (etiquetaHorariosPrep(p) ? '<div style="font-size:12px;color:#94a3b8;margin:2px 0 4px;"><i class="fas fa-clock" style="margin-right:4px;"></i>' + escHtml(etiquetaHorariosPrep(p)) + '</div>' : '')
+    + badgeProgramadoHtml(p)
     + '<div class="ck-card-body">' + itemsHtml + '</div>'
     + obsHtml
     + '<div class="ck-card-footer">' + btnsHtml + '</div>'
@@ -603,8 +663,16 @@ function cambiarEstado(idPedidoPrep, nuevoEstado) {
         // Actualizar en el mapa local y re-render
         if (pedidosActuales[idPedidoPrep]) {
           pedidosActuales[idPedidoPrep].estado = nuevoEstado;
-          if (nuevoEstado === 'preparado') {
+          if (nuevoEstado === 'en_preparacion') {
+            if (!pedidosActuales[idPedidoPrep].fechaInicioPrep) {
+              pedidosActuales[idPedidoPrep].fechaInicioPrep = new Date().toISOString().replace('T', ' ').slice(0, 19);
+            }
+            pedidosActuales[idPedidoPrep].fechaPreparado = null;
+          } else if (nuevoEstado === 'preparado') {
             pedidosActuales[idPedidoPrep].fechaPreparado = new Date().toISOString().replace('T', ' ').slice(0, 19);
+          } else if (nuevoEstado === 'pendiente') {
+            pedidosActuales[idPedidoPrep].fechaInicioPrep = null;
+            pedidosActuales[idPedidoPrep].fechaPreparado = null;
           }
         }
         renderGrillas(Object.values(pedidosActuales));

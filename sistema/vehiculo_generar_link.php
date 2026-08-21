@@ -14,7 +14,6 @@ $linkGenerado = null; $qrUrl = null; $tokenRow = null;
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['generar'])) {
     $idVehiculo = intval($_POST['idVehiculo']);
     $idUsuarioChofer = intval($_POST['idUsuarioChofer']);
-    $horas = max(1, intval($_POST['horas']));
 
   if ($idUsuarioChofer < 1 && $idVehiculo > 0) {
     $idUsuarioChofer = intval($vehiculoSeleccionado['idUsuarioChoferAsignado'] ?? 0);
@@ -23,16 +22,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['generar'])) {
   if ($idUsuarioChofer < 1) {
     alertarNew('Error','Debe seleccionar un usuario de reparto','error');
     } else {
-        // Generar token
+        // Generar token sin vencimiento (fechaExpiracion = NULL)
         try { $token = bin2hex(random_bytes(16)); } catch (Exception $e) { $token = bin2hex(openssl_random_pseudo_bytes(16)); }
-        $expira = date('Y-m-d H:i:s', time() + ($horas * 3600));
 
-        // Guardar en DB
+        // Guardar en DB (sin fechaExpiracion = sin vencimiento)
         $data = [
             'idUsuarioChofer' => $idUsuarioChofer,
             'idVehiculo' => $idVehiculo,
             'token' => $token,
-            'fechaExpiracion' => $expira,
             'activo' => 1
         ];
         $idToken = insertarOActualizar($data, 'chofer_token');
@@ -94,10 +91,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['generar'])) {
                     <?php if ($idVehiculo > 0 && $idChoferPreseleccionado <= 0) { ?>
                       <small class="form-text text-warning">Este vehículo todavía no tiene chofer asignado. Podés asignarlo desde <a href="usuarios?idVehiculo=<?=$idVehiculo?>">Usuarios</a>.</small>
                     <?php } ?>
-                  </div>
-                  <div class="form-group col-md-3">
-                    <label>Vigencia (horas)</label>
-                    <input type="number" min="1" max="168" class="form-control" name="horas" value="24">
+                    <small class="form-text text-muted">El link no vence: queda activo hasta que se genere uno nuevo o se desactive.</small>
                   </div>
                 </div>
                 <button class="btn btn-primary" type="submit" name="generar" value="1"><i class="fas fa-magic"></i> Generar</button>
@@ -120,7 +114,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['generar'])) {
                   <button class="btn btn-success" type="button" onclick="copiarLink()"><i class="fas fa-copy"></i> Copiar</button>
                 </div>
               </div>
-              <p class="text-muted">Compartí este link por WhatsApp con el chofer para abrir la vista móvil de reparto.</p>
+              <p class="text-muted">Compartí este link por WhatsApp con el chofer para abrir la vista móvil de reparto. No tiene vencimiento.</p>
             </div>
           </div>
         </div>

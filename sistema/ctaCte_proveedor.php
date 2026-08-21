@@ -40,6 +40,8 @@ if (!isset($_GET['idProveedor']) || !is_numeric($_GET['idProveedor'])) {
 }
 
 $idProveedor = (int)$_GET['idProveedor'];
+$rolUsuarioActual = (int)($_SESSION['login']['rol'] ?? 5);
+$puedeReenviarIngreso = $rolUsuarioActual !== 5;
 
 try {
     $stmtProv = $pdo->prepare("SELECT idProveedor, nombre, telefono, email, ctaCte, COALESCE(saldoCtaCte,0) AS saldoCtaCte, COALESCE(limiteSaldoAcreedor,0) AS limiteSaldoAcreedor FROM proveedores WHERE idProveedor = :id LIMIT 1");
@@ -99,6 +101,40 @@ foreach ($movimientos as $m) {
     $totalDebe  += (float)$m['debe'];
     $totalHaber += (float)$m['haber'];
 }
+
+foreach ($movimientos as &$mov) {
+  $debeMov = (float)($mov['debe'] ?? 0);
+  $haberMov = (float)($mov['haber'] ?? 0);
+  $conceptoMov = trim((string)($mov['concepto'] ?? ''));
+  $origenMov = strtolower(trim((string)($mov['origen'] ?? '')));
+  $referenciaMov = trim((string)($mov['referencia'] ?? ''));
+  $tipoMov = 'Ajuste';
+  if ($debeMov > 0 && $haberMov <= 0) {
+    $tipoMov = ((int)($mov['id_lote'] ?? 0) > 0 || stripos($conceptoMov, 'lote #') !== false)
+      ? 'Ingreso mercadería'
+      : 'Cargo proveedor';
+  } elseif ($haberMov > 0 && $debeMov <= 0) {
+    $tipoMov = 'Pago proveedor';
+  } elseif ($debeMov > 0 && $haberMov > 0) {
+    $tipoMov = 'Ingreso y pago';
+  }
+  $mov['tipo_label'] = $tipoMov;
+  $mov['detalle_tipo'] = '';
+  $mov['detalle_id'] = 0;
+  $mov['detalle_label'] = '';
+
+  $idLoteMov = (int)($mov['id_lote'] ?? 0);
+  if ($idLoteMov > 0 || $origenMov === 'ingreso_lote') {
+    $mov['detalle_tipo'] = 'lote';
+    $mov['detalle_id'] = $idLoteMov > 0 ? $idLoteMov : (int)$referenciaMov;
+    $mov['detalle_label'] = 'Ver ingreso';
+  } elseif (in_array($origenMov, ['venta', 'venta_cajero', 'reparto'], true) && ctype_digit($referenciaMov)) {
+    $mov['detalle_tipo'] = 'venta';
+    $mov['detalle_id'] = (int)$referenciaMov;
+    $mov['detalle_label'] = 'Ver venta';
+  }
+}
+unset($mov);
 // Saldo desde BD (más preciso que acumular movimientos por LIMIT)
 $saldoActual = (float)$prov['saldoCtaCte'];  // negativo = le debemos nosotros
 
@@ -147,7 +183,7 @@ $saldoActual = (float)$prov['saldoCtaCte'];  // negativo = le debemos nosotros
                         <div class="info-box bg-danger mb-2">
                           <span class="info-box-icon"><i class="fas fa-arrow-down"></i></span>
                           <div class="info-box-content">
-                            <span class="info-box-text">Total Debe</span>
+                            <span class="info-box-text">Total ingresos</span>
                             <span class="info-box-number">$<?= number_format($totalDebe,2,',','.') ?></span>
                           </div>
                         </div>
@@ -156,7 +192,7 @@ $saldoActual = (float)$prov['saldoCtaCte'];  // negativo = le debemos nosotros
                         <div class="info-box bg-success mb-2">
                           <span class="info-box-icon"><i class="fas fa-arrow-up"></i></span>
                           <div class="info-box-content">
-                            <span class="info-box-text">Total Haber</span>
+                            <span class="info-box-text">Total pagos</span>
                             <span class="info-box-number">$<?= number_format($totalHaber,2,',','.') ?></span>
                           </div>
                         </div>
@@ -216,8 +252,8 @@ $saldoActual = (float)$prov['saldoCtaCte'];  // negativo = le debemos nosotros
                   <div class="form-group mr-2 mb-2">
                     <label class="mr-1">Tipo:</label>
                     <select name="tipo" class="form-control form-control-sm" required>
-                      <option value="debe">Debe (recibimos mercadería / cargo)</option>
-                      <option value="haber">Haber (pagamos al proveedor)</option>
+                      <option value="debe">Ingreso / Cargo al proveedor</option>
+                      <option value="haber">Pago al proveedor</option>
                     </select>
                   </div>
                   <div class="form-group mr-2 mb-2">
@@ -251,8 +287,9 @@ $saldoActual = (float)$prov['saldoCtaCte'];  // negativo = le debemos nosotros
                     <tr>
                       <th>#</th>
                       <th>Fecha</th>
-                      <th class="text-danger">Debe (recibimos)</th>
-                      <th class="text-success">Haber (pagamos)</th>
+                      <th>Tipo</th>
+                      <th class="text-danger">Ingresos</th>
+                      <th class="text-success">Pagos</th>
                       <th>Concepto</th>
                       <th>Lote</th>
                       <th>Saldo parcial</th>
@@ -272,6 +309,17 @@ $saldoActual = (float)$prov['saldoCtaCte'];  // negativo = le debemos nosotros
                     <tr class="<?= $rowClass ?>">
                       <td><strong>#<?= (int)$mov['idMovimiento'] ?></strong></td>
                       <td><?= date('d/m/Y H:i', strtotime($mov['fecha'])) ?></td>
+                      <td>
+                        <?php
+                          $tipoLabel = (string)($mov['tipo_label'] ?? 'Ajuste');
+                          $badgeTipo = $tipoLabel === 'Ingreso mercadería'
+                            ? 'badge-danger'
+                            : ($tipoLabel === 'Pago proveedor'
+                              ? 'badge-success'
+                              : ($tipoLabel === 'Ingreso y pago' ? 'badge-warning' : 'badge-secondary'));
+                        ?>
+                        <span class="badge <?= $badgeTipo ?>"><?= htmlspecialchars($tipoLabel) ?></span>
+                      </td>
                       <td class="text-right">
                         <?php if ($debe > 0): ?>
                           <span class="badge badge-danger">$<?= number_format($debe,2,',','.') ?></span>
@@ -282,8 +330,45 @@ $saldoActual = (float)$prov['saldoCtaCte'];  // negativo = le debemos nosotros
                           <span class="badge badge-success">$<?= number_format($haber,2,',','.') ?></span>
                         <?php else: ?><span class="text-muted">—</span><?php endif; ?>
                       </td>
-                      <td><?= htmlspecialchars($mov['concepto'] ?? '') ?></td>
-                      <td><?= $mov['id_lote'] ? '<a href="#">Lote #' . (int)$mov['id_lote'] . '</a>' : '—' ?></td>
+                      <td>
+                        <?php
+                          $conceptoMostrar = trim((string)($mov['concepto'] ?? ''));
+                          if ($conceptoMostrar === '' && (int)($mov['id_lote'] ?? 0) > 0) {
+                              $conceptoMostrar = 'Ingreso de mercadería';
+                          }
+                        ?>
+                        <?= htmlspecialchars($conceptoMostrar !== '' ? $conceptoMostrar : '—') ?>
+                      </td>
+                      <td>
+                        <?php if (($mov['detalle_tipo'] ?? '') === 'lote' && (int)($mov['detalle_id'] ?? 0) > 0): ?>
+                          <button type="button"
+                                  class="btn btn-xs btn-outline-primary btn-ver-lote-proveedor"
+                                  data-id-proveedor="<?= (int)$idProveedor ?>"
+                                  data-id-lote="<?= (int)$mov['detalle_id'] ?>"
+                                  onclick="abrirDetalleLoteProveedor(<?= (int)$idProveedor ?>, <?= (int)$mov['detalle_id'] ?>); return false;"
+                                  title="Ver ingreso"
+                                  aria-label="Ver ingreso"
+                                  >
+                            <i class="fas fa-search"></i> Ver ingreso
+                          </button>
+                          <?php if ($puedeReenviarIngreso): ?>
+                            <button type="button"
+                                    class="btn btn-xs btn-outline-dark ml-1 btn-reenviar-lote-cajero"
+                                    data-id-lote="<?= (int)$mov['detalle_id'] ?>"
+                                    data-id-proveedor="<?= (int)$idProveedor ?>"
+                                    onclick="reenviarIngresoAlCajero(<?= (int)$mov['detalle_id'] ?>); return false;"
+                                    title="Reenviar a cajero">
+                              <i class="fas fa-undo"></i> Reenviar a cajero
+                            </button>
+                          <?php endif; ?>
+                          <div><small class="text-muted">Lote #<?= (int)$mov['detalle_id'] ?></small></div>
+                        <?php elseif (($mov['detalle_tipo'] ?? '') === 'venta' && (int)($mov['detalle_id'] ?? 0) > 0): ?>
+                          <a href="venta?idVenta=<?= (int)$mov['detalle_id'] ?>" class="btn btn-xs btn-outline-info"><i class="fas fa-search"></i> Ver venta</a>
+                          <div><small class="text-muted">Venta #<?= (int)$mov['detalle_id'] ?></small></div>
+                        <?php else: ?>
+                          <?= $mov['id_lote'] ? ('Lote #' . (int)$mov['id_lote']) : '—' ?>
+                        <?php endif; ?>
+                      </td>
                       <td class="text-right">
                         <strong class="<?= $saldoParcial < 0 ? 'text-danger' : 'text-success' ?>">
                           $<?= number_format($saldoParcial,2,',','.') ?>
@@ -305,6 +390,47 @@ $saldoActual = (float)$prov['saldoCtaCte'];  // negativo = le debemos nosotros
     </section>
   </div>
 
+<div class="modal fade" id="modal-lote-proveedor" tabindex="-1" role="dialog" aria-hidden="true">
+  <div class="modal-dialog modal-xl" role="document">
+    <div class="modal-content">
+      <div class="modal-header bg-primary">
+        <h5 class="modal-title"><i class="fas fa-box-open"></i> Detalle de ingreso <span id="mlp-titulo-lote"></span></h5>
+        <button type="button" class="close" data-dismiss="modal" aria-label="Cerrar">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div id="mlp-resumen" class="mb-3 text-muted">Seleccione un lote para ver el detalle.</div>
+        <div id="mlp-msg" class="small mb-2"></div>
+        <div class="table-responsive">
+          <table class="table table-sm table-bordered table-striped mb-0">
+            <thead class="thead-dark">
+              <tr>
+                <th>Producto</th>
+                <th>Código</th>
+                <th class="text-right">Cantidad</th>
+                <th class="text-right">Costo</th>
+                <th class="text-right">Subtotal</th>
+                <th>Fecha</th>
+                <th>Usuario</th>
+                <th>Ubicación</th>
+              </tr>
+            </thead>
+            <tbody id="mlp-tbody">
+              <tr><td colspan="8" class="text-center text-muted">Sin detalle cargado</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-dismiss="modal">Cerrar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<?php include('inc/footer.php'); ?>
+
 <?php if (!empty($movimientos)): ?>
 <script>
 $(function(){
@@ -313,8 +439,173 @@ $(function(){
             order: [[0,'desc']],
             language: { url: '../plugins/datatables/es_es.json' },
             pageLength: 25,
+          columnDefs: [{ orderable: false, targets: [2, 6] }],
         });
     }
+
+    function mlpEsc(valor) {
+      return String(valor == null ? '' : valor)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function mlpFmtMoney(valor) {
+      var numero = Number(valor || 0);
+      return '$' + numero.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function mlpFmtCantidad(valor) {
+      var numero = Number(valor || 0);
+      return numero.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 3 });
+    }
+
+    function mlpFmtFecha(valor) {
+      if (!valor) return '—';
+      var fecha = new Date(String(valor).replace(' ', 'T'));
+      if (isNaN(fecha.getTime())) return mlpEsc(valor);
+      return fecha.toLocaleString('es-AR', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+    }
+
+    function mlpMsg(texto, tipo) {
+      var $msg = jQuery('#mlp-msg');
+      $msg.html(texto ? '<span class="text-' + (tipo || 'danger') + '">' + mlpEsc(texto) + '</span>' : '');
+    }
+
+    function mlpRenderDetalle(data) {
+      var ingresos = Array.isArray(data.ingresos) ? data.ingresos : [];
+      var items = Array.isArray(data.items) ? data.items : [];
+      var filas = ingresos.length ? ingresos : items;
+
+      if (!filas.length) {
+        jQuery('#mlp-tbody').html('<tr><td colspan="8" class="text-center text-muted">El lote no tiene items registrados.</td></tr>');
+        return;
+      }
+
+      var html = '';
+      filas.forEach(function (fila) {
+        var producto = ingresos.length ? (fila.producto || '') : (fila.nombreProducto || '');
+        var codigo = ingresos.length ? (fila.codigo || '') : (fila.codigoProducto || '');
+        var subtotal = ingresos.length
+          ? (Number(fila.cantidad || 0) * Number(fila.precioCosto || 0))
+          : Number(fila.subtotalCosto || 0);
+
+        html += '<tr>'
+          + '<td>' + mlpEsc(producto || '—') + '</td>'
+          + '<td>' + mlpEsc(codigo || '—') + '</td>'
+          + '<td class="text-right">' + mlpFmtCantidad(fila.cantidad || 0) + '</td>'
+          + '<td class="text-right">' + ((Number(fila.precioCosto || 0) > 0) ? mlpFmtMoney(fila.precioCosto) : '<span class="text-muted">—</span>') + '</td>'
+          + '<td class="text-right">' + ((Number(subtotal || 0) > 0) ? mlpFmtMoney(subtotal) : '<span class="text-muted">—</span>') + '</td>'
+          + '<td>' + (ingresos.length ? mlpFmtFecha(fila.fechaAlta || '') : '<span class="text-muted">—</span>') + '</td>'
+          + '<td>' + mlpEsc((fila.usuario || '').trim() || '—') + '</td>'
+          + '<td>' + mlpEsc((fila.ubicacion || data.lote.ubicacion || '').trim() || '—') + '</td>'
+          + '</tr>';
+      });
+
+      jQuery('#mlp-tbody').html(html);
+    }
+
+    window.cargarDetalleLoteProveedor = function (idProveedor, idLote) {
+      jQuery('#mlp-titulo-lote').text('#' + Number(idLote || 0));
+      jQuery('#mlp-resumen').html('<i class="fas fa-spinner fa-spin"></i> Cargando detalle del lote...');
+      jQuery('#mlp-tbody').html('<tr><td colspan="8" class="text-center text-muted"><i class="fas fa-spinner fa-spin"></i> Cargando...</td></tr>');
+      mlpMsg('');
+
+      jQuery.get('ajax_proveedor_lote_detalle.php', { idProveedor: idProveedor, idLote: idLote }, function (data) {
+        if (!data || !data.ok) {
+          jQuery('#mlp-resumen').html('No se pudo cargar el detalle del ingreso.');
+          jQuery('#mlp-tbody').html('<tr><td colspan="8" class="text-center text-danger">Error al cargar el lote</td></tr>');
+          mlpMsg((data && data.msg) ? data.msg : 'Error desconocido', 'danger');
+          return;
+        }
+
+        var resumen = '<strong>Proveedor:</strong> ' + mlpEsc((data.proveedor && data.proveedor.nombre) || '—');
+        resumen += ' &nbsp;|&nbsp; <strong>Estado:</strong> ' + mlpEsc((data.lote && data.lote.estado) || '—');
+        resumen += ' &nbsp;|&nbsp; <strong>Items:</strong> ' + Number((data.totales && data.totales.cantidadItems) || 0);
+        resumen += ' &nbsp;|&nbsp; <strong>Cantidad:</strong> ' + mlpFmtCantidad((data.totales && data.totales.cantidadTotal) || 0);
+        resumen += ' &nbsp;|&nbsp; <strong>Total costo:</strong> ' + mlpFmtMoney((data.totales && data.totales.totalCosto) || 0);
+        if (data.lote && data.lote.ubicacion) {
+          resumen += ' &nbsp;|&nbsp; <strong>Ubicación:</strong> ' + mlpEsc(data.lote.ubicacion);
+        }
+        jQuery('#mlp-resumen').html(resumen);
+        mlpRenderDetalle(data);
+      }, 'json').fail(function () {
+        jQuery('#mlp-resumen').html('No se pudo cargar el detalle del ingreso.');
+        jQuery('#mlp-tbody').html('<tr><td colspan="8" class="text-center text-danger">Error de red</td></tr>');
+        mlpMsg('Error de red', 'danger');
+      });
+    };
+
+    window.abrirDetalleLoteProveedor = function (idProveedor, idLote) {
+      var proveedor = Number(idProveedor || 0);
+      var lote = Number(idLote || 0);
+      if (!proveedor || !lote) return false;
+      jQuery('#modal-lote-proveedor').modal('show');
+      window.cargarDetalleLoteProveedor(proveedor, lote);
+      return false;
+    };
+
+    window.reenviarIngresoAlCajero = function (idLote) {
+      var lote = Number(idLote || 0);
+      if (!lote) return false;
+
+      var mensaje = 'Esto va a deshacer el ingreso procesado, quitarlo de la cuenta corriente del proveedor y devolver el lote a pendientes del cajero. ¿Continuar?';
+      if (!window.confirm(mensaje)) {
+        return false;
+      }
+
+      var $botones = jQuery('.btn-reenviar-lote-cajero[data-id-lote="' + lote + '"]');
+      $botones.prop('disabled', true);
+
+      jQuery.ajax({
+        url: '../api_servidor.php?action=ingreso_lote_reenviar_cajero',
+        method: 'POST',
+        data: JSON.stringify({
+          idLote: lote,
+          idUsuario: <?= (int)($_SESSION['login']['idUsuario'] ?? 0) ?>
+        }),
+        contentType: 'application/json; charset=utf-8',
+        dataType: 'json'
+      }).done(function (res) {
+        if (!res || !res.success) {
+          window.alert((res && res.error) ? res.error : 'No se pudo reenviar el ingreso al cajero.');
+          $botones.prop('disabled', false);
+          return;
+        }
+        window.alert((res.data && res.data.mensaje) ? res.data.mensaje : 'Ingreso reenviado al cajero.');
+        window.location.reload();
+      }).fail(function (xhr) {
+        var mensajeError = 'No se pudo reenviar el ingreso al cajero.';
+        if (xhr && xhr.responseJSON && xhr.responseJSON.error) {
+          mensajeError = xhr.responseJSON.error;
+        }
+        window.alert(mensajeError);
+        $botones.prop('disabled', false);
+      });
+
+      return false;
+    };
+
+    jQuery(document).on('click', '.btn-ver-lote-proveedor', function () {
+      var idProveedor = Number(jQuery(this).data('id-proveedor') || 0);
+      var idLote = Number(jQuery(this).data('id-lote') || 0);
+      if (!idProveedor || !idLote) return;
+      window.abrirDetalleLoteProveedor(idProveedor, idLote);
+    });
+
+    jQuery(document).on('click', '.btn-reenviar-lote-cajero', function () {
+      var idLote = Number(jQuery(this).data('id-lote') || 0);
+      if (!idLote) return;
+      window.reenviarIngresoAlCajero(idLote);
+    });
 });
 </script>
 <?php endif; ?>

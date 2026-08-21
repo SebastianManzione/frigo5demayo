@@ -25,11 +25,59 @@ if ($balmanzCfgRaw !== false) {
     }
   }
 }
-if (!in_array($tvMediaFuente, ['propia', 'global', 'ambas'], true)) {
+if (!in_array($tvMediaFuente, ['propia', 'global', 'ambas', 'ninguna'], true)) {
   $tvMediaFuente = ($tvId !== '') ? 'propia' : 'global';
 }
 if ($tvId === '' && $tvMediaFuente === 'propia') {
   $tvMediaFuente = 'global';
+}
+
+$tvModo = 'precios';
+$tvTurneroSpotlightMsBoot = 6000;
+if ($balmanzCfgRaw !== false) {
+  $balmanzCfgParsedModo = json_decode($balmanzCfgRaw, true);
+  if (is_array($balmanzCfgParsedModo)) {
+    $tvModo = strtolower(trim((string)($balmanzCfgParsedModo['tv_modo'] ?? 'precios')));
+    $tvTurneroSpotlightMsBoot = max(2500, min(12000, (int)($balmanzCfgParsedModo['turnero_spotlight_ms'] ?? 6000)));
+
+    // Si la URL no trae tv_id, usar la TV principal (tv_default_id).
+    $tvIdParaModo = $tvId;
+    if ($tvIdParaModo === '') {
+      $tvIdParaModo = strtolower(trim((string)($balmanzCfgParsedModo['tv_default_id'] ?? 'default')));
+      if (!preg_match('/^[a-z0-9_-]{1,60}$/', $tvIdParaModo)) {
+        $tvIdParaModo = 'default';
+      }
+    }
+
+    $tvsCfgModo = is_array($balmanzCfgParsedModo['tvs'] ?? null) ? $balmanzCfgParsedModo['tvs'] : [];
+    if ($tvIdParaModo !== '' && isset($tvsCfgModo[$tvIdParaModo]) && is_array($tvsCfgModo[$tvIdParaModo])) {
+      $entryModo = $tvsCfgModo[$tvIdParaModo];
+      $overrideModo = (isset($entryModo['config']) && is_array($entryModo['config'])) ? $entryModo['config'] : $entryModo;
+      if (isset($overrideModo['tv_modo'])) {
+        $tvModo = strtolower(trim((string)$overrideModo['tv_modo']));
+      } elseif (!empty($overrideModo['tv_turnero_activo'])) {
+        // Compat: configs viejas sin tv_modo pero con turnero activo.
+        $tvModo = 'ambos';
+      }
+      if (isset($overrideModo['tv_turnero_spotlight_ms'])) {
+        $tvTurneroSpotlightMsBoot = max(2500, min(12000, (int)$overrideModo['tv_turnero_spotlight_ms']));
+      }
+    }
+  }
+}
+if (!in_array($tvModo, ['precios', 'ambos', 'precios_turnero', 'turnero'], true)) {
+  $tvModo = 'precios';
+}
+if ($tvModo === 'turnero') {
+  $redirectQs = $_SERVER['QUERY_STRING'] ?? '';
+  header('Location: turnero_pantalla.php' . ($redirectQs !== '' ? '?' . $redirectQs : ''));
+  exit;
+}
+// Turnero integrado en lista: spotlight al llamar (con o sin widget de últimos turnos).
+$tvTurneroEnLista = in_array($tvModo, ['ambos', 'precios_turnero'], true);
+$tvTurneroWidgetVisible = ($tvModo === 'ambos');
+if (isset($_GET['turnero']) && (string)$_GET['turnero'] === '1') {
+  $tvTurneroEnLista = true;
 }
 
 $tvSpotBaseDir = __DIR__ . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'tv_spotlight';
@@ -80,7 +128,7 @@ foreach ($tvSpotDirs as $tvSpotSource) {
       'categoria' => 'Promoción',
       'foto_url' => $tvSpotUrlBase . rawurlencode($f),
       'oferta' => true,
-      'destacado' => true,
+      'destacado' => false,
       'fecha' => (int)@filemtime($abs),
     ];
 
@@ -332,7 +380,7 @@ body, html { background: var(--bg); height: 100vh; height: 100dvh; height: calc(
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 14px 24px;
+  padding: 8px 16px;
   border-bottom: 1px solid var(--border);
   background: linear-gradient(180deg, rgba(25,25,25,.96), rgba(12,12,12,.92));
   box-shadow: 0 8px 22px rgba(0,0,0,.45);
@@ -345,9 +393,9 @@ body, html { background: var(--bg); height: 100vh; height: 100dvh; height: calc(
   min-width: 0;
 }
 .tv-header-logo {
-  height: 88px;
+  height: 58px;
   width: auto;
-  max-width: 360px;
+  max-width: 260px;
   object-fit: contain;
   display: block;
 }
@@ -366,23 +414,63 @@ body, html { background: var(--bg); height: 100vh; height: 100dvh; height: calc(
   color: var(--muted);
 }
 .tv-header-time {
-  font-size: 24px;
+  font-size: 21px;
   font-weight: 900;
   color: var(--text);
   line-height: 1;
 }
 .tv-header-date {
-  margin-top: 4px;
-  font-size: 13px;
+  margin-top: 2px;
+  font-size: 12px;
   text-transform: capitalize;
 }
 .tv-header-weather {
-  margin-top: 4px;
-  font-size: 12px;
+  margin-top: 2px;
+  font-size: 11px;
   color: var(--muted);
   letter-spacing: .04em;
   text-transform: uppercase;
-  min-height: 16px;
+  min-height: 14px;
+}
+
+@media (max-width: 1366px), (max-height: 820px) {
+  .tv-header {
+    padding: 6px 12px;
+  }
+  .tv-header-logo {
+    height: 48px;
+    max-width: 220px;
+  }
+  .tv-header-time {
+    font-size: 18px;
+  }
+  .tv-header-date {
+    font-size: 11px;
+  }
+  .tv-header-weather {
+    font-size: 10px;
+    min-height: 12px;
+  }
+}
+
+@media (max-height: 700px) {
+  .tv-header {
+    padding: 5px 10px;
+  }
+  .tv-header-logo {
+    height: 42px;
+    max-width: 190px;
+  }
+  .tv-header-time {
+    font-size: 16px;
+  }
+  .tv-header-date {
+    margin-top: 1px;
+    font-size: 10px;
+  }
+  .tv-header-weather {
+    display: none;
+  }
 }
 
 <?php if ($tvHideHeader): ?>
@@ -591,8 +679,8 @@ body.tv-theme-claro .tv-marquee-track .m-dot {
 .tv-lista tbody tr.cat-row td {
   background: linear-gradient(180deg, #2a210f, #1c1508) !important;
   color: #fff2cc;
-  font-size: 24px;
-  font-weight: 900;
+  font-size: 18px;
+  font-weight: 800;
   text-transform: uppercase;
   letter-spacing: .08em;
   border-top: 1px solid var(--border);
@@ -626,7 +714,7 @@ body.tv-theme-claro .tv-marquee-track .m-dot {
 }
 .tv-prod {
   font-weight: 900;
-  font-size: 26px;
+  font-size: 32px;
   line-height: 1.1;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -645,8 +733,15 @@ body.tv-theme-claro .tv-marquee-track .m-dot {
   text-wrap: nowrap;
   line-height: 1;
 }
+.tv-precio-line {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
 .tv-precio-old { font-size: 18px; color: var(--muted); text-decoration: line-through; margin-left: 10px; white-space: nowrap; text-wrap: nowrap; }
-.tv-precio-meta { font-size: 12px; color: var(--muted); margin-top: 4px; letter-spacing: .04em; text-transform: uppercase; }
+.tv-precio-meta { font-size: 12px; color: var(--muted); margin-top: 0; letter-spacing: .04em; text-transform: uppercase; line-height: 1.2; }
 
 body.tv-theme-claro .tv-prod-thumb {
   background: rgba(255,255,255,.92);
@@ -763,16 +858,122 @@ body.tv-theme-claro .tv-prod-thumb {
 }
 .tv-spotlight.show { display: flex; }
 
-body.tv-spotlight-active .tv-header,
-body.tv-spotlight-active .tv-footer,
-body.tv-spotlight-active .tv-marquee,
-body.tv-spotlight-active #tvListContainer {
-  visibility: hidden;
+/* Turnero integrado en lista de precios */
+.tv-turnero-widget {
+  position: fixed;
+  right: 14px;
+  top: 78px;
+  bottom: auto;
+  z-index: 10050;
+  width: min(300px, 36vw);
+  background: linear-gradient(180deg, rgba(18,18,18,.96), rgba(8,8,8,.98));
+  border: 2px solid rgba(217,180,95,.55);
+  border-radius: 14px;
+  box-shadow: 0 14px 36px rgba(0,0,0,.5);
+  color: #f3ecd2;
+  padding: 10px 12px;
+  backdrop-filter: blur(6px);
+  display: none;
+}
+.tv-turnero-widget.show { display: block; }
+body.tv-theme-claro .tv-turnero-widget {
+  background: linear-gradient(180deg, rgba(255,253,248,.96), rgba(247,243,234,.98));
+  color: #2b2418;
+  border-color: rgba(168,116,29,.35);
+}
+.tv-turnero-widget-title {
+  font-size: .72rem;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: #d9b45f;
+  font-weight: 800;
+  margin-bottom: 6px;
+}
+.tv-turnero-widget-list { display: grid; gap: 5px; }
+.tv-turnero-widget-item {
+  display: grid;
+  grid-template-columns: 52px 1fr;
+  gap: 8px;
+  align-items: center;
+  padding: 5px 6px;
+  border-radius: 8px;
+  background: rgba(255,255,255,.04);
+}
+.tv-turnero-widget-item .num {
+  font-size: 1.35rem;
+  font-weight: 900;
+  color: #d9b45f;
+  text-align: center;
+  line-height: 1;
+}
+.tv-turnero-widget-item .meta {
+  font-size: .78rem;
+  font-weight: 700;
+  line-height: 1.15;
+}
+.tv-turnero-widget-item .meta small {
+  display: block;
+  font-weight: 500;
+  opacity: .7;
+  font-size: .68rem;
+}
+.tv-turnero-widget-empty {
+  font-size: .8rem;
+  opacity: .65;
+  padding: 4px 0;
 }
 
-body.tv-spotlight-active .tv-body {
-  padding: 0 !important;
+.tv-turnero-spotlight {
+  position: fixed;
+  inset: 0;
+  z-index: 12000;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: rgba(4,4,4,.97);
+  padding: 2rem;
 }
+.tv-turnero-spotlight.show { display: flex; }
+body.tv-android .tv-turnero-spotlight {
+  background: #050505;
+}
+body.tv-android .tv-spotlight.show {
+  background: #080808;
+}
+.tv-turnero-spotlight-card {
+  text-align: center;
+  color: #f3ecd2;
+  animation: turneroSpotIn .35s ease-out;
+}
+@keyframes turneroSpotIn {
+  from { transform: scale(.86); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+.tv-turnero-spotlight-tag {
+  font-size: clamp(1rem, 2.2vw, 1.6rem);
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: #d9b45f;
+  font-weight: 800;
+  margin-bottom: .6rem;
+}
+.tv-turnero-spotlight-num {
+  font-size: clamp(6rem, 22vw, 16rem);
+  font-weight: 900;
+  line-height: .9;
+  color: #ffe08a;
+  text-shadow: 0 0 40px rgba(217,180,95,.35);
+}
+.tv-turnero-spotlight-balanza {
+  margin-top: .7rem;
+  font-size: clamp(1.4rem, 3.5vw, 2.8rem);
+  font-weight: 800;
+  letter-spacing: .04em;
+}
+
+/* Android WebView: NUNCA ocultar la lista con visibility:hidden.
+   En la app Android esa propiedad a veces no se restaura y queda
+   pantalla en blanco con solo "Últimos turnos". Los overlays ya cubren. */
 
 body.tv-performance-lite .tv-spotlight {
   backdrop-filter: none;
@@ -843,7 +1044,7 @@ body.tv-performance-lite .tv-spotlight.is-product .tv-spotlight-media img {
   box-shadow: 0 30px 90px rgba(0,0,0,.45);
   padding: clamp(10px, 1.4vh, 18px);
   display: grid;
-  grid-template-columns: minmax(0, 72%) minmax(320px, 28%);
+  grid-template-columns: minmax(0, 64%) minmax(420px, 36%);
   gap: clamp(10px, 1.2vw, 18px);
   align-items: center;
   transform: translateY(20px) scale(.98);
@@ -872,8 +1073,8 @@ body.tv-performance-lite .tv-spotlight.is-product .tv-spotlight-media img {
 .tv-spotlight-media {
   width: 100%;
   aspect-ratio: auto;
-  min-height: calc(100vh - clamp(24px, 3vh, 38px));
-  height: calc(100vh - clamp(24px, 3vh, 38px));
+  min-height: calc(100vh - clamp(90px, 11vh, 150px));
+  height: calc(100vh - clamp(90px, 11vh, 150px));
   border-radius: 10px;
   overflow: hidden;
   border: 1px solid var(--border);
@@ -906,7 +1107,7 @@ body.tv-performance-lite .tv-spotlight.is-product .tv-spotlight-media img {
 }
 
 .tv-spotlight.is-product .tv-spotlight-media img {
-  transform: scale(1.16);
+  transform: scale(1.04);
 }
 .tv-spotlight-media-fallback {
   font-size: clamp(42px, 8vw, 76px);
@@ -923,8 +1124,8 @@ body.tv-performance-lite .tv-spotlight.is-product .tv-spotlight-media img {
   display: inline-block;
   margin-bottom: 14px;
   border-radius: 999px;
-  padding: 8px 16px;
-  font-size: 14px;
+  padding: 10px 22px;
+  font-size: 18px;
   font-weight: 900;
   letter-spacing: .08em;
   text-transform: uppercase;
@@ -959,8 +1160,8 @@ body.tv-performance-lite .tv-spotlight.is-product .tv-spotlight-media img {
 .tv-spotlight.is-offer .tv-spotlight-meta {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
+  gap: 6px;
+  padding: 6px 12px;
   border-radius: 999px;
   background: rgba(203,160,72,.24);
   border: 1px solid rgba(233,216,166,.48);
@@ -971,7 +1172,7 @@ body.tv-performance-lite .tv-spotlight.is-product .tv-spotlight-media img {
   content: "\f02b";
   font-family: "Font Awesome 5 Free";
   font-weight: 900;
-  font-size: .92em;
+  font-size: .82em;
   opacity: .95;
 }
 .tv-spotlight.is-destacado .tv-spotlight-card {
@@ -1005,33 +1206,34 @@ body.tv-performance-lite .tv-spotlight.is-product .tv-spotlight-media img {
   display: inline-block;
 }
 .tv-spotlight.is-no-media .tv-spotlight-name {
-  font-size: clamp(38px, 5.5vw, 88px);
+  font-size: clamp(46px, 6.2vw, 100px);
 }
 .tv-spotlight.is-no-media .tv-spotlight-price {
   font-size: clamp(48px, 7vw, 110px);
 }
 .tv-spotlight-name {
-  font-size: clamp(46px, 6.2vw, 100px);
+  font-size: clamp(58px, 7.4vw, 126px);
   font-weight: 900;
   line-height: 1.08;
   color: var(--text);
   width: 100%;
   max-width: 100%;
-  white-space: normal;
-  overflow: visible;
-  word-break: break-word;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  word-break: keep-all;
+  overflow-wrap: normal;
   transform: translateY(14px);
   opacity: 0;
 }
 .tv-spotlight.is-long-name .tv-spotlight-name {
-  font-size: clamp(30px, 4.4vw, 68px);
+  font-size: clamp(42px, 5.6vw, 88px);
 }
 .tv-spotlight.is-very-long-name .tv-spotlight-name {
-  font-size: clamp(24px, 3.4vw, 52px);
+  font-size: clamp(34px, 4.6vw, 72px);
 }
 .tv-spotlight.is-text-heavy .tv-spotlight-card {
-  grid-template-columns: minmax(0, 66%) minmax(360px, 34%);
+  grid-template-columns: minmax(0, 60%) minmax(440px, 40%);
   gap: clamp(10px, 1vw, 14px);
 }
 .tv-spotlight.is-media-only .tv-spotlight-card {
@@ -1094,8 +1296,8 @@ body.tv-performance-lite .tv-spotlight.is-product .tv-spotlight-media img {
 .tv-spotlight-meta {
   margin-top: 10px;
   color: var(--muted);
-  font-size: clamp(28px, 3.6vw, 44px);
-  font-weight: 900;
+  font-size: clamp(18px, 2.2vw, 30px);
+  font-weight: 800;
   text-transform: uppercase;
   letter-spacing: .06em;
   text-shadow: 0 1px 6px rgba(0,0,0,.2);
@@ -1237,13 +1439,30 @@ body.tv-performance-lite .tv-spotlight.is-product .tv-spotlight-media img {
           <div class="tv-spotlight-media-fallback"><i class="fas fa-image"></i></div>
         </div>
         <div class="tv-spotlight-content">
-          <div class="tv-spotlight-tag">DESTACADO DEL MOMENTO</div>
+          <div class="tv-spotlight-tag">PROMOCIÓN ESPECIAL</div>
           <div class="tv-spotlight-name" id="tvSpotlightName">Producto</div>
           <div class="tv-spotlight-price" id="tvSpotlightPrice">$ 0</div>
           <div class="tv-spotlight-old" id="tvSpotlightOld" style="display:none;">$ 0</div>
-          <div class="tv-spotlight-meta" id="tvSpotlightMeta">x unidad</div>
+          <div class="tv-spotlight-meta" id="tvSpotlightMeta">x UN</div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <?php if ($tvTurneroWidgetVisible): ?>
+  <div class="tv-turnero-widget" id="tvTurneroWidget" aria-live="polite">
+    <div class="tv-turnero-widget-title">Últimos turnos</div>
+    <div class="tv-turnero-widget-list" id="tvTurneroWidgetList">
+      <div class="tv-turnero-widget-empty">Sin llamados aún</div>
+    </div>
+  </div>
+  <?php endif; ?>
+
+  <div class="tv-turnero-spotlight" id="tvTurneroSpotlight" aria-live="assertive">
+    <div class="tv-turnero-spotlight-card">
+      <div class="tv-turnero-spotlight-tag">Atención</div>
+      <div class="tv-turnero-spotlight-num" id="tvTurneroSpotNum">—</div>
+      <div class="tv-turnero-spotlight-balanza" id="tvTurneroSpotBalanza">Balanza</div>
     </div>
   </div>
 
@@ -1251,8 +1470,6 @@ body.tv-performance-lite .tv-spotlight.is-product .tv-spotlight-media img {
     <div class="tv-marquee-icon" aria-hidden="true"><i class="fas fa-bullhorn"></i></div>
     <div class="tv-marquee-track" id="tvMarqueeTrack"></div>
   </div>
-
-  <div class="tv-footer">Powered by <strong>SisteMANZ</strong></div>
 
 </div>
 </div>
@@ -1263,9 +1480,14 @@ const TV_ID = <?= json_encode($tvId !== '' ? $tvId : null, JSON_UNESCAPED_UNICOD
 const TV_THEME_FORCE = <?= json_encode($tvTemaForzado, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
 const TV_EMBED_MODE = <?= $tvHideHeader ? 'true' : 'false' ?>;
 const TV_SPOT_MEDIA = <?=json_encode($tvSpotMediaJs, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)?>;
+const TV_TURNERO_EN_LISTA = <?= $tvTurneroEnLista ? 'true' : 'false' ?>;
+const TV_TURNERO_WIDGET = <?= $tvTurneroWidgetVisible ? 'true' : 'false' ?>;
+const TV_TURNERO_SPOTLIGHT_MS = <?= (int)$tvTurneroSpotlightMsBoot ?>;
+const TV_PAGE_BUILD = <?= json_encode((string)(@filemtime(__FILE__) ?: time()), JSON_UNESCAPED_UNICODE) ?>;
 const TV_PWA_MANIFEST_URL = './pwa_lista_precios_tv.webmanifest';
 const TV_PWA_SW_URL = './sw_lista_precios_tv.js';
-const IS_ANDROID_CHROME = /android/i.test(navigator.userAgent)
+const IS_ANDROID = /android/i.test(navigator.userAgent);
+const IS_ANDROID_CHROME = IS_ANDROID
   && /chrome/i.test(navigator.userAgent)
   && !/edg|opr|opera|samsungbrowser/i.test(navigator.userAgent);
 const TV_PERFORMANCE_LITE = (() => {
@@ -1273,8 +1495,12 @@ const TV_PERFORMANCE_LITE = (() => {
   const saveData = !!(navigator.connection && navigator.connection.saveData);
   const cores = Number(navigator.hardwareConcurrency || 0);
   const mem = Number(navigator.deviceMemory || 0);
-  return reducedMotion || saveData || (cores > 0 && cores <= 4) || (mem > 0 && mem <= 4);
+  // En Android forzar lite: menos animaciones / menos bugs de capa.
+  return IS_ANDROID || reducedMotion || saveData || (cores > 0 && cores <= 4) || (mem > 0 && mem <= 4);
 })();
+if (IS_ANDROID) {
+  document.body.classList.add('tv-android');
+}
 if (TV_PERFORMANCE_LITE) {
   document.body.classList.add('tv-performance-lite');
 }
@@ -1294,6 +1520,7 @@ let spotlightPool = [];
 let spotlightMixedPool = [];
 let spotlightDisparadorFn = null;
 let spotlightVideoActive = false;
+let spotlightPausaListaMs = 6000;
 let weatherIntervalId = null;
 let currentScrollSpeed = 'medio';
 let noticiasTitulares = [];
@@ -1346,6 +1573,17 @@ function initPwaSupport() {
 
   const isSecure = window.isSecureContext || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
   if (!('serviceWorker' in navigator) || !isSecure) return;
+
+  // En app Android el Service Worker cachea shells viejos y deja la TV rota.
+  if (IS_ANDROID) {
+    navigator.serviceWorker.getRegistrations()
+      .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+      .catch(() => {});
+    if (window.caches && typeof caches.keys === 'function') {
+      caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))).catch(() => {});
+    }
+    return;
+  }
 
   navigator.serviceWorker.register(TV_PWA_SW_URL, { scope: './' }).catch(() => {});
 }
@@ -1446,12 +1684,21 @@ iniciarRelojEficiente();
 // ───── FORMATEO ─────
 const fmtPrecio = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 function precio(v) { return '$\u00a0' + fmtPrecio.format(Number(v || 0)); }
+function flagActiva(v) {
+  if (v === true) return true;
+  if (typeof v === 'number') return v === 1;
+  if (typeof v === 'string') {
+    const n = v.trim().toLowerCase();
+    return n === '1' || n === 'true' || n === 'si' || n === 'sí' || n === 'on';
+  }
+  return false;
+}
 function unidadTexto(prod) {
   const simbolo = String(prod?.unidad_simbolo || '').trim().toUpperCase();
   const tipo = String(prod?.unidad_tipo || '').trim().toLowerCase();
   if (simbolo === 'KG' || tipo === 'kg') return 'x kg';
-  if (simbolo === 'UN' || tipo === 'unidad') return 'x unidad';
-  return 'x unidad';
+  if (simbolo === 'UN' || tipo === 'unidad') return 'x UN';
+  return 'x UN';
 }
 
 function rnd(min, max) {
@@ -1618,6 +1865,27 @@ function renderPrecios(data) {
   const filtroFuente = String(data.filtro || '');
   const usarFiltroPorTv = filtroFuente === 'tv_productos';
   const tvActual = data.tv || null;
+  const tvActualId = String(tvActual?.id_tv || '').trim().toLowerCase();
+  const tvSolicitadaId = String(TV_ID || '').trim().toLowerCase();
+
+  if (tvSolicitadaId !== '' && tvActualId !== tvSolicitadaId) {
+    detenerScrollGrid();
+    spotlightPool = [];
+    spotlightMixedPool = [];
+    if (spotlightNextTimeout) {
+      clearTimeout(spotlightNextTimeout);
+      spotlightNextTimeout = null;
+    }
+    if (spotlightHideTimeout) {
+      clearTimeout(spotlightHideTimeout);
+      spotlightHideTimeout = null;
+    }
+    ocultarSpotlight();
+    const body = document.getElementById('tvListContainer');
+    if (body) body.innerHTML = '<div class="tv-loading" style="color:#f97316;">TV no configurada o inactiva</div>';
+    return;
+  }
+
   window.__tvConfigActual = cfg;
   const nextRefreshMs = Math.max(5000, parseInt(cfg.tv_refresh_ms || 15000, 10) || 15000);
   if (nextRefreshMs !== currentRefreshMs || !refreshIntervalId) {
@@ -1660,20 +1928,24 @@ function renderPrecios(data) {
       </thead>
       <tbody>
         ${categorias.map(cat => {
-          const rows = (Array.isArray(grupos[cat]) ? grupos[cat] : []).filter(p => usarFiltroPorTv ? true : !!p.en_tv);
+          const rows = (Array.isArray(grupos[cat]) ? grupos[cat] : []).filter(p => usarFiltroPorTv ? true : flagActiva(p.en_tv));
           if (!rows.length) return '';
           const filasCat = rows.map(p => {
-            const cls = p.oferta ? 'oferta-row' : (p.destacado ? 'destacado-row' : '');
-            spotlightPool.push({
-              nombre: p.nombre,
-              precio: p.precio,
-              precio_anterior: p.precio_anterior,
-              unidad: unidadTexto(p),
-              categoria: cat,
-              foto_url: p.foto_url || null,
-              oferta: !!p.oferta,
-              destacado: !!p.destacado,
-            });
+            const esOferta = flagActiva(p.oferta);
+            const esDestacado = flagActiva(p.destacado);
+            const cls = esOferta ? 'oferta-row' : (esDestacado ? 'destacado-row' : '');
+            if (esDestacado) {
+              spotlightPool.push({
+                nombre: p.nombre,
+                precio: p.precio,
+                precio_anterior: p.precio_anterior,
+                unidad: unidadTexto(p),
+                categoria: cat,
+                foto_url: p.foto_url || null,
+                oferta: esOferta,
+                destacado: esDestacado,
+              });
+            }
 
             return `<tr class="${cls}">
               <td>
@@ -1683,9 +1955,11 @@ function renderPrecios(data) {
                 </div>
               </td>
               <td>
-                <span class="tv-precio">${precio(p.precio)}</span>
-                ${p.precio_anterior ? `<span class="tv-precio-old">${precio(p.precio_anterior)}</span>` : ''}
-                <div class="tv-precio-meta">${unidadTexto(p)}</div>
+                <div class="tv-precio-line">
+                  <span class="tv-precio">${precio(p.precio)}</span>
+                  <span class="tv-precio-meta">${unidadTexto(p)}</span>
+                  ${p.precio_anterior ? `<span class="tv-precio-old">${precio(p.precio_anterior)}</span>` : ''}
+                </div>
               </td>
             </tr>`;
           }).join('');
@@ -1709,7 +1983,8 @@ function renderPrecios(data) {
 
   const intervalMs = Math.max(10000, parseInt(cfg.tv_spotlight_interval_ms || 45000, 10) || 45000);
   const durationMs = Math.max(3000, parseInt(cfg.tv_spotlight_duration_ms || 9000, 10) || 9000);
-  programarSpotlight(intervalMs, Math.min(durationMs, Math.max(3000, intervalMs - 1200)));
+  const pausaListaMs = Math.max(3500, parseInt(cfg.tv_spotlight_pausa_lista_ms || 6000, 10) || 6000);
+  programarSpotlight(intervalMs, Math.min(durationMs, Math.max(3000, intervalMs - 1200)), pausaListaMs);
 }
 
 function mezclarDestacadosConMultimedia(productos, mediaItems) {
@@ -1793,8 +2068,8 @@ function ajustarNombreSpotlightEnLinea(nombreEl, wrap) {
 
   // Use character-length thresholds (DOM measurements are unreliable
   // when the element is hidden; wrapping handles overflow via CSS)
-  const esLargo = txt.length > 12;
-  const esMuyLargo = txt.length > 24;
+  const esLargo = txt.length > 18;
+  const esMuyLargo = txt.length > 32;
 
   if (wrap) {
     wrap.classList.toggle('is-long-name', esLargo && !esMuyLargo);
@@ -1814,13 +2089,17 @@ function mostrarSpotlightProducto(prod) {
   }
 
   wrap.classList.remove('is-hiding', 'is-offer', 'is-destacado', 'is-long-name', 'is-very-long-name', 'is-long-price', 'is-very-long-price', 'is-text-heavy', 'is-media-only', 'is-no-media');
-  wrap.classList.add(prod.oferta ? 'is-offer' : 'is-destacado');
+  if (flagActiva(prod.oferta)) {
+    wrap.classList.add('is-offer');
+  } else if (flagActiva(prod.destacado)) {
+    wrap.classList.add('is-destacado');
+  }
 
   const tagEl = wrap.querySelector('.tv-spotlight-tag');
   if (tagEl) {
     tagEl.textContent = (prod.tipo_contenido === 'media_video' || prod.tipo_contenido === 'media_imagen')
       ? 'PROMOCIÓN ESPECIAL'
-      : (prod.oferta ? 'OFERTA ESPECIAL' : 'PRODUCTO DESTACADO');
+      : (flagActiva(prod.oferta) ? 'OFERTA ESPECIAL' : (flagActiva(prod.destacado) ? 'PRODUCTO DESTACADO' : 'PRODUCTO'));
   }
 
   const nombreSpot = String(prod.nombre || 'Producto').trim();
@@ -1863,7 +2142,7 @@ function mostrarSpotlightProducto(prod) {
   }
 
   if (!esMedia) {
-    const meta = `${prod.categoria ? String(prod.categoria).toUpperCase() + ' · ' : ''}${prod.unidad || 'x unidad'}`;
+    const meta = `${prod.categoria ? String(prod.categoria).toUpperCase() + ' · ' : ''}${prod.unidad || 'x UN'}`;
     metaEl.textContent = meta;
     if (nombreSpot.length > 10 || meta.length > 18 || priceEl.textContent.length >= 10) {
       wrap.classList.add('is-text-heavy');
@@ -1884,7 +2163,7 @@ function mostrarSpotlightProducto(prod) {
             ocultarSpotlight();
             spotlightNextTimeout = setTimeout(() => {
               if (spotlightDisparadorFn) spotlightDisparadorFn();
-            }, 450);
+            }, spotlightPausaListaMs);
           }, { once: true });
         }
       } else {
@@ -1911,44 +2190,52 @@ function mostrarSpotlightProducto(prod) {
     const content = el.closest('.tv-spotlight-content');
     if (!content) return;
 
-    // Medir sin wrap para detectar desborde real
+    // Solo para nombres largos: intentar mantener una sola linea sin achicar de mas.
     el.style.whiteSpace = 'nowrap';
+    el.style.overflow = 'hidden';
+    el.style.textOverflow = 'ellipsis';
     const maxW = content.clientWidth - 8;
     let fs = parseFloat(getComputedStyle(el).fontSize);
-    const minFs = 22;
+    const minFs = 26;
     let guard = 0;
     while (el.scrollWidth > maxW && fs > minFs && guard < 80) {
       fs -= 1.5;
       el.style.fontSize = `${Math.round(fs)}px`;
       guard++;
     }
-    // Restaurar wrap por si queda alguna palabra muy larga
-    el.style.whiteSpace = '';
   });
 }
 
 function ocultarSpotlight() {
   spotlightVideoActive = false;
   const wrap = document.getElementById('tvSpotlight');
+  const turneroSpot = document.getElementById('tvTurneroSpotlight');
+  const turneroActivo = !!(turneroSpot && turneroSpot.classList.contains('show'));
+
   if (!wrap) {
-    document.body.classList.remove('tv-spotlight-active');
+    if (!turneroActivo) document.body.classList.remove('tv-spotlight-active');
     return;
   }
   if (!wrap.classList.contains('show')) {
-    document.body.classList.remove('tv-spotlight-active');
+    if (!turneroActivo) document.body.classList.remove('tv-spotlight-active');
     return;
   }
 
   wrap.classList.add('is-hiding');
   setTimeout(() => {
     wrap.classList.remove('show', 'is-hiding', 'is-offer', 'is-destacado', 'is-long-name', 'is-very-long-name', 'is-long-price', 'is-very-long-price', 'is-text-heavy', 'is-media-only', 'is-no-media', 'is-product');
-    document.body.classList.remove('tv-spotlight-active');
+    const turneroSigue = !!(turneroSpot && turneroSpot.classList.contains('show'));
+    if (!turneroSigue) {
+      document.body.classList.remove('tv-spotlight-active');
+    }
   }, 320);
 }
 
-function programarSpotlight(intervalMs, durationMs) {
+function programarSpotlight(intervalMs, durationMs, pausaListaMs) {
   const baseInterval = Math.max(10000, parseInt(intervalMs || 45000, 10) || 45000);
   const baseDuration = Math.max(3000, parseInt(durationMs || 9000, 10) || 9000);
+  const basePausa = Math.max(3500, parseInt(pausaListaMs || 6000, 10) || 6000);
+  spotlightPausaListaMs = basePausa;
 
   const disparar = () => {
     spotlightVideoActive = false;
@@ -1966,12 +2253,12 @@ function programarSpotlight(intervalMs, durationMs) {
         spotlightVideoActive = false;
         ocultarSpotlight();
         if (spotlightNextTimeout) clearTimeout(spotlightNextTimeout);
-        spotlightNextTimeout = setTimeout(disparar, 1500);
+        spotlightNextTimeout = setTimeout(disparar, basePausa);
       }, 300000);
     } else {
-      // Productos: tiempos exactos, sin aleatorización
+      // Productos: mostrar spotlight, luego una pausa minima de lista antes del siguiente.
       spotlightHideTimeout = setTimeout(ocultarSpotlight, baseDuration);
-      spotlightNextTimeout = setTimeout(disparar, baseInterval);
+      spotlightNextTimeout = setTimeout(disparar, Math.max(baseInterval, baseDuration + basePausa));
     }
   };
 
@@ -2107,9 +2394,9 @@ function _firmarPrecios(data) {
         hash = _hashUpdate(hash, p.nombre || '');
         hash = _hashUpdate(hash, p.precio || 0);
         hash = _hashUpdate(hash, p.precio_anterior || 0);
-        hash = _hashUpdate(hash, p.en_tv ? 1 : 0);
-        hash = _hashUpdate(hash, p.oferta ? 1 : 0);
-        hash = _hashUpdate(hash, p.destacado ? 1 : 0);
+        hash = _hashUpdate(hash, flagActiva(p.en_tv) ? 1 : 0);
+        hash = _hashUpdate(hash, flagActiva(p.oferta) ? 1 : 0);
+        hash = _hashUpdate(hash, flagActiva(p.destacado) ? 1 : 0);
       }
     }
 
@@ -2178,6 +2465,302 @@ document.addEventListener('visibilitychange', () => {
 });
 
 cargarPrecios();
+
+/* ─── Turnero integrado (lista + llamados) ───────────────────────── */
+(function initTurneroEnLista() {
+  if (!TV_TURNERO_EN_LISTA) return;
+
+  const widget = document.getElementById('tvTurneroWidget');
+  const widgetList = document.getElementById('tvTurneroWidgetList');
+  const spot = document.getElementById('tvTurneroSpotlight');
+  const spotNum = document.getElementById('tvTurneroSpotNum');
+  const spotBal = document.getElementById('tvTurneroSpotBalanza');
+  if (!spot || !spotNum || !spotBal) return;
+
+  if (TV_TURNERO_WIDGET && widget) {
+    widget.classList.add('show');
+  }
+
+  let refreshMs = 2000;
+  let sonidoActivo = true;
+  let sonidoTipo = 'triple';
+  let spotlightMs = Math.max(2500, Math.min(12000, Number(TV_TURNERO_SPOTLIGHT_MS) || 6000));
+  let ultimoEventoGlobal = 0;
+  let ultimoLlamadoId = 0;
+  let ultimoSpotlightLlamadoId = 0;
+  let audioCtx = null;
+  let turneroSpotTimeout = null;
+  let turneroSpotUntilMs = 0;
+  let pollTimer = null;
+  let pageBuildServidor = String(TV_PAGE_BUILD || '');
+
+  function ensureAudio() {
+    try {
+      if (!audioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (Ctx) audioCtx = new Ctx();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+      if (audioCtx) {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        gain.gain.value = 0.0001;
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.01);
+      }
+    } catch (e) {}
+  }
+
+  function playTone(freq, start, dur, type, vol) {
+    if (!audioCtx) return;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type || 'sine';
+    osc.frequency.value = freq;
+    const peak = Math.max(0.05, Math.min(0.95, vol || 0.75));
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(peak, start + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(start);
+    osc.stop(start + dur + 0.02);
+  }
+
+  function playTurneroSound() {
+    if (!sonidoActivo) return;
+    ensureAudio();
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+    if (sonidoTipo === 'ding') {
+      playTone(988, now, 0.5, 'sine', 0.85);
+      playTone(1318, now + 0.1, 0.55, 'sine', 0.75);
+      playTone(988, now, 0.45, 'triangle', 0.45);
+    } else if (sonidoTipo === 'campana') {
+      playTone(523, now, 0.75, 'triangle', 0.8);
+      playTone(659, now + 0.08, 0.75, 'triangle', 0.7);
+      playTone(784, now + 0.16, 0.9, 'sine', 0.65);
+      playTone(1046, now + 0.2, 0.7, 'sine', 0.4);
+    } else if (sonidoTipo === 'beep') {
+      playTone(880, now, 0.28, 'square', 0.55);
+      playTone(880, now + 0.35, 0.28, 'square', 0.55);
+      playTone(880, now, 0.28, 'sine', 0.4);
+      playTone(880, now + 0.35, 0.28, 'sine', 0.4);
+    } else {
+      playTone(880, now, 0.38, 'sine', 0.85);
+      playTone(1109, now + 0.16, 0.38, 'sine', 0.85);
+      playTone(1319, now + 0.32, 0.45, 'sine', 0.9);
+      playTone(880, now, 0.35, 'triangle', 0.45);
+      playTone(1109, now + 0.16, 0.35, 'triangle', 0.45);
+      playTone(1319, now + 0.32, 0.4, 'triangle', 0.5);
+    }
+  }
+
+  function renderUltimos(ultimos) {
+    if (!TV_TURNERO_WIDGET || !widgetList) return;
+    const items = Array.isArray(ultimos) ? ultimos.slice(0, 3) : [];
+    if (!items.length) {
+      widgetList.innerHTML = '<div class="tv-turnero-widget-empty">Sin llamados aún</div>';
+      return;
+    }
+    widgetList.innerHTML = items.map((it) => {
+      const num = it.numero != null ? it.numero : '—';
+      const nombre = it.nombre || ('Balanza ' + (it.ventanilla || ''));
+      const hora = it.created_at ? String(it.created_at).slice(11, 16) : '';
+      return `<div class="tv-turnero-widget-item">
+        <div class="num">${num}</div>
+        <div class="meta">${nombre}${hora ? `<small>${hora}</small>` : ''}</div>
+      </div>`;
+    }).join('');
+  }
+
+  function forzarOcultarSpotlightProducto() {
+    const wrap = document.getElementById('tvSpotlight');
+    if (wrap) {
+      wrap.classList.remove('show', 'is-hiding', 'is-offer', 'is-destacado', 'is-long-name', 'is-very-long-name', 'is-long-price', 'is-very-long-price', 'is-text-heavy', 'is-media-only', 'is-no-media', 'is-product');
+    }
+    if (typeof spotlightHideTimeout !== 'undefined' && spotlightHideTimeout) {
+      clearTimeout(spotlightHideTimeout);
+      spotlightHideTimeout = null;
+    }
+    if (typeof spotlightNextTimeout !== 'undefined' && spotlightNextTimeout) {
+      clearTimeout(spotlightNextTimeout);
+      spotlightNextTimeout = null;
+    }
+    spotlightVideoActive = false;
+  }
+
+  function restaurarListaVisible() {
+    // Fuerza restauración por si un CSS viejo (cache Android) dejó visibility:hidden.
+    const nodos = [
+      document.getElementById('tvListContainer'),
+      document.querySelector('.tv-header'),
+      document.querySelector('.tv-footer'),
+      document.getElementById('tvMarquee'),
+      document.querySelector('.tv-body'),
+    ];
+    nodos.forEach((el) => {
+      if (!el) return;
+      el.style.visibility = 'visible';
+      el.style.opacity = '1';
+      if (el.id === 'tvListContainer' || el.classList.contains('tv-body')) {
+        el.style.display = '';
+      }
+    });
+    document.body.classList.remove('tv-spotlight-active');
+  }
+
+  function limpiarSpotlightHuerfano() {
+    const prod = document.getElementById('tvSpotlight');
+    const prodOn = !!(prod && prod.classList.contains('show'));
+    const turneroOn = spot.classList.contains('show');
+    if (!prodOn && !turneroOn) {
+      restaurarListaVisible();
+    }
+    if (!turneroOn && turneroSpotUntilMs) {
+      turneroSpotUntilMs = 0;
+    }
+  }
+
+  function ocultarTurneroSpotlight(reanudarProductos) {
+    spot.classList.remove('show');
+    try { spot.style.display = 'none'; } catch (e) {}
+    turneroSpotUntilMs = 0;
+    if (turneroSpotTimeout) {
+      clearTimeout(turneroSpotTimeout);
+      turneroSpotTimeout = null;
+    }
+    restaurarListaVisible();
+
+    // Primero dejar la lista de precios visible; las promos vuelven después.
+    if (reanudarProductos && typeof spotlightDisparadorFn === 'function' && Array.isArray(spotlightMixedPool) && spotlightMixedPool.length) {
+      if (typeof spotlightNextTimeout !== 'undefined' && spotlightNextTimeout) {
+        clearTimeout(spotlightNextTimeout);
+      }
+      const esperaLista = Math.max(8000, Number(spotlightPausaListaMs) || 6000);
+      spotlightNextTimeout = setTimeout(() => {
+        if (spot.classList.contains('show')) return;
+        restaurarListaVisible();
+        try { spotlightDisparadorFn(); } catch (e) {}
+      }, esperaLista);
+    }
+  }
+
+  function asegurarTurneroSpotlightExpirado() {
+    limpiarSpotlightHuerfano();
+    if (!spot.classList.contains('show')) {
+      return;
+    }
+    if (!turneroSpotUntilMs) {
+      turneroSpotUntilMs = Date.now() + Math.max(2500, Math.min(12000, spotlightMs || 6000));
+    }
+    if (Date.now() >= turneroSpotUntilMs) {
+      ocultarTurneroSpotlight(true);
+    }
+  }
+
+  function mostrarTurneroSpotlight(numero, nombreBalanza) {
+    forzarOcultarSpotlightProducto();
+
+    const dur = Math.max(2500, Math.min(12000, Number(spotlightMs) || 6000));
+    turneroSpotUntilMs = Date.now() + dur;
+
+    spotNum.textContent = String(numero != null ? numero : '—');
+    spotBal.textContent = nombreBalanza || 'Balanza';
+    try { spot.style.display = 'flex'; } catch (e) {}
+    spot.classList.add('show');
+    document.body.classList.add('tv-spotlight-active');
+    playTurneroSound();
+
+    if (turneroSpotTimeout) clearTimeout(turneroSpotTimeout);
+    turneroSpotTimeout = setTimeout(() => {
+      ocultarTurneroSpotlight(true);
+    }, dur);
+  }
+
+  async function pollTurnero() {
+    asegurarTurneroSpotlightExpirado();
+    try {
+      const url = `${API_LP}?action=turnero_estado&_=${Date.now()}`;
+      const res = await fetch(url, { cache: 'no-store' });
+      const json = await res.json();
+      if (!json.success || !json.data) return;
+
+      const data = json.data;
+      const cfg = data.config || {};
+      const settings = data.settings || {};
+
+      // Soft-reload solo si el build del servidor es mas nuevo y estable.
+      if (settings.tv_page_build) {
+        const buildSrv = String(settings.tv_page_build);
+        if (!pageBuildServidor) {
+          pageBuildServidor = buildSrv;
+        } else if (buildSrv && pageBuildServidor && buildSrv !== pageBuildServidor) {
+          // Evitar loops: una sola recarga por sesion.
+          pageBuildServidor = buildSrv;
+          try {
+            if (!window.__tvBuildReloaded) {
+              window.__tvBuildReloaded = true;
+              location.reload();
+            }
+          } catch (e) {}
+          return;
+        }
+      }
+
+      refreshMs = Math.max(1000, parseInt(settings.turnero_refresh_ms || 2000, 10) || 2000);
+      sonidoActivo = settings.turnero_sonido_activo !== false && settings.turnero_sonido_activo !== 0 && settings.turnero_sonido_activo !== '0';
+      sonidoTipo = String(settings.turnero_sonido_tipo || 'triple').toLowerCase();
+      const spotCfg = parseInt(settings.turnero_spotlight_ms || spotlightMs, 10) || spotlightMs;
+      spotlightMs = Math.max(2500, Math.min(12000, spotCfg));
+
+      const ultimos = Array.isArray(data.ultimos) ? data.ultimos : [];
+      renderUltimos(ultimos);
+
+      const eventoGlobal = parseInt(cfg.evento_global_id || 0, 10) || 0;
+      const maxId = ultimos.reduce((m, it) => Math.max(m, parseInt(it.id || 0, 10) || 0), 0);
+
+      // Primera lectura: solo sincronizar, sin animar
+      if (ultimoEventoGlobal === 0 && ultimoLlamadoId === 0) {
+        ultimoEventoGlobal = eventoGlobal;
+        ultimoLlamadoId = maxId;
+        return;
+      }
+
+      const hayNuevo = (eventoGlobal > ultimoEventoGlobal) || (maxId > ultimoLlamadoId);
+      if (hayNuevo) {
+        ultimoEventoGlobal = Math.max(ultimoEventoGlobal, eventoGlobal);
+        ultimoLlamadoId = Math.max(ultimoLlamadoId, maxId);
+        const ult = ultimos.length ? ultimos[0] : null;
+        const ultId = ult ? (parseInt(ult.id || 0, 10) || 0) : 0;
+        if (ult && ultId !== ultimoSpotlightLlamadoId) {
+          ultimoSpotlightLlamadoId = ultId;
+          mostrarTurneroSpotlight(ult.numero, ult.nombre || ('Balanza ' + ult.ventanilla));
+        }
+      }
+    } catch (e) {
+      // silencioso
+    } finally {
+      asegurarTurneroSpotlightExpirado();
+    }
+  }
+
+  document.addEventListener('click', ensureAudio, { once: true });
+  document.addEventListener('keydown', ensureAudio, { once: true });
+  document.addEventListener('touchstart', ensureAudio, { once: true });
+  ensureAudio();
+
+  pollTurnero();
+  // Watchdog por reloj: en WebView Android setTimeout a veces no dispara.
+  setInterval(asegurarTurneroSpotlightExpirado, 400);
+  pollTimer = setInterval(() => {
+    if (document.visibilityState !== 'hidden') pollTurnero();
+  }, 2000);
+})();
 </script>
 
 <?php include('inc/footer.php'); ?>

@@ -1,6 +1,6 @@
 <IfModule mod_rewrite.c>
     RewriteEngine On
-    RewriteBase /sistemaxpollo/balmanz/
+    RewriteBase /balmanz/
     
     # Permitir archivos y carpetas existentes
     RewriteCond %{REQUEST_FILENAME} !-f

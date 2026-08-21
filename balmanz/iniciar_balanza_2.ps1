@@ -7,7 +7,7 @@ param(
     [string]$Parity = "none",
     [string]$StopBits = "1",
     [string]$Protocol = "",
-    [string]$PesoDivisor = "10",
+    [string]$PesoDivisor = "",
     [switch]$PreferExe
 )
 
@@ -64,6 +64,17 @@ function Stop-B2Processes {
 $config = Read-LocalConfig
 if ($null -ne $config) {
     try {
+        if ($config.PSObject.Properties.Name -contains 'balanza_2_habilitada') {
+            $cfgB2Enabled = [string]$config.balanza_2_habilitada
+            $b2Enabled = $cfgB2Enabled -in @('1', 'true', 'on', 'si', 'yes', 'True', 'TRUE')
+            if (-not $b2Enabled) {
+                Write-LauncherLog 'B2 deshabilitada en config_servidor.local.json (balanza_2_habilitada=0). No se inicia daemon.'
+                exit 0
+            }
+        }
+    } catch {}
+
+    try {
         $cfgPuerto = [string]$config.balanza_puerto_secundario
         if (-not [string]::IsNullOrWhiteSpace($cfgPuerto)) {
             $Puerto = $cfgPuerto.Trim().ToUpperInvariant()
@@ -111,6 +122,14 @@ if ($null -ne $config) {
             if (-not [string]::IsNullOrWhiteSpace($cfgDiv)) { $PesoDivisor = $cfgDiv.Trim() }
         }
     } catch {}
+}
+
+if ([string]::IsNullOrWhiteSpace($PesoDivisor)) {
+    if (([string]$Protocol).Trim().ToUpperInvariant() -eq 'SYSTEL_CHROMA') {
+        $PesoDivisor = '1000'
+    } else {
+        $PesoDivisor = '10'
+    }
 }
 
 Write-LauncherLog "Inicio B$Numero | Puerto=$Puerto | Baud=$Baudrate | Frame=${DataBits}${Parity}${StopBits} | Protocolo=$Protocol | Divisor=$PesoDivisor"

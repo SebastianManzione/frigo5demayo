@@ -18,7 +18,7 @@
 <!-- jQuery -->
 <script src="plugins/jquery/jquery.min.js"></script>
 <!-- jQuery UI 1.11.4 -->
-  <script src="https://code.jquery.com/ui/1.13.2/jquery-ui.js"></script>
+  <script src="plugins/jquery-ui/jquery-ui.min.js"></script>
 <!-- Resolve conflict in jQuery UI tooltip with Bootstrap tooltip -->
 
 <!-- Bootstrap 4 -->
@@ -26,7 +26,7 @@
 <!-- ChartJS -->
 <script src="./plugins/datatables/jquery.dataTables.js"></script>
 <script src="./plugins/datatables-bs4/js/dataTables.bootstrap4.js"></script>
-<script src="https://cdn.datatables.net/rowgroup/1.1.2/js/dataTables.rowGroup.min.js"></script>
+<script src="plugins/datatables-rowgroup/js/dataTables.rowGroup.min.js"></script>
 <script src="plugins/chart.js/Chart.min.js"></script>
 <!-- Sparkline -->
 <script src="plugins/sparklines/sparkline.js"></script>

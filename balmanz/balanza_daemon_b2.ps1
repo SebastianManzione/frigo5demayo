@@ -7,8 +7,8 @@ param(
     [string]$Parity = "none",
     [string]$StopBits = "1",
     [string]$Protocol = "",
-    [double]$PesoDivisor = 10,
-    [int]$IntervalMs = 80
+    [double]$PesoDivisor = 0,
+    [int]$IntervalMs = 50
 )
 
 $ErrorActionPreference = 'Stop'
@@ -17,6 +17,8 @@ $cacheFile = Join-Path $scriptDir ("tmp_peso_cache_b{0}.json" -f $Numero)
 $logFile = Join-Path $scriptDir ("tmp_balanza_daemon_b{0}.log" -f $Numero)
 $mutex = $null
 $mutexAcquired = $false
+# Tope de peso aceptado (antes 60 kg). Ajustar si la balanza tiene otra capacidad.
+$script:MaxPesoKg = 300.0
 
 function Write-Log([string]$msg) {
     $ts = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
@@ -59,10 +61,32 @@ function Resolve-Protocol([string]$currentProtocol, [int]$numero, [string]$scrip
     return 'CUORA_MAX'
 }
 
+function Resolve-PesoDivisor([double]$currentDivisor, [string]$protocol) {
+    if ($currentDivisor -gt 0) {
+        return $currentDivisor
+    }
+
+    $p = ([string]$protocol).Trim().ToUpperInvariant()
+    if ($p -eq 'SYSTEL_CHROMA') {
+        return 1000.0
+    }
+
+    if ($p -eq 'SYSTEL_NEXA') {
+        return 10.0
+    }
+
+    return 10.0
+}
+
 function Get-RequestFrames([string]$protocol) {
     $p = ([string]$protocol).Trim().ToUpperInvariant()
     switch ($p) {
         'SYSTEL_NEXA' {
+            return @(
+                [byte[]](0x05)
+            )
+        }
+        'SYSTEL_CHROMA' {
             return @(
                 [byte[]](0x05)
             )
@@ -112,6 +136,39 @@ function Try-DecodeBcdByte([int]$byteVal) {
     return ($hi * 10 + $lo)
 }
 
+function Get-StxAsciiOccupied([byte[]]$bytes) {
+    $occupied = New-Object bool[] 0
+    if (-not $bytes -or $bytes.Length -lt 9) { return $occupied }
+
+    $occupied = New-Object bool[] $bytes.Length
+    for ($i = 0; $i -le ($bytes.Length - 9); $i++) {
+        if ([int]$bytes[$i] -ne 0x02) { continue }
+        if ([int]$bytes[$i + 7] -ne 0x03) { continue }
+
+        $allDigits = $true
+        for ($j = 1; $j -le 6; $j++) {
+            $b = [int]$bytes[$i + $j]
+            if ($b -lt 48 -or $b -gt 57) {
+                $allDigits = $false
+                break
+            }
+        }
+        if (-not $allDigits) { continue }
+
+        for ($k = $i; $k -le ($i + 8); $k++) {
+            $occupied[$k] = $true
+        }
+    }
+
+    return $occupied
+}
+
+function Test-ByteOccupied([bool[]]$occupied, [int]$index) {
+    if (-not $occupied -or $occupied.Length -eq 0) { return $false }
+    if ($index -lt 0 -or $index -ge $occupied.Length) { return $false }
+    return [bool]$occupied[$index]
+}
+
 function Try-ParseTriplet([byte[]]$triplet, [double]$divisor, [int]$numero) {
     if (-not $triplet -or $triplet.Length -ne 3) { return $null }
 
@@ -135,7 +192,7 @@ function Try-ParseTriplet([byte[]]$triplet, [double]$divisor, [int]$numero) {
             $bcdVal = [double]($hiN * 10 + $loN)
             $divBcd = if ($divisor -gt 0) { $divisor } else { 10.0 }
             $kgBcd = [math]::Round($bcdVal / $divBcd, 3)
-            if ($kgBcd -ge 0 -and $kgBcd -le 60) {
+            if ($kgBcd -ge 0 -and $kgBcd -le $script:MaxPesoKg) {
                 $estBcd = (([int]$triplet[0] -band 0x80) -eq 0)
                 return [ordered]@{
                     peso_kg = $kgBcd
@@ -153,7 +210,7 @@ function Try-ParseTriplet([byte[]]$triplet, [double]$divisor, [int]$numero) {
         if ($null -ne $bcdValMid) {
             $divFf = if ($divisor -gt 0) { $divisor } else { 10.0 }
             $kgFf = [math]::Round(([double]$bcdValMid) / $divFf, 3)
-            if ($kgFf -ge 0 -and $kgFf -le 60) {
+            if ($kgFf -ge 0 -and $kgFf -le $script:MaxPesoKg) {
                 $estFf = (([int]$triplet[0] -band 0x80) -eq 0)
                 return [ordered]@{
                     peso_kg = $kgFf
@@ -171,6 +228,7 @@ function Try-ParseTriplet([byte[]]$triplet, [double]$divisor, [int]$numero) {
 function Try-ParseSystelNexaFrame([byte[]]$bytes, [double]$divisor, [int]$numero) {
     if (-not $bytes -or $bytes.Length -lt 9) { return $null }
 
+    $lastPayload = $null
     for ($i = 0; $i -le ($bytes.Length - 9); $i++) {
         if ([int]$bytes[$i] -ne 0x02) { continue }
         if ([int]$bytes[$i + 7] -ne 0x03) { continue }
@@ -194,17 +252,178 @@ function Try-ParseSystelNexaFrame([byte[]]$bytes, [double]$divisor, [int]$numero
 
         $divSystel = if ($divisor -gt 0) { $divisor } else { 10.0 }
         $pesoKg = [math]::Round($pesoRaw / $divSystel, 3)
-        if ($pesoKg -lt 0 -or $pesoKg -gt 60) { continue }
+        if ($pesoKg -lt 0 -or $pesoKg -gt $script:MaxPesoKg) { continue }
 
-        return [ordered]@{
+        $lastPayload = [ordered]@{
             peso_kg = $pesoKg
             peso_neto_kg = $pesoKg
-            estable = $true
+            estable = $false
             balanza_numero = $numero
+            variant = 'stx-ascii'
         }
     }
 
-    return $null
+    return $lastPayload
+}
+
+function Try-ParseTriplets([byte[]]$bytes, [double]$divisor, [int]$numero, [bool[]]$occupied = $null) {
+    if (-not $bytes -or $bytes.Length -lt 3) { return $null }
+
+    $lastTripletPayload = $null
+    for ($i = 0; $i -le ($bytes.Length - 3); $i++) {
+        if (Test-ByteOccupied -occupied $occupied -index $i) { continue }
+        if (Test-ByteOccupied -occupied $occupied -index ($i + 1)) { continue }
+        if (Test-ByteOccupied -occupied $occupied -index ($i + 2)) { continue }
+
+        $cand = [byte[]]@($bytes[$i], $bytes[$i + 1], $bytes[$i + 2])
+        $parsedTriplet = Try-ParseTriplet -triplet $cand -divisor $divisor -numero $numero
+        if ($null -ne $parsedTriplet) {
+            $lastTripletPayload = $parsedTriplet
+        }
+    }
+
+    return $lastTripletPayload
+}
+
+function Try-ParseNexaPayload([byte[]]$bytes, [double]$divisor, [int]$numero) {
+    if (-not $bytes -or $bytes.Length -lt 3) { return $null }
+
+    $occupied = Get-StxAsciiOccupied -bytes $bytes
+    $parsedStx = Try-ParseSystelNexaFrame -bytes $bytes -divisor $divisor -numero $numero
+    if ($null -ne $parsedStx -and [double]$parsedStx.peso_kg -gt 0.0005) {
+        return $parsedStx
+    }
+
+    $parsedTriplet = Try-ParseTriplets -bytes $bytes -divisor $divisor -numero $numero -occupied $occupied
+    if ($null -ne $parsedTriplet -and [double]$parsedTriplet.peso_kg -gt 0.0005) {
+        return $parsedTriplet
+    }
+
+    if ($null -ne $parsedStx) {
+        return $parsedStx
+    }
+
+    return $parsedTriplet
+}
+
+function New-NexaStabilityState {
+    return [ordered]@{
+        History = New-Object System.Collections.Generic.List[double]
+        StableLock = $false
+        LastStableKg = $null
+        LastStableDisplay = $null
+        OutlierCount = 0
+    }
+}
+
+function Filter-NexaStability($parsed, $state) {
+    if ($null -eq $parsed) { return $null, $state }
+
+    if ($null -eq $state -or -not $state.History) {
+        $state = New-NexaStabilityState
+    }
+
+    $kg = [double]$parsed.peso_kg
+    $hwStable = [bool]$parsed.estable
+    $history = $state.History
+    [void]$history.Add($kg)
+    while ($history.Count -gt 6) {
+        $history.RemoveAt(0)
+    }
+
+    $stableSamples = 5
+    $zeroSamples = 3
+    $tolKg = 0.020
+    $zeroTol = 0.0005
+
+    $softwareStable = $false
+    $displayKg = [math]::Round($kg, 3)
+
+    if ($kg -le $zeroTol) {
+        if ($history.Count -ge $zeroSamples) {
+            $softwareStable = $true
+            for ($zi = $history.Count - $zeroSamples; $zi -lt $history.Count; $zi++) {
+                if ([double]$history[$zi] -gt $zeroTol) {
+                    $softwareStable = $false
+                    break
+                }
+            }
+        }
+        $displayKg = 0.0
+        if ($softwareStable) {
+            $state.StableLock = $false
+            $state.LastStableKg = $null
+            $state.LastStableDisplay = $null
+            $state.OutlierCount = 0
+        }
+    } elseif ($history.Count -ge $stableSamples) {
+        $startIdx = $history.Count - $stableSamples
+        $min = [double]::MaxValue
+        $max = [double]::MinValue
+        $sum = 0.0
+        for ($hi = $startIdx; $hi -lt $history.Count; $hi++) {
+            $sample = [double]$history[$hi]
+            if ($sample -lt $min) { $min = $sample }
+            if ($sample -gt $max) { $max = $sample }
+            $sum += $sample
+        }
+        $spread = $max - $min
+        if ($spread -le $tolKg) {
+            $softwareStable = $true
+            $displayKg = [math]::Round($sum / $stableSamples, 3)
+        } elseif ($hwStable -and $spread -le ($tolKg * 2.5)) {
+            $softwareStable = $true
+            $displayKg = [math]::Round($sum / $stableSamples, 3)
+        }
+    }
+
+    # Si ya hay un peso estable "lockeado", solo lo sostenemos mientras el
+    # peso vivo esté cerca. Si el operador agrega/quita producto (delta grande),
+    # soltamos el lock y mostramos la lectura en vivo; si no, el bloque de
+    # re-lock de abajo reiniciaba OutlierCount y el primer peso quedaba congelado.
+    $holdingLock = $false
+    if ($state.StableLock -and $null -ne $state.LastStableKg -and $kg -gt $zeroTol) {
+        $deltaLock = [math]::Abs($kg - [double]$state.LastStableKg)
+        if ($deltaLock -le ($tolKg * 2)) {
+            $softwareStable = $true
+            $displayKg = [double]$state.LastStableDisplay
+            $state.OutlierCount = 0
+            $holdingLock = $true
+        } else {
+            $state.OutlierCount = [int]$state.OutlierCount + 1
+            if ($state.OutlierCount -ge 2) {
+                $state.StableLock = $false
+                $state.LastStableKg = $null
+                $state.LastStableDisplay = $null
+                $state.OutlierCount = 0
+            } else {
+                # Primer outlier: ya mostrar peso vivo (inestable), sin resetear el contador
+                $softwareStable = $false
+                $displayKg = [math]::Round($kg, 3)
+                $holdingLock = $true
+            }
+        }
+    }
+
+    # Solo lockear cuando hay estabilidad nueva del historial vivo (no al sostener el lock anterior)
+    if ($softwareStable -and $displayKg -gt $zeroTol -and -not $holdingLock) {
+        $state.StableLock = $true
+        $state.LastStableKg = $displayKg
+        $state.LastStableDisplay = $displayKg
+        $state.OutlierCount = 0
+    }
+
+    $out = [ordered]@{
+        peso_kg = $displayKg
+        peso_neto_kg = $displayKg
+        estable = $softwareStable
+        balanza_numero = $parsed.balanza_numero
+    }
+    if ($parsed.PSObject.Properties.Name -contains 'variant') {
+        $out.variant = $parsed.variant
+    }
+
+    return $out, $state
 }
 
 function Try-ParsePayload([byte[]]$bytes, [double]$divisor, [int]$numero, [string]$protocol = '') {
@@ -212,21 +431,38 @@ function Try-ParsePayload([byte[]]$bytes, [double]$divisor, [int]$numero, [strin
 
     $protocolNorm = ([string]$protocol).Trim().ToUpperInvariant()
     if ($protocolNorm -eq 'SYSTEL_NEXA') {
+        return Try-ParseNexaPayload -bytes $bytes -divisor $divisor -numero $numero
+    }
+
+    if ($protocolNorm -eq 'SYSTEL_CHROMA') {
         $parsedSystel = Try-ParseSystelNexaFrame -bytes $bytes -divisor $divisor -numero $numero
         if ($null -ne $parsedSystel) {
             return $parsedSystel
         }
     }
 
+    $parsedTripletGeneric = Try-ParseTriplets -bytes $bytes -divisor $divisor -numero $numero
+    if ($null -ne $parsedTripletGeneric) {
+        return $parsedTripletGeneric
+    }
+
+    if ($protocolNorm -in @('SYSTEL_NEXA', 'SYSTEL_CHROMA')) {
+        return $null
+    }
+
     # Caso frecuente en B2: llegan varias tripletas concatenadas (ej: E4qE4q).
-    # Buscar por ventanas de 3 bytes y devolver la primera decodificación válida.
+    # (ruta legacy para otros protocolos)
     if ($bytes.Length -gt 3) {
+        $lastTripletPayload = $null
         for ($i = 0; $i -le ($bytes.Length - 3); $i++) {
             $cand = [byte[]]@($bytes[$i], $bytes[$i + 1], $bytes[$i + 2])
             $parsedTriplet = Try-ParseTriplet -triplet $cand -divisor $divisor -numero $numero
             if ($null -ne $parsedTriplet) {
-                return $parsedTriplet
+                $lastTripletPayload = $parsedTriplet
             }
+        }
+        if ($null -ne $lastTripletPayload) {
+            return $lastTripletPayload
         }
     }
 
@@ -246,7 +482,7 @@ function Try-ParsePayload([byte[]]$bytes, [double]$divisor, [int]$numero, [strin
             if ([int]::TryParse($pesoStrSimple, [ref]$pesoSimple)) {
                 if ($divisor -le 0) { $divisor = 1000 }
                 $kgSimple = [math]::Round($pesoSimple / $divisor, 3)
-                if ($kgSimple -ge 0 -and $kgSimple -le 60) {
+                if ($kgSimple -ge 0 -and $kgSimple -le $script:MaxPesoKg) {
                     return [ordered]@{
                         peso_kg = $kgSimple
                         peso_neto_kg = $kgSimple
@@ -268,8 +504,8 @@ function Try-ParsePayload([byte[]]$bytes, [double]$divisor, [int]$numero, [strin
         $candLe = [math]::Round($raw16le / $divisor, 3)
 
         $pesoCand = $null
-        if ($candBe -ge 0 -and $candBe -le 60) { $pesoCand = $candBe }
-        if (($null -eq $pesoCand) -and ($candLe -ge 0 -and $candLe -le 60)) { $pesoCand = $candLe }
+        if ($candBe -ge 0 -and $candBe -le $script:MaxPesoKg) { $pesoCand = $candBe }
+        if (($null -eq $pesoCand) -and ($candLe -ge 0 -and $candLe -le $script:MaxPesoKg)) { $pesoCand = $candLe }
 
         if ($null -ne $pesoCand) {
             $stableByte = [int]$bytes[0]
@@ -316,7 +552,7 @@ function Try-ParsePayload([byte[]]$bytes, [double]$divisor, [int]$numero, [strin
             $numTxt = $mDec.Groups[1].Value.Replace(',', '.')
             $val = 0.0
             if ([double]::TryParse($numTxt, [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$val)) {
-                if ($val -ge 0 -and $val -le 60) {
+                if ($val -ge 0 -and $val -le $script:MaxPesoKg) {
                     return [ordered]@{
                         peso_kg = [math]::Round($val, 3)
                         peso_neto_kg = [math]::Round($val, 3)
@@ -337,7 +573,7 @@ function Try-ParsePayload([byte[]]$bytes, [double]$divisor, [int]$numero, [strin
                 $candidatos += [math]::Round($raw / 100.0, 3)
                 $candidatos += [math]::Round($raw / 10.0, 3)
                 foreach ($c in $candidatos) {
-                    if ($c -ge 0 -and $c -le 60) {
+                    if ($c -ge 0 -and $c -le $script:MaxPesoKg) {
                         return [ordered]@{
                             peso_kg = $c
                             peso_neto_kg = $c
@@ -404,7 +640,7 @@ function Try-ParsePayload([byte[]]$bytes, [double]$divisor, [int]$numero, [strin
     $taraKg = [math]::Round($taraGr / $divisor, 3)
     $neto = [math]::Round($pesoKg - $taraKg, 3)
 
-    if ($pesoKg -lt 0 -or $neto -lt 0 -or $pesoKg -gt 60 -or $neto -gt 60) { return $null }
+    if ($pesoKg -lt 0 -or $neto -lt 0 -or $pesoKg -gt $script:MaxPesoKg -or $neto -gt $script:MaxPesoKg) { return $null }
 
     return [ordered]@{
         peso_kg = $pesoKg
@@ -415,8 +651,15 @@ function Try-ParsePayload([byte[]]$bytes, [double]$divisor, [int]$numero, [strin
 }
 
 $resolvedProtocol = Resolve-Protocol -currentProtocol $Protocol -numero $Numero -scriptDir $scriptDir
+$PesoDivisor = Resolve-PesoDivisor -currentDivisor $PesoDivisor -protocol $resolvedProtocol
 $requestFrames = Get-RequestFrames -protocol $resolvedProtocol
 $bits = if ($DataBits -eq 7) { 7 } else { 8 }
+$isSystelProtocol = ($resolvedProtocol -in @('SYSTEL_NEXA', 'SYSTEL_CHROMA'))
+$isSystelNexa = ($resolvedProtocol -eq 'SYSTEL_NEXA')
+$loopIntervalMs = if ($isSystelNexa) { 100 } elseif ($isSystelProtocol) { 50 } else { $IntervalMs }
+$readLoops = if ($isSystelNexa) { 4 } elseif ($isSystelProtocol) { 5 } else { 3 }
+$readPauseMs = if ($isSystelNexa) { 8 } elseif ($isSystelProtocol) { 2 } else { 5 }
+$waitAfterTxMs = if ($isSystelNexa) { 35 } elseif ($isSystelProtocol) { 8 } else { 25 }
 
 $profiles = New-Object System.Collections.ArrayList
 
@@ -442,10 +685,10 @@ Add-Profile -bitsP 8 -parityP 'even' -stopP '1'
 
 $profileIndex = 0
 
-function Read-AvailableBytes([System.IO.Ports.SerialPort]$port) {
+function Read-AvailableBytes([System.IO.Ports.SerialPort]$port, [int]$maxLoops = 3, [int]$pauseMs = 5) {
     $acc = @()
     $loops = 0
-    while ($loops -lt 3) {
+    while ($loops -lt $maxLoops) {
         $loops++
         $toRead = 0
         try { $toRead = $port.BytesToRead } catch { $toRead = 0 }
@@ -455,7 +698,9 @@ function Read-AvailableBytes([System.IO.Ports.SerialPort]$port) {
             if ($read -gt 0) {
                 $acc += $buf[0..($read - 1)]
             }
-            Start-Sleep -Milliseconds 5
+            if ($pauseMs -gt 0) {
+                Start-Sleep -Milliseconds $pauseMs
+            }
         } else {
             break
         }
@@ -463,7 +708,7 @@ function Read-AvailableBytes([System.IO.Ports.SerialPort]$port) {
     return ,$acc
 }
 
-Write-Log "BalanzaDaemonPS iniciando | Puerto: $Puerto | Baud: $Baudrate | FrameInicial: ${bits}${Parity}${StopBits} | Protocolo: $resolvedProtocol | Divisor: $PesoDivisor"
+Write-Log "BalanzaDaemonPS iniciando | Puerto: $Puerto | Baud: $Baudrate | FrameInicial: ${bits}${Parity}${StopBits} | Protocolo: $resolvedProtocol | Divisor: $PesoDivisor | LoopMs: $loopIntervalMs"
 
 try {
     $mutexName = "BalmanzBalanzaDaemonB$Numero"
@@ -504,6 +749,7 @@ while ($true) {
         Write-Log "Puerto $Puerto abierto OK - leyendo... | Frame activo: ${activeBits}${activeParity}${activeStop}"
         $sinParseConsecutivos = 0
         $errorTriplets = 0
+        $nexaState = New-NexaStabilityState
 
         while ($true) {
             $start = Get-Date
@@ -511,17 +757,31 @@ while ($true) {
             $bytes = @()
             $payload = $null
 
-            foreach ($requestFrame in $requestFrames) {
-                if ($requestFrame -and $requestFrame.Length -gt 0) {
-                    [void]$port.Write($requestFrame, 0, $requestFrame.Length)
-                    Start-Sleep -Milliseconds 25
-                }
-
-                $bytes = Read-AvailableBytes -port $port
+            if ($isSystelNexa) {
+                try { $port.DiscardInBuffer() } catch {}
+                [void]$port.Write([byte[]](0x05), 0, 1)
+                Start-Sleep -Milliseconds $waitAfterTxMs
+                $bytes = Read-AvailableBytes -port $port -maxLoops $readLoops -pauseMs $readPauseMs
                 if ($bytes.Count -gt 0) {
-                    $payload = Try-ParsePayload -bytes ([byte[]]$bytes) -divisor $PesoDivisor -numero $Numero -protocol $resolvedProtocol
-                    if ($null -ne $payload) {
-                        break
+                    $parsed = Try-ParseNexaPayload -bytes ([byte[]]$bytes) -divisor $PesoDivisor -numero $Numero
+                    $stabilized = $null
+                    $stabilized, $nexaState = Filter-NexaStability -parsed $parsed -state $nexaState
+                    $payload = $stabilized
+                }
+            } else {
+                foreach ($requestFrame in $requestFrames) {
+                    if ($requestFrame -and $requestFrame.Length -gt 0) {
+                        [void]$port.Write($requestFrame, 0, $requestFrame.Length)
+                        Start-Sleep -Milliseconds $waitAfterTxMs
+                    }
+
+                    $bytes = Read-AvailableBytes -port $port -maxLoops $readLoops -pauseMs $readPauseMs
+                    if ($bytes.Count -gt 0) {
+                        $parsed = Try-ParsePayload -bytes ([byte[]]$bytes) -divisor $PesoDivisor -numero $Numero -protocol $resolvedProtocol
+                        if ($null -ne $parsed) {
+                            $payload = $parsed
+                            break
+                        }
                     }
                 }
             }
@@ -532,10 +792,8 @@ while ($true) {
                     timestamp_ms = [int64]([DateTimeOffset]::Now.ToUnixTimeMilliseconds())
                     payload = $payload
                 }
-                $tmp = "$cacheFile.tmp"
                 $json = $wrapper | ConvertTo-Json -Compress
-                Set-Content -Path $tmp -Value $json -Encoding UTF8
-                Move-Item -Path $tmp -Destination $cacheFile -Force
+                [System.IO.File]::WriteAllText($cacheFile, $json, [System.Text.UTF8Encoding]::new($false))
             } else {
                 $sinParseConsecutivos++
 
@@ -555,7 +813,7 @@ while ($true) {
             }
 
             $elapsed = ((Get-Date) - $start).TotalMilliseconds
-            $sleepMs = [math]::Max(0, $IntervalMs - [int]$elapsed)
+            $sleepMs = [math]::Max(0, $loopIntervalMs - [int]$elapsed)
             if ($sleepMs -gt 0) {
                 Start-Sleep -Milliseconds $sleepMs
             }

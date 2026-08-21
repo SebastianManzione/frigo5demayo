@@ -1,5 +1,6 @@
 <?php
-$pdo = new PDO('mysql:host=localhost;dbname=frigo5demayo;charset=utf8', 'root', '');
+require_once dirname(__DIR__) . '/config_db_runtime.php';
+$pdo = frigoDbRuntimePdo();
 
 echo "=== TABLA PRODUCTOS ===\n";
 $cols = $pdo->query('DESCRIBE productos')->fetchAll(PDO::FETCH_ASSOC);

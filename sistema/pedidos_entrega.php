@@ -39,7 +39,31 @@ $nombreUsuario = $logueado
     ? trim((string)($_SESSION['login']['nombre'] ?? $_SESSION['login']['usuario'] ?? 'Operador'))
     : '';
 $nombreEmpresa = htmlspecialchars($config['nombre_empresa'] ?? 'Entregas', ENT_QUOTES, 'UTF-8');
-$tabletTokenJs = $modoTablet ? htmlspecialchars($tokenUrl, ENT_QUOTES, 'UTF-8') : '';
+
+// Carniceros / vendedores activos visibles en tablet de entregas
+$operadoresEntrega = [];
+try {
+    // Asegurar columna destino si falta (mismo esquema que API)
+    try {
+        $colDest = $pdo->query("SHOW COLUMNS FROM balmanz_vendedores LIKE 'destino'")->fetch();
+        if (!$colDest) {
+            $pdo->exec("ALTER TABLE balmanz_vendedores ADD COLUMN destino VARCHAR(20) NOT NULL DEFAULT 'ambos' AFTER tipo");
+        }
+    } catch (Throwable $eCol) {
+    }
+    $stOp = $pdo->query("
+        SELECT id_vendedor, codigo, nombre, COALESCE(color_hex, '#667EEA') AS color_hex
+        FROM balmanz_vendedores
+        WHERE activo = 1
+          AND COALESCE(destino, 'ambos') IN ('ambos', 'entrega')
+        ORDER BY CAST(codigo AS UNSIGNED), codigo ASC, nombre ASC
+    ");
+    if ($stOp) {
+        $operadoresEntrega = $stOp->fetchAll(PDO::FETCH_ASSOC);
+    }
+} catch (Throwable $e) {
+    $operadoresEntrega = [];
+}
 ?>
 <!DOCTYPE html>
 <html lang="es">
@@ -87,10 +111,35 @@ $tabletTokenJs = $modoTablet ? htmlspecialchars($tokenUrl, ENT_QUOTES, 'UTF-8') 
       display: inline-flex; align-items: center; gap: 6px;
     }
     .pe-btn:active { transform: scale(.98); }
-    .pe-op {
-      min-height: 48px; border-radius: 10px; border: 1px solid #475569;
-      background: #0f172a; color: #f8fafc; font-size: 1rem; font-weight: 700;
-      padding: 8px 12px; min-width: 160px;
+    .pe-ops-bar {
+      padding: 12px 16px 10px; border-bottom: 1px solid var(--line);
+      background: #0b1220;
+    }
+    .pe-ops-label {
+      font-size: .85rem; color: var(--muted); font-weight: 700;
+      text-transform: uppercase; letter-spacing: .04em; margin-bottom: 8px;
+    }
+    .pe-ops {
+      display: flex; flex-wrap: nowrap; gap: 10px; overflow-x: auto;
+      padding-bottom: 4px; -webkit-overflow-scrolling: touch;
+    }
+    .pe-op-chip {
+      flex: 0 0 auto; min-height: 56px; min-width: 120px;
+      border-radius: 14px; border: 2px solid transparent;
+      padding: 10px 14px; cursor: pointer; font-weight: 800;
+      font-size: 1.05rem; color: #fff; text-align: left;
+      box-shadow: 0 4px 12px rgba(0,0,0,.25);
+    }
+    .pe-op-chip small {
+      display: block; font-size: .75rem; font-weight: 700; opacity: .9; margin-top: 2px;
+    }
+    .pe-op-chip.selected {
+      border-color: #f8fafc;
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, .55), 0 6px 16px rgba(0,0,0,.35);
+      transform: translateY(-1px);
+    }
+    .pe-op-actual {
+      margin-top: 8px; font-size: .95rem; color: #93c5fd; font-weight: 700;
     }
     .pe-main { padding: 14px 16px 28px; flex: 1; }
     .pe-grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
@@ -145,22 +194,13 @@ $tabletTokenJs = $modoTablet ? htmlspecialchars($tokenUrl, ENT_QUOTES, 'UTF-8') 
 </head>
 <body>
 <div class="pe-wrap">
-  <?php if ($modoTablet && $nombreUsuario === ''): ?>
-  <div class="pe-warn" id="pe-warn-op">Elegí el operador que entrega (queda guardado en esta tablet)</div>
-  <?php endif; ?>
+  <div class="pe-warn" id="pe-warn-op" style="display:none;">Elegí quién entrega arriba (carnicero)</div>
   <header class="pe-top">
     <div>
       <h1>Entregas</h1>
       <div class="pe-sub"><?= $nombreEmpresa ?><?= $modoTablet ? ' · Tablet' : '' ?></div>
     </div>
     <div class="pe-kpi">
-      <?php if ($modoTablet): ?>
-      <label class="pe-sub" for="pe-operador">Quién entrega</label>
-      <input type="text" id="pe-operador" class="pe-op" placeholder="Tu nombre" maxlength="80"
-             value="<?= htmlspecialchars($nombreUsuario, ENT_QUOTES, 'UTF-8') ?>" autocomplete="name" />
-      <?php else: ?>
-      <span class="pe-sub"><?= htmlspecialchars($nombreUsuario, ENT_QUOTES, 'UTF-8') ?></span>
-      <?php endif; ?>
       <span class="pe-badge" id="pe-count">0 pendientes</span>
       <span class="pe-sub" id="pe-refresh">—</span>
       <?php if (!$modoTablet): ?>
@@ -170,6 +210,34 @@ $tabletTokenJs = $modoTablet ? htmlspecialchars($tokenUrl, ENT_QUOTES, 'UTF-8') 
       <button type="button" class="pe-btn" id="pe-btn-reload">Actualizar</button>
     </div>
   </header>
+
+  <section class="pe-ops-bar">
+    <div class="pe-ops-label">Quién entrega</div>
+    <div class="pe-ops" id="pe-ops">
+      <?php if (empty($operadoresEntrega)): ?>
+        <div class="pe-sub">No hay carniceros/vendedores activos cargados.</div>
+      <?php else: ?>
+        <?php foreach ($operadoresEntrega as $op):
+          $idOp = (int)($op['id_vendedor'] ?? 0);
+          $nomOp = trim((string)($op['nombre'] ?? ''));
+          $codOp = trim((string)($op['codigo'] ?? ''));
+          $colorOp = preg_match('/^#[0-9A-Fa-f]{6}$/', (string)($op['color_hex'] ?? '')) ? $op['color_hex'] : '#667EEA';
+          if ($nomOp === '') continue;
+        ?>
+          <button type="button" class="pe-op-chip"
+            data-id="<?= $idOp ?>"
+            data-nombre="<?= htmlspecialchars($nomOp, ENT_QUOTES, 'UTF-8') ?>"
+            data-codigo="<?= htmlspecialchars($codOp, ENT_QUOTES, 'UTF-8') ?>"
+            style="background:<?= htmlspecialchars($colorOp, ENT_QUOTES, 'UTF-8') ?>;">
+            <?= htmlspecialchars($nomOp, ENT_QUOTES, 'UTF-8') ?>
+            <?php if ($codOp !== ''): ?><small>#<?= htmlspecialchars($codOp, ENT_QUOTES, 'UTF-8') ?></small><?php endif; ?>
+          </button>
+        <?php endforeach; ?>
+      <?php endif; ?>
+    </div>
+    <div class="pe-op-actual" id="pe-op-actual">Sin seleccionar</div>
+  </section>
+
   <main class="pe-main">
     <div class="pe-grid" id="pe-grid"></div>
     <div class="pe-empty" id="pe-empty" style="display:none;">No hay pedidos listos para entregar</div>
@@ -181,35 +249,58 @@ $tabletTokenJs = $modoTablet ? htmlspecialchars($tokenUrl, ENT_QUOTES, 'UTF-8') 
 (function () {
   const API = 'ctrl/ctrl_pedidos_preparacion.php';
   const TABLET_TOKEN = <?= json_encode($modoTablet ? $tokenUrl : '', JSON_UNESCAPED_UNICODE) ?>;
-  const MODO_TABLET = <?= $modoTablet ? 'true' : 'false' ?>;
-  const LS_KEY = 'entrega_tablet_operador';
   const grid = document.getElementById('pe-grid');
   const empty = document.getElementById('pe-empty');
   const countEl = document.getElementById('pe-count');
   const refreshEl = document.getElementById('pe-refresh');
   const toast = document.getElementById('pe-toast');
-  const opInput = document.getElementById('pe-operador');
   const warnOp = document.getElementById('pe-warn-op');
+  const opActual = document.getElementById('pe-op-actual');
   let loading = false;
   let delivering = false;
+  let operador = null; // { id, nombre, codigo }
 
-  if (MODO_TABLET && opInput) {
-    const saved = localStorage.getItem(LS_KEY) || '';
-    if (saved && !opInput.value) opInput.value = saved;
-    opInput.addEventListener('change', function () {
-      const n = String(opInput.value || '').trim();
-      if (n) localStorage.setItem(LS_KEY, n);
-      if (warnOp) warnOp.style.display = n ? 'none' : '';
+  function guardarOperador(op) {
+    operador = op;
+    // Limpiar persistencia vieja (antes quedaba guardado en la tablet)
+    try { localStorage.removeItem('entrega_tablet_operador_v2'); } catch (e) {}
+    document.querySelectorAll('.pe-op-chip').forEach(function (btn) {
+      const id = parseInt(btn.getAttribute('data-id') || '0', 10) || 0;
+      const nom = String(btn.getAttribute('data-nombre') || '');
+      const sel = op && ((op.id && id === op.id) || (!op.id && nom === op.nombre));
+      btn.classList.toggle('selected', !!sel);
     });
-    opInput.addEventListener('input', function () {
-      if (warnOp) warnOp.style.display = String(opInput.value || '').trim() ? 'none' : '';
-    });
-    if (warnOp && String(opInput.value || '').trim()) warnOp.style.display = 'none';
+    if (opActual) {
+      opActual.textContent = op && op.nombre
+        ? ('Entrega: ' + op.nombre + (op.codigo ? ' · #' + op.codigo : ''))
+        : 'Sin seleccionar — elegí antes de cada entrega';
+    }
+    if (warnOp) warnOp.style.display = (op && op.nombre) ? 'none' : '';
   }
 
+  function iniciarSinOperador() {
+    // En tablet: siempre pedir quién entrega (no recordar).
+    // Con login: tampoco auto-seleccionar para forzar elección por entrega.
+    guardarOperador(null);
+    if (warnOp) warnOp.style.display = '';
+  }
+
+  document.querySelectorAll('.pe-op-chip').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      guardarOperador({
+        id: parseInt(btn.getAttribute('data-id') || '0', 10) || 0,
+        nombre: String(btn.getAttribute('data-nombre') || '').trim(),
+        codigo: String(btn.getAttribute('data-codigo') || '').trim(),
+      });
+    });
+  });
+  iniciarSinOperador();
+
   function nombreOperador() {
-    if (MODO_TABLET && opInput) return String(opInput.value || '').trim();
-    return <?= json_encode($nombreUsuario, JSON_UNESCAPED_UNICODE) ?>;
+    return (operador && operador.nombre) ? String(operador.nombre).trim() : '';
+  }
+  function idOperador() {
+    return (operador && operador.id) ? parseInt(operador.id, 10) || 0 : 0;
   }
 
   function fmtMoney(n) {
@@ -309,11 +400,10 @@ $tabletTokenJs = $modoTablet ? htmlspecialchars($tokenUrl, ENT_QUOTES, 'UTF-8') 
     if (delivering) return;
     const op = nombreOperador();
     if (!op) {
-      window.alert('Escribí el nombre de quién entrega');
-      if (opInput) opInput.focus();
+      window.alert('Elegí quién entrega arriba');
+      if (warnOp) warnOp.style.display = '';
       return;
     }
-    if (MODO_TABLET) localStorage.setItem(LS_KEY, op);
 
     const idPrep = parseInt(btn.getAttribute('data-id-prep') || '0', 10) || 0;
     const ventaId = String(btn.getAttribute('data-venta-id') || '');
@@ -329,6 +419,7 @@ $tabletTokenJs = $modoTablet ? htmlspecialchars($tokenUrl, ENT_QUOTES, 'UTF-8') 
         idPedidoPrep: idPrep,
         venta_id: ventaId,
         entregado_por_nombre: op,
+        entregado_por_id: idOperador(),
       });
       if (!res || !res.success) {
         window.alert(res?.error || 'No se pudo marcar entregado');
@@ -342,6 +433,8 @@ $tabletTokenJs = $modoTablet ? htmlspecialchars($tokenUrl, ENT_QUOTES, 'UTF-8') 
       const rest = grid.querySelectorAll('.pe-card').length;
       countEl.textContent = rest + (rest === 1 ? ' pendiente' : ' pendientes');
       if (!rest) empty.style.display = '';
+      // Pedir de nuevo quién entrega en la próxima
+      guardarOperador(null);
     } catch (e) {
       window.alert('Error de red');
       btn.disabled = false;

@@ -125,24 +125,39 @@ function ctacteEtiquetaTipo($debe, $haber, $origen) {
   $origen = strtolower(trim((string)$origen));
 
   if ($debe > 0 && $haber <= 0) {
+    if ($origen === 'anulacion_cobro_admin') {
+      return 'Anulación cobro';
+    }
+    if ($origen === 'anulacion_cargo_admin') {
+      return 'Anulación cargo';
+    }
     if ($origen === 'reparto') {
       return 'Reparto';
     }
     if ($origen === 'venta_cajero') {
       return 'Venta';
     }
+    if ($origen === 'nota_credito_cajero') {
+      return 'Nota de crédito';
+    }
     if ($origen === 'manual') {
-      return 'Manual';
+      return 'Cargo manual';
     }
     return 'Cargo';
   }
 
   if ($haber > 0 && $debe <= 0) {
-    if ($origen === 'cobro_admin' || $origen === 'cobro_cajero') {
+    if ($origen === 'cobro_admin' || $origen === 'cobro_cajero' || $origen === 'cobro_chofer') {
       return 'Cobro';
     }
+    if ($origen === 'reparto_retorno_caja' || $origen === 'reparto_cancelacion') {
+      return 'Cobro';
+    }
+    if ($origen === 'nota_credito_cajero' || $origen === 'reparto_devolucion') {
+      return 'Nota de crédito';
+    }
     if ($origen === 'manual') {
-      return 'Manual';
+      return 'Pago / haber manual';
     }
     return 'Pago';
   }
@@ -173,11 +188,15 @@ $fuentesMovimiento = ['debe' => [], 'haber' => []];
 if (ctacteTablaExiste('ventas_chofer')) {
   $campoFechaReparto = ctacteColumnaExiste('ventas_chofer', 'ctacte_registrada_at') ? 'COALESCE(ctacte_registrada_at, fecha)' : 'fecha';
   $campoMontoReparto = ctacteColumnaExiste('ventas_chofer', 'monto_cobrar') ? 'COALESCE(monto_cobrar, total)' : 'total';
+  $filtroCtaActiva = ctacteColumnaExiste('ventas_chofer', 'ctacte_registrada_at')
+    ? 'AND ctacte_registrada_at IS NOT NULL'
+    : "AND COALESCE(estado_entrega, 'pendiente') NOT IN ('cancelado', 'en_caja', 'devuelto')";
   $ventasReparto = consultar(['idCliente' => $idCliente], "SELECT idVentaConductor, numero_venta_balmanz, venta_id_balmanz, nota, $campoMontoReparto AS monto_ctacte, $campoFechaReparto AS fecha_ctacte
     FROM ventas_chofer
     WHERE id_cliente = :idCliente
       AND COALESCE(forma_cobro, '') = 'cuenta_corriente'
       AND COALESCE($campoMontoReparto, 0) > 0
+      $filtroCtaActiva
     ORDER BY $campoFechaReparto DESC
     LIMIT 500");
 
@@ -227,18 +246,34 @@ if (ctacteTablaExiste('balmanz_venta_pagos') && ctacteTablaExiste('balmanz_venta
 }
 
 if (ctacteTablaExiste('cobros_clientes')) {
-  $cobrosAdmin = consultar(['idCliente' => $idCliente], "SELECT idCobro, monto, concepto, metodo_pago, fecha
-    FROM cobros_clientes
-    WHERE idCliente = :idCliente
-    ORDER BY fecha DESC
-    LIMIT 500");
+  $tieneEstadoCobro = ctacteColumnaExiste('cobros_clientes', 'estado');
+  $sqlCobrosAdmin = $tieneEstadoCobro
+    ? "SELECT idCobro, monto, concepto, metodo_pago, fecha, COALESCE(estado,'activo') AS estado, motivo_anulacion
+         FROM cobros_clientes
+         WHERE idCliente = :idCliente
+         ORDER BY fecha DESC
+         LIMIT 500"
+    : "SELECT idCobro, monto, concepto, metodo_pago, fecha, 'activo' AS estado, NULL AS motivo_anulacion
+         FROM cobros_clientes
+         WHERE idCliente = :idCliente
+         ORDER BY fecha DESC
+         LIMIT 500";
+  $cobrosAdmin = consultar(['idCliente' => $idCliente], $sqlCobrosAdmin);
 
   foreach ($cobrosAdmin as $cobroAdmin) {
+    $subCobro = 'Metodo: ' . trim((string)($cobroAdmin['metodo_pago'] ?? 'Efectivo'));
+    if ((string)($cobroAdmin['estado'] ?? 'activo') === 'anulado') {
+      $subCobro .= ' | ANULADO';
+      $motivoAnula = trim((string)($cobroAdmin['motivo_anulacion'] ?? ''));
+      if ($motivoAnula !== '') {
+        $subCobro .= ': ' . $motivoAnula;
+      }
+    }
     ctacteRegistrarFuente($fuentesMovimiento, 'haber', (float)($cobroAdmin['monto'] ?? 0), (string)($cobroAdmin['fecha'] ?? ''), [
       'origen' => 'cobro_admin',
       'concepto' => trim((string)($cobroAdmin['concepto'] ?? '')) !== '' ? (string)$cobroAdmin['concepto'] : 'Cobro administrativo',
       'referencia' => 'COB-' . (int)($cobroAdmin['idCobro'] ?? 0),
-      'subdetalle' => 'Metodo: ' . trim((string)($cobroAdmin['metodo_pago'] ?? 'Efectivo')),
+      'subdetalle' => $subCobro,
     ]);
   }
 }
@@ -284,7 +319,10 @@ foreach ($datos as $mov) {
   }
 
   $tipoMovimiento = ctacteEtiquetaTipo($debe, $haber, $origenMovimiento);
-  if ($debe > 0 && $haber <= 0) {
+  $esManual = (strtolower($origenMovimiento) === 'manual');
+  if ($esManual) {
+    $tipoBadge = 'badge-warning';
+  } elseif ($debe > 0 && $haber <= 0) {
     $tipoBadge = 'badge-danger';
   } elseif ($haber > 0 && $debe <= 0) {
     $tipoBadge = 'badge-success';
@@ -328,12 +366,16 @@ foreach ($datos as $mov) {
   $mov['saldoParcial'] = $saldoParcial;
   $mov['tipoMovimiento'] = $tipoMovimiento;
   $mov['tipoBadge'] = $tipoBadge;
+  $mov['esManual'] = $esManual;
   $mov['detalleMovimiento'] = $detalleMovimiento;
   $mov['detalleMovimientoSecundario'] = implode(' | ', $detalleSecundario);
   $movimientosProcesados[] = $mov;
 }
 
 $saldoActual = $totalHaber - $totalDebe;
+$saldoDesdeMovimientos = round($totalDebe - $totalHaber, 2); // misma convención que clientes.saldoCtaCte (deuda > 0)
+$saldoCampoCliente = round((float)($cliente['saldoCtaCte'] ?? 0), 2);
+$saldoDesfasado = abs($saldoCampoCliente - $saldoDesdeMovimientos) > 0.009;
 $cantMovimientos = count($datos);
 
 $movimientosTabla = array_reverse($movimientosProcesados);
@@ -433,7 +475,28 @@ $movimientosTabla = array_reverse($movimientosProcesados);
                   Saldado: <strong>$0.00</strong>
                 <?php } ?>
               </h3>
+              <p class="mb-0 mt-2">
+                <small>
+                  Calculado desde movimientos de cuenta corriente (no es el listado de caja / buzón).
+                  Los cargos y pagos manuales solo aparecen acá.
+                </small>
+              </p>
             </div>
+            <?php if ($saldoDesfasado) { ?>
+            <div class="alert alert-warning">
+              <h5><i class="icon fas fa-exclamation-triangle"></i> Desfase de saldo detectado</h5>
+              <p class="mb-1">
+                El campo <code>saldoCtaCte</code> del cliente
+                (<strong>$<?=number_format($saldoCampoCliente, 2, '.', ',')?></strong>)
+                no coincide con el saldo de los movimientos
+                (<strong>$<?=number_format($saldoDesdeMovimientos, 2, '.', ',')?></strong>).
+              </p>
+              <p class="mb-0">
+                Suele pasar si hubo un movimiento manual antiguo que no actualizó el campo del cliente.
+                Usá el historial de abajo como referencia y sincronizá el saldo si corresponde.
+              </p>
+            </div>
+            <?php } ?>
           </div>
         </div>
         
@@ -474,7 +537,9 @@ $movimientosTabla = array_reverse($movimientosProcesados);
                     
                     // Color de la fila según el tipo de movimiento
                     $rowClass = '';
-                    if ($debe > 0) {
+                    if (!empty($value['esManual'])) {
+                      $rowClass = 'table-warning';
+                    } elseif ($debe > 0) {
                       $rowClass = 'table-danger';
                     } elseif ($haber > 0) {
                       $rowClass = 'table-success';
@@ -484,7 +549,10 @@ $movimientosTabla = array_reverse($movimientosProcesados);
                   <td><strong>#<?=$value['idMovimiento']?></strong></td>
                   <td data-order="<?=htmlspecialchars((string)$value['fecha'])?>"><?=date("d/m/Y H:i", strtotime($value["fecha"]))?></td>
                   <td>
-                    <span class="badge <?=$value['tipoBadge']?>"><?=$value['tipoMovimiento']?></span>
+                    <span class="badge <?=$value['tipoBadge']?>"><?=htmlspecialchars((string)$value['tipoMovimiento'])?></span>
+                    <?php if (!empty($value['esManual'])) { ?>
+                      <div><small class="text-dark font-weight-bold">Movimiento operador · se registra en caja admin (turno abierto)</small></div>
+                    <?php } ?>
                   </td>
                   <td>
                     <div><strong><?=htmlspecialchars((string)$value['detalleMovimiento'])?></strong></div>
@@ -578,7 +646,7 @@ $(document).ready(function() {
         pageLength: 50,
       order: [[1, 'desc'], [0, 'desc']], // Mantener los movimientos mas recientes primero
         language: {
-            url: '//cdn.datatables.net/plug-ins/1.10.24/i18n/Spanish.json'
+            url: 'plugins/datatables-i18n/es-AR.json'
         },
         columnDefs: [
         { className: "text-right", targets: [4, 5, 6, 7] } // Alinear a la derecha columnas numericas

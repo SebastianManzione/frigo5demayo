@@ -185,6 +185,6 @@ if ($restoreOutput -match 'error|Error|ERROR|failed|Failed' -and $restoreOutput 
     $tablas = EjecutarSQL "USE [$nombreBase]; SELECT TABLE_SCHEMA + '.' + TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE='BASE TABLE' ORDER BY TABLE_NAME"
     Write-Host ($tablas | Out-String).Trim() -ForegroundColor White
 
-    Write-Host "`nAhora podés usar: http://localhost/sistemaxpollo/balmanz/extraer_sql_server.php" -ForegroundColor Green
+    Write-Host "`nAhora podés usar: http://localhost/balmanz/extraer_sql_server.php" -ForegroundColor Green
     Write-Host "Cambiá 'base' => '$nombreBase' en ese archivo." -ForegroundColor Yellow
 }

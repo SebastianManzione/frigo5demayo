@@ -122,6 +122,13 @@ $totalActivos     = consultar([], 'SELECT COUNT(*) as total FROM proveedores WHE
                         <a class="btn btn-info btn-sm" href="proveedor?idProveedor=<?= $id ?>" title="Ver / Editar">
                           <i class="fas fa-eye"></i>
                         </a>
+                        <button type="button"
+                                class="btn btn-warning btn-sm btn-ver-movimientos-proveedor"
+                                data-id="<?= $id ?>"
+                                data-nombre="<?= htmlspecialchars($value['nombre'], ENT_QUOTES, 'UTF-8') ?>"
+                                title="Últimos movimientos">
+                          <i class="fas fa-history"></i>
+                        </button>
                       </td>
                     </tr>
                     <?php endforeach; ?>
@@ -136,6 +143,84 @@ $totalActivos     = consultar([], 'SELECT COUNT(*) as total FROM proveedores WHE
     </section>
   </div>
 
+<div class="modal fade" id="modal-movimientos-proveedor" tabindex="-1" role="dialog" aria-hidden="true">
+  <div class="modal-dialog modal-xl" role="document">
+    <div class="modal-content">
+      <div class="modal-header bg-warning">
+        <h5 class="modal-title"><i class="fas fa-history"></i> Últimos movimientos de <span id="mmp-nombre-proveedor"></span></h5>
+        <button type="button" class="close" data-dismiss="modal" aria-label="Cerrar">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div id="mmp-resumen" class="mb-3 text-muted">Cargando movimientos...</div>
+        <div id="mmp-msg" class="small mb-2"></div>
+        <div class="table-responsive">
+          <table class="table table-sm table-bordered table-hover mb-0">
+            <thead class="thead-dark">
+              <tr>
+                <th>#</th>
+                <th>Fecha</th>
+                <th>Tipo</th>
+                <th class="text-danger">Ingresos</th>
+                <th class="text-success">Pagos</th>
+                <th>Concepto</th>
+                <th>Detalle</th>
+              </tr>
+            </thead>
+            <tbody id="mmp-tbody">
+              <tr><td colspan="7" class="text-center text-muted"><i class="fas fa-spinner fa-spin"></i> Cargando...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer justify-content-between">
+        <a href="#" id="mmp-link-cta" class="btn btn-outline-warning" target="_blank" rel="noopener"><i class="fas fa-file-invoice-dollar"></i> Abrir cuenta corriente</a>
+        <button type="button" class="btn btn-secondary" data-dismiss="modal">Cerrar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="modal-lote-proveedor" tabindex="-1" role="dialog" aria-hidden="true">
+  <div class="modal-dialog modal-xl" role="document">
+    <div class="modal-content">
+      <div class="modal-header bg-primary">
+        <h5 class="modal-title"><i class="fas fa-box-open"></i> Detalle de ingreso <span id="mlp-titulo-lote"></span></h5>
+        <button type="button" class="close" data-dismiss="modal" aria-label="Cerrar">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div id="mlp-resumen" class="mb-3 text-muted">Seleccione un movimiento con lote.</div>
+        <div id="mlp-msg" class="small mb-2"></div>
+        <div class="table-responsive">
+          <table class="table table-sm table-bordered table-striped mb-0">
+            <thead class="thead-dark">
+              <tr>
+                <th>Producto</th>
+                <th>Código</th>
+                <th class="text-right">Cantidad</th>
+                <th class="text-right">Costo</th>
+                <th class="text-right">Subtotal</th>
+                <th>Fecha</th>
+                <th>Usuario</th>
+                <th>Ubicación</th>
+              </tr>
+            </thead>
+            <tbody id="mlp-tbody">
+              <tr><td colspan="8" class="text-center text-muted">Sin detalle cargado</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-dismiss="modal">Cerrar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <?php include('inc/footer.php'); ?>
 
 <script>
@@ -144,7 +229,7 @@ $(document).ready(function () {
     stateSave: true,
     pageLength: 25,
     order: [[0, 'asc']],
-    language: { url: '//cdn.datatables.net/plug-ins/1.10.24/i18n/Spanish.json' },
+    language: { url: 'plugins/datatables-i18n/es-AR.json' },
     columnDefs: [{ orderable: false, targets: 8 }],
     dom: 'Bfrtip',
     buttons: [
@@ -169,4 +254,196 @@ $(document).ready(function () {
     ]
   });
 });
+
+(function () {
+  function mmpEsc(valor) {
+    return String(valor == null ? '' : valor)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function mmpFmtMoney(valor) {
+    var numero = Number(valor || 0);
+    return '$' + numero.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function mmpFmtCantidad(valor) {
+    var numero = Number(valor || 0);
+    return numero.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 3 });
+  }
+
+  function mmpFmtFecha(valor) {
+    if (!valor) return '—';
+    var fecha = new Date(String(valor).replace(' ', 'T'));
+    if (isNaN(fecha.getTime())) return mmpEsc(valor);
+    return fecha.toLocaleString('es-AR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  }
+
+  function mmpBadge(tipo) {
+    if (tipo === 'Ingreso mercaderia') return 'badge-danger';
+    if (tipo === 'Pago proveedor') return 'badge-success';
+    if (tipo === 'Ingreso y pago') return 'badge-warning';
+    return 'badge-secondary';
+  }
+
+  function mmpMsg(texto, tipo) {
+    var $msg = jQuery('#mmp-msg');
+    $msg.html(texto ? '<span class="text-' + (tipo || 'danger') + '">' + mmpEsc(texto) + '</span>' : '');
+  }
+
+  function mlpMsg(texto, tipo) {
+    var $msg = jQuery('#mlp-msg');
+    $msg.html(texto ? '<span class="text-' + (tipo || 'danger') + '">' + mmpEsc(texto) + '</span>' : '');
+  }
+
+  function mmpRenderMovimientos(idProveedor, data) {
+    var movimientos = Array.isArray(data.movimientos) ? data.movimientos : [];
+    if (!movimientos.length) {
+      jQuery('#mmp-tbody').html('<tr><td colspan="7" class="text-center text-muted">Sin movimientos</td></tr>');
+      return;
+    }
+
+    var html = '';
+    movimientos.forEach(function (mov) {
+      var detalle = '<span class="text-muted">—</span>';
+      if (mov.puede_ver_detalle && Number(mov.detalle_id || 0) > 0) {
+        detalle = '<button type="button" class="btn btn-xs btn-outline-primary btn-ver-lote-proveedor" data-id-proveedor="' + Number(idProveedor || 0) + '" data-id-lote="' + Number(mov.detalle_id || 0) + '"><i class="fas fa-search"></i> Ver ingreso</button>';
+      }
+
+      html += '<tr>'
+        + '<td><strong>#' + Number(mov.idMovimiento || 0) + '</strong></td>'
+        + '<td>' + mmpFmtFecha(mov.fecha || '') + '</td>'
+        + '<td><span class="badge ' + mmpBadge(mov.tipo_label || '') + '">' + mmpEsc(mov.tipo_label || 'Ajuste') + '</span></td>'
+        + '<td class="text-right">' + ((Number(mov.debe || 0) > 0) ? mmpFmtMoney(mov.debe) : '<span class="text-muted">—</span>') + '</td>'
+        + '<td class="text-right">' + ((Number(mov.haber || 0) > 0) ? mmpFmtMoney(mov.haber) : '<span class="text-muted">—</span>') + '</td>'
+        + '<td>' + mmpEsc(mov.concepto || '—') + '</td>'
+        + '<td>' + detalle + '</td>'
+        + '</tr>';
+    });
+
+    jQuery('#mmp-tbody').html(html);
+  }
+
+  function mlpRenderDetalle(data) {
+    var ingresos = Array.isArray(data.ingresos) ? data.ingresos : [];
+    var items = Array.isArray(data.items) ? data.items : [];
+    var filas = ingresos.length ? ingresos : items;
+
+    if (!filas.length) {
+      jQuery('#mlp-tbody').html('<tr><td colspan="8" class="text-center text-muted">El lote no tiene items registrados.</td></tr>');
+      return;
+    }
+
+    var html = '';
+    filas.forEach(function (fila) {
+      var producto = ingresos.length ? (fila.producto || '') : (fila.nombreProducto || '');
+      var codigo = ingresos.length ? (fila.codigo || '') : (fila.codigoProducto || '');
+      var cantidad = ingresos.length ? fila.cantidad : fila.cantidad;
+      var costo = ingresos.length ? fila.precioCosto : fila.precioCosto;
+      var subtotal = ingresos.length
+        ? (Number(fila.cantidad || 0) * Number(fila.precioCosto || 0))
+        : Number(fila.subtotalCosto || 0);
+
+      html += '<tr>'
+        + '<td>' + mmpEsc(producto || '—') + '</td>'
+        + '<td>' + mmpEsc(codigo || '—') + '</td>'
+        + '<td class="text-right">' + mmpFmtCantidad(cantidad) + '</td>'
+        + '<td class="text-right">' + ((Number(costo || 0) > 0) ? mmpFmtMoney(costo) : '<span class="text-muted">—</span>') + '</td>'
+        + '<td class="text-right">' + ((Number(subtotal || 0) > 0) ? mmpFmtMoney(subtotal) : '<span class="text-muted">—</span>') + '</td>'
+        + '<td>' + (ingresos.length ? mmpFmtFecha(fila.fechaAlta || '') : '<span class="text-muted">—</span>') + '</td>'
+        + '<td>' + mmpEsc((fila.usuario || '').trim() || '—') + '</td>'
+        + '<td>' + mmpEsc((fila.ubicacion || data.lote.ubicacion || '').trim() || '—') + '</td>'
+        + '</tr>';
+    });
+
+    jQuery('#mlp-tbody').html(html);
+  }
+
+  function mlpCargar(idProveedor, idLote) {
+    jQuery('#mlp-titulo-lote').text('#' + Number(idLote || 0));
+    jQuery('#mlp-resumen').html('<i class="fas fa-spinner fa-spin"></i> Cargando detalle del lote...');
+    jQuery('#mlp-tbody').html('<tr><td colspan="8" class="text-center text-muted"><i class="fas fa-spinner fa-spin"></i> Cargando...</td></tr>');
+    mlpMsg('');
+
+    jQuery.get('ajax_proveedor_lote_detalle.php', { idProveedor: idProveedor, idLote: idLote }, function (data) {
+      if (!data || !data.ok) {
+        jQuery('#mlp-resumen').html('No se pudo cargar el detalle del ingreso.');
+        jQuery('#mlp-tbody').html('<tr><td colspan="8" class="text-center text-danger">Error al cargar el lote</td></tr>');
+        mlpMsg((data && data.msg) ? data.msg : 'Error desconocido', 'danger');
+        return;
+      }
+
+      var resumen = '<strong>Proveedor:</strong> ' + mmpEsc((data.proveedor && data.proveedor.nombre) || '—');
+      resumen += ' &nbsp;|&nbsp; <strong>Estado:</strong> ' + mmpEsc((data.lote && data.lote.estado) || '—');
+      resumen += ' &nbsp;|&nbsp; <strong>Items:</strong> ' + Number((data.totales && data.totales.cantidadItems) || 0);
+      resumen += ' &nbsp;|&nbsp; <strong>Cantidad:</strong> ' + mmpFmtCantidad((data.totales && data.totales.cantidadTotal) || 0);
+      resumen += ' &nbsp;|&nbsp; <strong>Total costo:</strong> ' + mmpFmtMoney((data.totales && data.totales.totalCosto) || 0);
+      if (data.lote && data.lote.ubicacion) {
+        resumen += ' &nbsp;|&nbsp; <strong>Ubicación:</strong> ' + mmpEsc(data.lote.ubicacion);
+      }
+      jQuery('#mlp-resumen').html(resumen);
+      mlpRenderDetalle(data);
+    }, 'json').fail(function () {
+      jQuery('#mlp-resumen').html('No se pudo cargar el detalle del ingreso.');
+      jQuery('#mlp-tbody').html('<tr><td colspan="8" class="text-center text-danger">Error de red</td></tr>');
+      mlpMsg('Error de red', 'danger');
+    });
+  }
+
+  function mmpCargar(idProveedor, nombreProveedor) {
+    jQuery('#mmp-nombre-proveedor').text(nombreProveedor || '');
+    jQuery('#mmp-resumen').html('<i class="fas fa-spinner fa-spin"></i> Cargando movimientos...');
+    jQuery('#mmp-tbody').html('<tr><td colspan="7" class="text-center text-muted"><i class="fas fa-spinner fa-spin"></i> Cargando...</td></tr>');
+    jQuery('#mmp-link-cta').attr('href', '#');
+    mmpMsg('');
+
+    jQuery.get('ajax_proveedor_movimientos.php', { idProveedor: idProveedor }, function (data) {
+      if (!data || !data.ok) {
+        jQuery('#mmp-resumen').html('No se pudo cargar el historial del proveedor.');
+        jQuery('#mmp-tbody').html('<tr><td colspan="7" class="text-center text-danger">Error al cargar movimientos</td></tr>');
+        mmpMsg((data && data.msg) ? data.msg : 'Error desconocido', 'danger');
+        return;
+      }
+
+      var saldo = Number((data.proveedor && data.proveedor.saldoCtaCte) || 0);
+      var saldoTexto = saldo < 0
+        ? 'Le debemos ' + mmpFmtMoney(Math.abs(saldo))
+        : (saldo > 0 ? 'Nos debe / adelanto ' + mmpFmtMoney(saldo) : 'Saldo al día');
+      var resumen = '<strong>Movimientos cargados:</strong> ' + ((data.movimientos || []).length);
+      resumen += ' &nbsp;|&nbsp; <strong>Saldo:</strong> ' + saldoTexto;
+      jQuery('#mmp-resumen').html(resumen);
+      jQuery('#mmp-link-cta').attr('href', data.cta_url || ('ctaCte_proveedor?idProveedor=' + Number(idProveedor || 0)));
+      mmpRenderMovimientos(idProveedor, data);
+    }, 'json').fail(function () {
+      jQuery('#mmp-resumen').html('No se pudo cargar el historial del proveedor.');
+      jQuery('#mmp-tbody').html('<tr><td colspan="7" class="text-center text-danger">Error de red</td></tr>');
+      mmpMsg('Error de red', 'danger');
+    });
+  }
+
+  jQuery(document).on('click', '.btn-ver-movimientos-proveedor', function () {
+    var idProveedor = Number(jQuery(this).data('id') || 0);
+    var nombreProveedor = jQuery(this).data('nombre') || '';
+    if (!idProveedor) return;
+    jQuery('#modal-movimientos-proveedor').modal('show');
+    mmpCargar(idProveedor, nombreProveedor);
+  });
+
+  jQuery(document).on('click', '.btn-ver-lote-proveedor', function () {
+    var idProveedor = Number(jQuery(this).data('id-proveedor') || 0);
+    var idLote = Number(jQuery(this).data('id-lote') || 0);
+    if (!idProveedor || !idLote) return;
+    jQuery('#modal-lote-proveedor').modal('show');
+    mlpCargar(idProveedor, idLote);
+  });
+})();
 </script>

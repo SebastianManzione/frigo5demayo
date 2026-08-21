@@ -40,7 +40,7 @@ function getNombreRol($rol){
 function getCatalogoModulos(){
     return [
         'cajero'              => ['label' => 'Caja / Cobro',          'icono' => 'fas fa-cash-register', 'paginas' => ['cajero', 'rendicion_chofer', 'historial_rendiciones_chofer', 'ingreso_lotes_historial']],
-        'caja_reportes'       => ['label' => 'Reportes de Caja',      'icono' => 'fas fa-chart-bar',     'paginas' => ['caja_reportes', 'caja_reporte_turno', 'caja_reporte_metodo']],
+        'caja_reportes'       => ['label' => 'Reportes de Caja',      'icono' => 'fas fa-chart-bar',     'paginas' => ['caja_reportes', 'caja_actual', 'caja_historica', 'caja_reporte_turno', 'caja_reporte_metodo']],
         'panel_central'       => ['label' => 'Panel Central',         'icono' => 'fas fa-tachometer-alt','paginas' => ['panel_central', 'index', 'turnero_operador']],
         'carritos_cerrados'   => ['label' => 'Ventas Cerradas',       'icono' => 'fas fa-shopping-bag',  'paginas' => ['carritos_cerrados']],
         'pedidos_preparacion' => ['label' => 'Preparación de Pedidos','icono' => 'fas fa-clipboard-list','paginas' => ['pedidos_preparacion', 'pedidos_preparacion_cocina', 'pedidos_preparacion_panel', 'pedidos_preparacion_historial', 'pedidos_entrega', 'pedidos_entrega_historial']],
@@ -54,7 +54,7 @@ function getCatalogoModulos(){
         'pago_proveedores'    => ['label' => 'Pago a Proveedores',    'icono' => 'fas fa-money-bill-wave','paginas' => ['pago_proveedores']],
         'caja_admin'          => ['label' => 'Caja Administrativo',    'icono' => 'fas fa-briefcase',      'paginas' => ['caja_admin', 'buzon_admin_historico']],
         'listas_precios'      => ['label' => 'Listas de Precios',      'icono' => 'fas fa-tags',           'paginas' => ['listas_precios', 'lista_precios_detalle', 'ajax_precios_cliente', 'ajax_precios_proveedor', 'productos_precios']],
-        'cobro_mayorista'     => ['label' => 'Cobro Mayorista',        'icono' => 'fas fa-hand-holding-usd','paginas' => ['cajero', 'rendicion_chofer', 'historial_rendiciones_chofer', 'ingreso_lotes_historial', 'carritos_cerrados', 'caja_reportes', 'caja_reporte_turno', 'caja_reporte_metodo']],
+        'cobro_mayorista'     => ['label' => 'Cobro Mayorista',        'icono' => 'fas fa-hand-holding-usd','paginas' => ['cajero', 'rendicion_chofer', 'historial_rendiciones_chofer', 'ingreso_lotes_historial', 'carritos_cerrados', 'caja_reportes', 'caja_actual', 'caja_historica', 'caja_reporte_turno', 'caja_reporte_metodo']],
         'tvs'                 => ['label' => 'TVs / Config',           'icono' => 'fas fa-tv',             'paginas' => ['tvs_admin', 'lista_precios_tv', 'config', 'turnero_operador', 'turnero_pantalla']],
     ];
 }

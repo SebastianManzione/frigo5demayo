@@ -21,10 +21,50 @@ $vehiculo = $vehiculo[0];
 // Obtener filtros
 $fechaDesde = $_GET['fechaDesde'] ?? date('Y-m-01'); // Primer día del mes
 $fechaHasta = $_GET['fechaHasta'] ?? date('Y-m-d'); // Hoy
+$periodoFiltro = strtolower(trim((string)($_GET['periodo'] ?? '')));
+if (!in_array($periodoFiltro, ['', 'personalizado', 'hoy', 'ayer', 'ultimos_7', 'mes_actual', 'mes_anterior'], true)) {
+    $periodoFiltro = '';
+}
+if ($periodoFiltro !== '' && $periodoFiltro !== 'personalizado') {
+    $hoyBase = new DateTimeImmutable('today');
+    switch ($periodoFiltro) {
+        case 'hoy':
+            $fechaDesde = $hoyBase->format('Y-m-d');
+            $fechaHasta = $hoyBase->format('Y-m-d');
+            break;
+        case 'ayer':
+            $ayer = $hoyBase->modify('-1 day');
+            $fechaDesde = $ayer->format('Y-m-d');
+            $fechaHasta = $ayer->format('Y-m-d');
+            break;
+        case 'ultimos_7':
+            $fechaDesde = $hoyBase->modify('-6 days')->format('Y-m-d');
+            $fechaHasta = $hoyBase->format('Y-m-d');
+            break;
+        case 'mes_anterior':
+            $inicioMesAnterior = $hoyBase->modify('first day of last month');
+            $finMesAnterior = $hoyBase->modify('last day of last month');
+            $fechaDesde = $inicioMesAnterior->format('Y-m-d');
+            $fechaHasta = $finMesAnterior->format('Y-m-d');
+            break;
+        case 'mes_actual':
+        default:
+            $fechaDesde = $hoyBase->modify('first day of this month')->format('Y-m-d');
+            $fechaHasta = $hoyBase->format('Y-m-d');
+            break;
+    }
+} elseif ($periodoFiltro === '') {
+    $periodoFiltro = 'personalizado';
+}
 $tipoFiltro = strtolower(trim((string)($_GET['tipo'] ?? 'todos')));
 if (!in_array($tipoFiltro, ['todos', 'venta', 'carga', 'devolucion'], true)) {
     $tipoFiltro = 'todos';
 }
+$estadoEntregaFiltro = strtolower(trim((string)($_GET['estado_entrega'] ?? 'todos')));
+if (!in_array($estadoEntregaFiltro, ['todos', 'pendiente', 'entregado', 'devuelto'], true)) {
+    $estadoEntregaFiltro = 'todos';
+}
+$busquedaFiltro = trim((string)($_GET['q'] ?? ''));
 $formaCobroFiltro = strtolower(trim((string)($_GET['forma_cobro'] ?? 'todos')));
 if (!in_array($formaCobroFiltro, ['todos', 'efectivo', 'cuenta_corriente'], true)) {
     $formaCobroFiltro = 'todos';
@@ -146,18 +186,51 @@ if ($tipoFiltro !== 'todos') {
 }
 
 $movimientosOrganizados = organizarMovimientosVehiculoVista($movimientos);
-$ventasAgrupadas = array_values(array_filter($movimientosOrganizados['ventas'], function ($venta) use ($formaCobroFiltro, $estadoCajaFiltro) {
+$ventasAgrupadas = array_values(array_filter($movimientosOrganizados['ventas'], function ($venta) use ($formaCobroFiltro, $estadoCajaFiltro, $estadoEntregaFiltro, $busquedaFiltro) {
     $formaCobroVenta = strtolower(trim((string)($venta['formaCobro'] ?? '')));
     $estadoCajaVenta = strtolower(trim((string)($venta['estadoCaja']['codigo'] ?? 'sin_caja')));
+    $estadoEntregaVenta = strtolower(trim((string)($venta['estadoEntrega'] ?? 'pendiente')));
+    if ($estadoEntregaVenta === '') {
+        $estadoEntregaVenta = 'pendiente';
+    }
     if ($formaCobroFiltro !== 'todos' && $formaCobroVenta !== $formaCobroFiltro) {
         return false;
     }
     if ($estadoCajaFiltro !== 'todos' && $estadoCajaVenta !== $estadoCajaFiltro) {
         return false;
     }
+    if ($estadoEntregaFiltro !== 'todos' && $estadoEntregaVenta !== $estadoEntregaFiltro) {
+        return false;
+    }
+    if ($busquedaFiltro !== '') {
+        $numeroVenta = (int)($venta['numeroVentaBalmanz'] ?? 0);
+        $ventaIdBalmanz = trim((string)($venta['ventaIdBalmanz'] ?? ''));
+        $ventaLabel = $numeroVenta > 0 ? 'balmanz #' . $numeroVenta : ($ventaIdBalmanz !== '' ? 'venta ' . $ventaIdBalmanz : 'pedido #' . (int)($venta['idVentaConductor'] ?? 0));
+        $textoVenta = mb_strtolower(implode(' ', [
+            (string)($venta['cliente'] ?? ''),
+            (string)($venta['nombreUsuario'] ?? ''),
+            (string)($venta['nota'] ?? ''),
+            (string)($venta['origen'] ?? ''),
+            $ventaLabel,
+        ]), 'UTF-8');
+        if (mb_strpos($textoVenta, mb_strtolower($busquedaFiltro, 'UTF-8')) === false) {
+            return false;
+        }
+    }
     return true;
 }));
-$otrosMovimientos = $movimientosOrganizados['otros'];
+$otrosMovimientos = array_values(array_filter($movimientosOrganizados['otros'], function ($movimiento) use ($busquedaFiltro) {
+    if ($busquedaFiltro === '') {
+        return true;
+    }
+    $textoMovimiento = mb_strtolower(implode(' ', [
+        (string)($movimiento['nombreProducto'] ?? ''),
+        (string)($movimiento['nombreUsuario'] ?? ''),
+        (string)($movimiento['nota'] ?? ''),
+        (string)($movimiento['tipo'] ?? ''),
+    ]), 'UTF-8');
+    return mb_strpos($textoMovimiento, mb_strtolower($busquedaFiltro, 'UTF-8')) !== false;
+}));
 $operacionesVisibles = count($ventasAgrupadas) + count($otrosMovimientos);
 $operacionesEnRango = count($movimientosTodosOrganizados['ventas']) + count($movimientosTodosOrganizados['otros']);
 ?>
@@ -191,68 +264,87 @@ $operacionesEnRango = count($movimientosTodosOrganizados['ventas']) + count($mov
             <!-- Filtros -->
             <div class="row">
                 <div class="col-12">
-                    <div class="card card-info card-outline collapsed-card">
+                    <div class="card card-info card-outline">
                         <div class="card-header">
                             <h3 class="card-title"><i class="fas fa-filter"></i> Filtros de Búsqueda</h3>
                             <div class="card-tools">
                                 <button type="button" class="btn btn-tool" data-card-widget="collapse">
-                                    <i class="fas fa-plus"></i>
+                                    <i class="fas fa-minus"></i>
                                 </button>
                             </div>
                         </div>
                         <div class="card-body">
-                            <form method="get" class="form-inline">
+                            <form method="get">
                                 <input type="hidden" name="idVehiculo" value="<?= $idVehiculo ?>">
-                                
-                                <div class="form-group mr-3">
-                                    <label class="mr-2">Desde:</label>
-                                    <input type="date" 
-                                           name="fechaDesde" 
-                                           class="form-control" 
-                                           value="<?= $fechaDesde ?>">
+                                <div class="row">
+                                    <div class="col-md-3 col-sm-6 col-12 mb-3">
+                                        <label>Período</label>
+                                        <select name="periodo" class="form-control">
+                                            <option value="personalizado" <?= $periodoFiltro === 'personalizado' ? 'selected' : '' ?>>Personalizado</option>
+                                            <option value="hoy" <?= $periodoFiltro === 'hoy' ? 'selected' : '' ?>>Hoy</option>
+                                            <option value="ayer" <?= $periodoFiltro === 'ayer' ? 'selected' : '' ?>>Ayer</option>
+                                            <option value="ultimos_7" <?= $periodoFiltro === 'ultimos_7' ? 'selected' : '' ?>>Últimos 7 días</option>
+                                            <option value="mes_actual" <?= $periodoFiltro === 'mes_actual' ? 'selected' : '' ?>>Mes actual</option>
+                                            <option value="mes_anterior" <?= $periodoFiltro === 'mes_anterior' ? 'selected' : '' ?>>Mes anterior</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-3 col-sm-6 col-12 mb-3">
+                                        <label>Desde</label>
+                                        <input type="date" name="fechaDesde" class="form-control" value="<?= $fechaDesde ?>">
+                                    </div>
+                                    <div class="col-md-3 col-sm-6 col-12 mb-3">
+                                        <label>Hasta</label>
+                                        <input type="date" name="fechaHasta" class="form-control" value="<?= $fechaHasta ?>">
+                                    </div>
+                                    <div class="col-md-3 col-sm-6 col-12 mb-3">
+                                        <label>Tipo</label>
+                                        <select name="tipo" class="form-control">
+                                            <option value="todos" <?= $tipoFiltro === 'todos' ? 'selected' : '' ?>>Todos</option>
+                                            <option value="venta" <?= $tipoFiltro === 'venta' ? 'selected' : '' ?>>Pedidos / Ventas</option>
+                                            <option value="carga" <?= $tipoFiltro === 'carga' ? 'selected' : '' ?>>Cargas</option>
+                                            <option value="devolucion" <?= $tipoFiltro === 'devolucion' ? 'selected' : '' ?>>Devoluciones</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-3 col-sm-6 col-12 mb-3">
+                                        <label>Cobro</label>
+                                        <select name="forma_cobro" class="form-control">
+                                            <option value="todos" <?= $formaCobroFiltro === 'todos' ? 'selected' : '' ?>>Todos</option>
+                                            <option value="efectivo" <?= $formaCobroFiltro === 'efectivo' ? 'selected' : '' ?>>Efectivo</option>
+                                            <option value="cuenta_corriente" <?= $formaCobroFiltro === 'cuenta_corriente' ? 'selected' : '' ?>>Cuenta corriente</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-3 col-sm-6 col-12 mb-3">
+                                        <label>Caja chofer</label>
+                                        <select name="estado_caja" class="form-control">
+                                            <option value="todos" <?= $estadoCajaFiltro === 'todos' ? 'selected' : '' ?>>Todos</option>
+                                            <option value="pendiente_cobro" <?= $estadoCajaFiltro === 'pendiente_cobro' ? 'selected' : '' ?>>Pendiente de cobro</option>
+                                            <option value="pendiente_rendir" <?= $estadoCajaFiltro === 'pendiente_rendir' ? 'selected' : '' ?>>Cobrado sin rendir</option>
+                                            <option value="rendido" <?= $estadoCajaFiltro === 'rendido' ? 'selected' : '' ?>>Rendido en caja</option>
+                                            <option value="sin_caja" <?= $estadoCajaFiltro === 'sin_caja' ? 'selected' : '' ?>>Sin caja</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-3 col-sm-6 col-12 mb-3">
+                                        <label>Entrega</label>
+                                        <select name="estado_entrega" class="form-control">
+                                            <option value="todos" <?= $estadoEntregaFiltro === 'todos' ? 'selected' : '' ?>>Todos</option>
+                                            <option value="pendiente" <?= $estadoEntregaFiltro === 'pendiente' ? 'selected' : '' ?>>Pendiente</option>
+                                            <option value="entregado" <?= $estadoEntregaFiltro === 'entregado' ? 'selected' : '' ?>>Entregado</option>
+                                            <option value="devuelto" <?= $estadoEntregaFiltro === 'devuelto' ? 'selected' : '' ?>>Devuelto</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-6 col-sm-12 col-12 mb-3">
+                                        <label>Buscar</label>
+                                        <input type="text" name="q" class="form-control" value="<?= htmlspecialchars($busquedaFiltro) ?>" placeholder="Cliente, venta, nota...">
+                                    </div>
                                 </div>
-                                
-                                <div class="form-group mr-3">
-                                    <label class="mr-2">Hasta:</label>
-                                    <input type="date" 
-                                           name="fechaHasta" 
-                                           class="form-control" 
-                                           value="<?= $fechaHasta ?>">
+                                <div class="d-flex flex-wrap">
+                                    <button type="submit" class="btn btn-primary mr-2 mb-2">
+                                        <i class="fas fa-search"></i> Buscar
+                                    </button>
+                                    <a href="vehiculo_movimientos?idVehiculo=<?= $idVehiculo ?>" class="btn btn-outline-secondary mb-2">
+                                        <i class="fas fa-eraser"></i> Limpiar
+                                    </a>
                                 </div>
-
-                                <div class="form-group mr-3">
-                                    <label class="mr-2">Tipo:</label>
-                                    <select name="tipo" class="form-control">
-                                        <option value="todos" <?= $tipoFiltro === 'todos' ? 'selected' : '' ?>>Todos</option>
-                                        <option value="venta" <?= $tipoFiltro === 'venta' ? 'selected' : '' ?>>Pedidos / Ventas</option>
-                                        <option value="carga" <?= $tipoFiltro === 'carga' ? 'selected' : '' ?>>Cargas</option>
-                                        <option value="devolucion" <?= $tipoFiltro === 'devolucion' ? 'selected' : '' ?>>Devoluciones</option>
-                                    </select>
-                                </div>
-
-                                <div class="form-group mr-3">
-                                    <label class="mr-2">Cobro:</label>
-                                    <select name="forma_cobro" class="form-control">
-                                        <option value="todos" <?= $formaCobroFiltro === 'todos' ? 'selected' : '' ?>>Todos</option>
-                                        <option value="efectivo" <?= $formaCobroFiltro === 'efectivo' ? 'selected' : '' ?>>Efectivo</option>
-                                        <option value="cuenta_corriente" <?= $formaCobroFiltro === 'cuenta_corriente' ? 'selected' : '' ?>>Cuenta corriente</option>
-                                    </select>
-                                </div>
-
-                                <div class="form-group mr-3">
-                                    <label class="mr-2">Caja chofer:</label>
-                                    <select name="estado_caja" class="form-control">
-                                        <option value="todos" <?= $estadoCajaFiltro === 'todos' ? 'selected' : '' ?>>Todos</option>
-                                        <option value="pendiente_cobro" <?= $estadoCajaFiltro === 'pendiente_cobro' ? 'selected' : '' ?>>Pendiente de cobro</option>
-                                        <option value="pendiente_rendir" <?= $estadoCajaFiltro === 'pendiente_rendir' ? 'selected' : '' ?>>Cobrado sin rendir</option>
-                                        <option value="rendido" <?= $estadoCajaFiltro === 'rendido' ? 'selected' : '' ?>>Rendido en caja</option>
-                                        <option value="sin_caja" <?= $estadoCajaFiltro === 'sin_caja' ? 'selected' : '' ?>>Sin caja</option>
-                                    </select>
-                                </div>
-                                
-                                <button type="submit" class="btn btn-primary">
-                                    <i class="fas fa-search"></i> Buscar
-                                </button>
                             </form>
                         </div>
                     </div>
@@ -545,7 +637,7 @@ $operacionesEnRango = count($movimientosTodosOrganizados['ventas']) + count($mov
     $(document).ready(function() {
         $('#tablaMovimientos').DataTable({
             "language": {
-                "url": "//cdn.datatables.net/plug-ins/1.10.24/i18n/Spanish.json"
+                "url": "plugins/datatables-i18n/es-AR.json"
             },
             "pageLength": 50,
             "order": [[0, 'desc']] // Ordenar por fecha descendente

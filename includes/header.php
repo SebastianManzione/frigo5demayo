@@ -74,12 +74,10 @@ try {
 } catch (Exception $e) {}
 ?>
  <link rel="stylesheet" href="sistema/js/ckeditor.css">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/popper.js/1.16.1/umd/popper.min.js" integrity="sha512-ubuT8Z88WxezgSqf3RLuNi5lmjstiJcyezx34yIU2gAHonIi27Na7atqzUZCOoY4CExaoFumzOsFQ2Ch+I/HCw==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="assets/js/popper.min.js"></script>
    <script src="sistema/js/sweetalert2.all.min.js
 "></script> 
-<!--<link href="sistema/js/sweetalert2.min.css
-" rel="stylesheet">-->
-    <link href="https://cdn.jsdelivr.net/npm/@sweetalert2/theme-dark@4/dark.css" rel="stylesheet">
+<link href="sistema/js/sweetalert2.min.css" rel="stylesheet">
 
 </head>
  <style type="text/css">
