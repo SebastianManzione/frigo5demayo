@@ -5290,7 +5290,7 @@ async function mostrarTicketIngresoProcesado(ticket) {
       ${ticket.metodoPagoLabel ? `<div style="font-size:12px;color:#cbd5e1;">Pago al proveedor: <strong>${escapeHtmlTicket(ticket.metodoPagoLabel)}</strong>${ticket.totalCostoProc > 0 ? ' · $' + fmt(ticket.totalCostoProc) : ''}</div>` : ''}
       ${ticket.saldoProveedorInfo ? (function(s){
         const saldo = parseFloat(s.saldo ?? s.saldoCtaCte ?? 0);
-        const label = saldo < -0.01 ? `<span style="color:#f87171;">Debemos $${fmt(Math.abs(saldo))}</span>` : (saldo > 0.01 ? `<span style="color:#86efac;">Nos deben $${fmt(saldo)}</span>` : '<span>Saldado</span>');
+        const label = saldo < -0.01 ? `<span style="color:#f87171;">Debemos $${fmt(Math.abs(saldo))}</span>` : (saldo > 0.01 ? `<span style="color:#86efac;">A favor -$${fmt(saldo)}</span>` : '<span>Saldado</span>');
         return `<div style="font-size:12px;color:#cbd5e1;border-top:1px solid #334155;padding-top:6px;margin-top:2px;">Estado cuenta ${escapeHtmlTicket(ticket.proveedorNombre)}: ${label}</div>`;
       })(ticket.saldoProveedorInfo) : ''}
       ${ticket.observacion ? `<div style="font-size:12px;color:#94a3b8;">Obs: ${escapeHtmlTicket(ticket.observacion)}</div>` : ''}
@@ -5439,7 +5439,7 @@ function imprimirTicketIngreso80mm(ticket, items, totalConCosto, hayCostos) {
     ${ticket.metodoPagoLabel ? `<div class="sep"></div><div class="row"><span>Pago proveedor:</span><strong>${escapeHtmlTicket(ticket.metodoPagoLabel)}</strong></div>${ticket.totalCostoProc > 0 ? `<div class="row"><span>Importe:</span><span>$${fmt(ticket.totalCostoProc)}</span></div>` : ''}` : ''}
     ${ticket.saldoProveedorInfo ? (function(s){
         const saldo = parseFloat(s.saldo ?? s.saldoCtaCte ?? 0);
-        const saldoTxt = saldo < -0.01 ? 'Debemos $' + fmt(Math.abs(saldo)) : (saldo > 0.01 ? 'Nos deben $' + fmt(saldo) : 'Saldado');
+        const saldoTxt = saldo < -0.01 ? 'Debemos $' + fmt(Math.abs(saldo)) : (saldo > 0.01 ? 'A favor -$' + fmt(saldo) : 'Saldado');
         return `<div class="sep"></div><div class="center" style="font-weight:800;font-size:14px;">--- CTA CTE PROVEEDOR ---</div><div class="row"><span>Saldo actual:</span><strong>${saldoTxt}</strong></div>`;
     })(ticket.saldoProveedorInfo) : ''}
     ${ticket.observacion ? `<div class="sep"></div><div><strong>Obs:</strong> ${escapeHtmlTicket(ticket.observacion)}</div>` : ''}

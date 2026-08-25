@@ -35,13 +35,25 @@ try {
             $ventaId = trim($_POST['venta_id'] ?? '');
             if ($ventaId === '') throw new InvalidArgumentException('venta_id requerido');
 
-            $chk = $pdo->prepare("SELECT estado_cobro FROM balmanz_ventas WHERE venta_id = ? LIMIT 1");
+            $tieneIdPedido = false;
+            try {
+                $tieneIdPedido = (bool)$pdo->query("SHOW COLUMNS FROM balmanz_ventas LIKE 'id_pedido_prep'")->fetch();
+            } catch (Throwable $e) {
+                $tieneIdPedido = false;
+            }
+
+            $sqlChk = $tieneIdPedido
+                ? "SELECT estado_cobro, id_pedido_prep FROM balmanz_ventas WHERE venta_id = ? LIMIT 1"
+                : "SELECT estado_cobro FROM balmanz_ventas WHERE venta_id = ? LIMIT 1";
+            $chk = $pdo->prepare($sqlChk);
             $chk->execute([$ventaId]);
             $row = $chk->fetch(PDO::FETCH_ASSOC);
             if (!$row) throw new RuntimeException('Venta no encontrada');
             if (!in_array($row['estado_cobro'], ['pendiente', 'parcial'], true)) {
                 throw new RuntimeException('La venta no está en estado pendiente o parcial');
             }
+
+            $idPedidoPrepVinculado = $tieneIdPedido ? (int)($row['id_pedido_prep'] ?? 0) : 0;
 
             $stmt = $pdo->prepare("UPDATE balmanz_ventas
                         SET estado_cobro = 'cancelado',
@@ -51,7 +63,21 @@ try {
                         WHERE venta_id = ?");
             $stmt->execute([$ventaId]);
 
-            echo json_encode(['success' => true, 'venta_id' => $ventaId]);
+            // Si la venta venía de un pedido de cocina, cancelar también el pedido
+            if ($idPedidoPrepVinculado > 0) {
+                try {
+                    pedidosPrepAsegurarEsquema($pdo);
+                    pedidosPrepCancelar($pdo, $idPedidoPrepVinculado);
+                } catch (Throwable $ignored) {
+                    // La venta ya quedó cancelada; el sync periódico también limpia huérfanos
+                }
+            }
+
+            echo json_encode([
+                'success' => true,
+                'venta_id' => $ventaId,
+                'idPedidoPrep' => $idPedidoPrepVinculado > 0 ? $idPedidoPrepVinculado : null,
+            ]);
             break;
 
         // ------------------------------------------------------------------

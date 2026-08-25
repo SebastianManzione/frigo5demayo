@@ -240,7 +240,7 @@ function fmtM($v) { return '$' . number_format((float)$v, 2, ',', '.'); }
                   <?php foreach ($conSaldo as $pv): ?>
                     <tr>
                       <td><?= htmlspecialchars($pv['nombre']) ?></td>
-                      <td class="text-right text-danger font-weight-bold"><?= fmtM($pv['saldo']) ?></td>
+                      <td class="text-right text-success font-weight-bold"><?= fmtSaldoProveedorPantalla($pv['saldo']) ?></td>
                       <td>
                         <button type="button" class="btn btn-xs btn-outline-success"
                                 onclick="seleccionarProveedor(<?= (int)$pv['idProveedor'] ?>, <?= abs((float)$pv['saldo']) ?>)">
@@ -321,11 +321,11 @@ document.addEventListener('DOMContentLoaded', function () {
     if (!opt.value) { rowSaldo.style.display = 'none'; return; }
     rowSaldo.style.display = '';
     if (saldo < 0) {
-      infoSaldo.innerHTML = '<i class="fas fa-exclamation-circle text-danger"></i> <strong>Saldo deudor:</strong> '
-        + fmtSaldo(Math.abs(saldo)) + ' (les debemos a ellos)';
+      infoSaldo.innerHTML = '<i class="fas fa-check-circle text-success"></i> <strong>Le debemos:</strong> -'
+        + fmtSaldo(Math.abs(saldo));
     } else if (saldo > 0) {
-      infoSaldo.innerHTML = '<i class="fas fa-check-circle text-success"></i> <strong>Saldo a favor:</strong> '
-        + fmtSaldo(saldo) + ' (saldo a nuestro favor)';
+      infoSaldo.innerHTML = '<i class="fas fa-exclamation-circle text-danger"></i> <strong>Nos deben:</strong> '
+        + fmtSaldo(saldo);
     } else {
       infoSaldo.innerHTML = '<i class="fas fa-circle text-secondary"></i> Saldo en cero';
     }

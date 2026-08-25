@@ -69,10 +69,15 @@ $totalActivos     = consultar([], 'SELECT COUNT(*) as total FROM proveedores WHE
                   <a class="btn btn-success btn-sm" href="proveedor_alta">
                     <i class="fas fa-plus"></i> Nuevo Proveedor
                   </a>
+                  <?php if ((int)($_SESSION['login']['rol'] ?? 0) === 22) { ?>
+                  <a class="btn btn-warning btn-sm" href="ctacte_proveedor_saldo_inicial">
+                    <i class="fas fa-balance-scale"></i> Saldo inicial cta. cte.
+                  </a>
+                  <?php } ?>
                 </div>
               </div>
               <div class="card-body">
-                <table id="tablaProveedores" class="table table-sm table-bordered table-hover table-striped">
+                <table id="tablaProveedoresListado" class="table table-sm table-bordered table-hover table-striped">
                   <thead class="thead-dark">
                     <tr>
                       <th><i class="fas fa-hashtag"></i> ID</th>
@@ -99,10 +104,10 @@ $totalActivos     = consultar([], 'SELECT COUNT(*) as total FROM proveedores WHE
                         $saldoProvHtml  = '<span class="text-muted">—</span>';
                         $saldoProvOrder = 0;
                       } elseif ($saldoProv > 0) {
-                        $saldoProvHtml  = '<span class="text-danger font-weight-bold">$' . number_format($saldoProv, 2, ',', '.') . '</span>';
+                        $saldoProvHtml  = '<span class="text-danger font-weight-bold">' . fmtSaldoProveedorPantalla($saldoProv) . '</span>';
                         $saldoProvOrder = $saldoProv;
                       } elseif ($saldoProv < 0) {
-                        $saldoProvHtml  = '<span class="text-success font-weight-bold">$' . number_format(abs($saldoProv), 2, ',', '.') . '</span>';
+                        $saldoProvHtml  = '<span class="text-success font-weight-bold">' . fmtSaldoProveedorPantalla($saldoProv) . '</span>';
                         $saldoProvOrder = $saldoProv;
                       } else {
                         $saldoProvHtml  = '<span class="text-muted">$0</span>';
@@ -225,13 +230,14 @@ $totalActivos     = consultar([], 'SELECT COUNT(*) as total FROM proveedores WHE
 
 <script>
 $(document).ready(function () {
-  $('#tablaProveedores').DataTable({
+  $('#tablaProveedoresListado').DataTable({
     stateSave: true,
-    pageLength: 25,
+    pageLength: 100,
+    lengthMenu: [[25, 50, 100, 200, -1], [25, 50, 100, 200, 'Todos']],
     order: [[0, 'asc']],
     language: { url: 'plugins/datatables-i18n/es-AR.json' },
     columnDefs: [{ orderable: false, targets: 8 }],
-    dom: 'Bfrtip',
+    dom: '<"row"<"col-sm-12 col-md-6"l><"col-sm-12 col-md-6"f>>Brtip',
     buttons: [
       {
         extend: 'excel',
@@ -268,6 +274,15 @@ $(document).ready(function () {
   function mmpFmtMoney(valor) {
     var numero = Number(valor || 0);
     return '$' + numero.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function mmpFmtSaldoProv(valor) {
+    var numero = Number(valor || 0);
+    var txt = Math.abs(numero).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    if (numero < -0.009) {
+      return '-$' + txt;
+    }
+    return '$' + txt;
   }
 
   function mmpFmtCantidad(valor) {
@@ -416,8 +431,8 @@ $(document).ready(function () {
 
       var saldo = Number((data.proveedor && data.proveedor.saldoCtaCte) || 0);
       var saldoTexto = saldo < 0
-        ? 'Le debemos ' + mmpFmtMoney(Math.abs(saldo))
-        : (saldo > 0 ? 'Nos debe / adelanto ' + mmpFmtMoney(saldo) : 'Saldo al día');
+        ? '<span class="text-success">Le debemos ' + mmpFmtSaldoProv(saldo) + '</span>'
+        : (saldo > 0 ? '<span class="text-danger">Nos deben ' + mmpFmtSaldoProv(saldo) + '</span>' : 'Saldo al día');
       var resumen = '<strong>Movimientos cargados:</strong> ' + ((data.movimientos || []).length);
       resumen += ' &nbsp;|&nbsp; <strong>Saldo:</strong> ' + saldoTexto;
       jQuery('#mmp-resumen').html(resumen);

@@ -249,5 +249,20 @@ require($_GLOBALS['path']."/sistema/inc/header.php");
 	}
 		$marcas=getMarcas();
 
+if (!function_exists('fmtSaldoProveedorPantalla')) {
+    /**
+     * Nos deben (positivo): $X sin signo.
+     * Le debemos (negativo): -$X.
+     */
+    function fmtSaldoProveedorPantalla($saldo): string
+    {
+        $n = round((float)$saldo, 2);
+        if ($n < -0.009) {
+            return '-$' . number_format(abs($n), 2, ',', '.');
+        }
+        return '$' . number_format(abs($n), 2, ',', '.');
+    }
+}
+
 ?>
 

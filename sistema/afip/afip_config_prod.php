@@ -1,9 +1,7 @@
-
 <?php
 // afip_config_prod.php
-// Config AFIP con valores centralizados desde tabla config
+// Config AFIP centralizada desde tabla config (CUIT, pto vta, testing/producción).
 
-// Cargar configuración desde BD
 $cfgDB = null;
 $configFile = __DIR__ . '/../clases/config.php';
 if (is_file($configFile)) {
@@ -13,23 +11,16 @@ if (is_file($configFile)) {
     }
 }
 
-// Valores de configuración con fallbacks
-$cuit = ($cfgDB['afip_cuit'] ?? '30717130193');
-
-// IMPORTANTE: Por ahora usar siempre producción (los certificados de testing tienen problemas)
-// TODO: Generar certificados de homologación válidos para localhost
-$production = true; // Forzado a true por certificados
-
-$ptoVta = isset($cfgDB['afip_pto_vta']) && $cfgDB['afip_pto_vta'] > 0 
-    ? (int)$cfgDB['afip_pto_vta'] 
+$cuit = preg_replace('/\D/', '', (string)($cfgDB['afip_cuit'] ?? ''));
+$production = !empty($cfgDB['afip_production']);
+$ptoVta = isset($cfgDB['afip_pto_vta']) && (int)$cfgDB['afip_pto_vta'] > 0
+    ? (int)$cfgDB['afip_pto_vta']
     : null;
 
-// Detectar certificados - siempre usar keys_prod por ahora
-$keysDir = __DIR__.'/keys_prod';
+$keysDir = $production ? (__DIR__ . '/keys_prod') : (__DIR__ . '/keys');
 $certFile = null;
 $keyFile = null;
 
-// Buscar archivos .crt y .key en el directorio
 if (is_dir($keysDir)) {
     $files = scandir($keysDir);
     foreach ($files as $file) {
@@ -42,9 +33,12 @@ if (is_dir($keysDir)) {
     }
 }
 
-// Fallback a nombres específicos si no se encontraron
-if (!$certFile) $certFile = $keysDir . '/certificado.crt';
-if (!$keyFile) $keyFile = $keysDir . '/MiClavePrivada.key';
+if (!$certFile) {
+    $certFile = $keysDir . '/certificado.crt';
+}
+if (!$keyFile) {
+    $keyFile = $keysDir . '/MiClavePrivada.key';
+}
 
 return [
   'production' => $production,
@@ -52,6 +46,6 @@ return [
   'cuit'       => $cuit,
   'cert'       => $certFile,
   'key'        => $keyFile,
-  'cache_dir'  => __DIR__.'/afip_cache_shared',
-  'pto_vta_default' => $ptoVta, // Punto de venta predeterminado (null = auto)
+  'cache_dir'  => __DIR__ . '/afip_cache_shared',
+  'pto_vta_default' => $ptoVta,
 ];

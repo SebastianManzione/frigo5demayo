@@ -226,9 +226,9 @@ try {
                       if ($chkSaldo) {
                           $saldoRaw = (float)($prov['saldoCtaCte'] ?? 0);
                           if ($saldoRaw < -0.01) {
-                              echo '<br><small>Debemos $' . number_format(abs($saldoRaw),2,',','.') . '</small>';
+                              echo '<br><small class="text-success">Debemos ' . fmtSaldoProveedorPantalla($saldoRaw) . '</small>';
                           } elseif ($saldoRaw > 0.01) {
-                              echo '<br><small>Nos deben $' . number_format($saldoRaw,2,',','.') . '</small>';
+                              echo '<br><small class="text-danger">Nos deben ' . fmtSaldoProveedorPantalla($saldoRaw) . '</small>';
                           }
                       }
                   } catch (Exception $e) {}

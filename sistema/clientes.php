@@ -223,11 +223,16 @@ try {
                 <a class="btn btn-success btn-sm" href="cliente_alta">
                   <i class="fas fa-user-plus"></i> Nuevo Cliente
                 </a>
+                <?php if ((int)($_SESSION['login']['rol'] ?? 0) === 22) { ?>
+                <a class="btn btn-warning btn-sm" href="ctacte_saldo_inicial">
+                  <i class="fas fa-balance-scale"></i> Saldo inicial cta. cte.
+                </a>
+                <?php } ?>
               </div>
             </div>
             <!-- /.card-header -->
             <div class="card-body">
-              <table id="example3" class="table table-sm table-bordered table-hover table-striped">
+              <table id="tablaClientes" class="table table-sm table-bordered table-hover table-striped">
                 <thead class="thead-dark">
                 <tr>
                   <th><i class="fas fa-hashtag"></i> ID</th>
@@ -368,9 +373,10 @@ try {
 ?>
 <script>
 $(document).ready(function() {
-    $('#example3').DataTable({
+    $('#tablaClientes').DataTable({
         stateSave: true,
-        pageLength: 25,
+        pageLength: 100,
+        lengthMenu: [[25, 50, 100, 200, -1], [25, 50, 100, 200, 'Todos']],
         order: [[0, 'asc']],
         language: {
             url: 'plugins/datatables-i18n/es-AR.json'
@@ -378,7 +384,7 @@ $(document).ready(function() {
         columnDefs: [
             { orderable: false, targets: 7 } // Deshabilitar ordenamiento en columna de acciones
         ],
-        dom: 'Bfrtip',
+        dom: '<"row"<"col-sm-12 col-md-6"l><"col-sm-12 col-md-6"f>>Brtip',
         buttons: [
             {
                 extend: 'excel',

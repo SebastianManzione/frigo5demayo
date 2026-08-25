@@ -27,6 +27,7 @@ require_once __DIR__ . '/config_balmanz.php';
 require_once __DIR__ . '/config_db_runtime.php';
 require_once __DIR__ . '/turnero_funciones.php';
 require_once __DIR__ . '/sistema/inc/caja_turno_totales.php';
+require_once __DIR__ . '/sistema/inc/arca_tipo_factura.php';
 
 // ConexiÃƒÂ³n a BD
 try {
@@ -2249,46 +2250,26 @@ function asegurarColumnasClienteFiscalesMysqli(mysqli $conn): void {
 }
 
 function decidirTipoFacturaArcaAutomatico(mysqli $conn, ?int $idCliente): array {
-    // Devuelve: ['idTipoFactura' => '1|6|11', 'tipoDoc' => '99|96|80', 'nroDoc' => 'valor']
-    
-    // Si no hay cliente, es Factura C (consumidor final)
-    if (!$idCliente || $idCliente <= 0) {
-        return ['idTipoFactura' => '11', 'tipoDoc' => '99', 'nroDoc' => '0'];
+    $condicionEmisor = 'Responsable Inscripto';
+    $cfgRes = $conn->query("SELECT afip_condicion_iva FROM config WHERE idConfig = 1 LIMIT 1");
+    if ($cfgRes && $cfgRes->num_rows > 0) {
+        $condicionEmisor = (string)($cfgRes->fetch_assoc()['afip_condicion_iva'] ?? $condicionEmisor);
     }
 
-    // Obtener datos del cliente
-    $stmt = $conn->prepare("SELECT cuitCliente, razonSocialCliente, idCondicionIvaCliente FROM clientes WHERE idCliente = ?");
-    if (!$stmt) {
-        return ['idTipoFactura' => '11', 'tipoDoc' => '99', 'nroDoc' => '0'];
+    $cliente = null;
+    if ($idCliente && $idCliente > 0) {
+        asegurarColumnasClienteFiscalesMysqli($conn);
+        $stmt = $conn->prepare("SELECT nombre, cuitCliente, razonSocialCliente, idCondicionIvaCliente, tipoDocCliente, nroDocCliente FROM clientes WHERE idCliente = ?");
+        if ($stmt) {
+            $stmt->bind_param('i', $idCliente);
+            $stmt->execute();
+            $result = $stmt->get_result();
+            $cliente = $result ? $result->fetch_assoc() : null;
+            $stmt->close();
+        }
     }
 
-    $stmt->bind_param('i', $idCliente);
-    $stmt->execute();
-    $result = $stmt->get_result();
-    $cliente = $result->fetch_assoc();
-    $stmt->close();
-
-    if (!$cliente) {
-        return ['idTipoFactura' => '11', 'tipoDoc' => '99', 'nroDoc' => '0'];
-    }
-
-    // Si no tiene CUIT o razÃƒÂ³n social, es Factura B (consumidor final sin IVA)
-    if (empty($cliente['cuitCliente']) || empty($cliente['razonSocialCliente'])) {
-        return ['idTipoFactura' => '6', 'tipoDoc' => '99', 'nroDoc' => '0'];
-    }
-
-    // Si tiene datos fiscales, es Factura A (responsable inscripto o que requiere factura)
-    // CUIT debe tener 11 dÃƒÂ­gitos
-    $tipoDoc = 99; // Consumidor final por defecto
-    $nroDoc = '0';
-    
-    $cuit = preg_replace('/\D/', '', $cliente['cuitCliente']);
-    if (strlen($cuit) === 11) {
-        $tipoDoc = 80; // CUIT
-        $nroDoc = $cuit;
-    }
-
-    return ['idTipoFactura' => '1', 'tipoDoc' => (string)$tipoDoc, 'nroDoc' => $nroDoc];
+    return arca_decidir_tipo_factura($cliente ?: null, $condicionEmisor);
 }
 
 function obtenerColumnasTablaMysqli(mysqli $conn, string $tabla): array {
@@ -3174,22 +3155,17 @@ function registrarComprobanteDesdePagoBalmanz(mysqli $conn, int $idVentaLegacy, 
         }
     }
 
-    // Decidir si generar factura ARCA
+    // Decidir si generar factura ARCA: no facturar imputación a cta cte.
     $debeGenerarFactura = false;
-    if (esMetodoNoEfectivoBalmanz($codigoMetodo)) {
-        // Siempre generar para mÃƒÂ©todos no-efectivo (tarjeta, transferencia, etc)
-        $debeGenerarFactura = true;
-    } else {
-        // Para efectivo, consultar configuraciÃƒÂ³n
-        $cfgEfectivo = $conn->query("SELECT facturar_cobros_efectivo FROM config WHERE idConfig = 1 LIMIT 1");
-        if ($cfgEfectivo && $cfgEfectivo->num_rows > 0) {
-            $cfg = $cfgEfectivo->fetch_assoc();
-            $debeGenerarFactura = (bool)($cfg['facturar_cobros_efectivo'] ?? 0);
-        }
+    $facturarEfectivo = false;
+    $cfgEfectivo = $conn->query("SELECT facturar_cobros_efectivo FROM config WHERE idConfig = 1 LIMIT 1");
+    if ($cfgEfectivo && $cfgEfectivo->num_rows > 0) {
+        $facturarEfectivo = (bool)($cfgEfectivo->fetch_assoc()['facturar_cobros_efectivo'] ?? 0);
     }
+    $debeGenerarFactura = arca_debe_facturar_metodo($codigoMetodo, $facturarEfectivo);
 
     if ($debeGenerarFactura) {
-        prepararComprobanteArcaPendiente($conn, $idVentaLegacy, $idComprobante, $monto, $codigoMetodo, $nombreMetodo, $ref);
+        prepararComprobanteArcaPendiente($conn, $idVentaLegacy, $idComprobante, $monto, $codigoMetodo, $nombreMetodo, $ref, $ventaIdBalmanz);
     }
 
     return [
@@ -3211,9 +3187,15 @@ function prepararComprobanteArcaPendiente(
     float $monto,
     string $codigoMetodo,
     string $nombreMetodo,
-    string $referenciaPago
+    string $referenciaPago,
+    string $ventaIdBalmanz = '',
+    int $idClienteForzado = 0,
+    string $origenArca = ''
 ): void {
-    if ($idVentaLegacy <= 0 || $idComprobante <= 0 || $monto <= 0) {
+    if ($idComprobante <= 0 || $monto <= 0) {
+        return;
+    }
+    if ($idVentaLegacy <= 0 && $idClienteForzado <= 0) {
         return;
     }
 
@@ -3238,29 +3220,43 @@ function prepararComprobanteArcaPendiente(
         }
     }
 
-    // Obtener idCliente desde venta
-    $idCliente = null;
-    $ventaRes = $conn->query("SELECT id_cliente FROM balmanz_ventas WHERE id = $idVentaLegacy LIMIT 1");
-    if ($ventaRes && $ventaRes->num_rows > 0) {
-        $ventaRow = $ventaRes->fetch_assoc();
-        $idCliente = (int)($ventaRow['id_cliente'] ?? 0);
-        if ($idCliente <= 0) {
-            $idCliente = null;
+    $idCliente = $idClienteForzado > 0 ? $idClienteForzado : 0;
+    $ventaIdBal = trim($ventaIdBalmanz);
+    if ($idCliente <= 0 && $ventaIdBal !== '') {
+        $vid = $conn->real_escape_string($ventaIdBal);
+        $ventaRes = $conn->query("SELECT id_cliente FROM balmanz_ventas WHERE venta_id = '$vid' LIMIT 1");
+        if ($ventaRes && $ventaRes->num_rows > 0) {
+            $idCliente = (int)($ventaRes->fetch_assoc()['id_cliente'] ?? 0);
+        }
+    }
+    if ($idCliente <= 0 && $idVentaLegacy > 0) {
+        $ventaRes = $conn->query("SELECT idCliente FROM ventas WHERE idVenta = $idVentaLegacy LIMIT 1");
+        if ($ventaRes && $ventaRes->num_rows > 0) {
+            $idCliente = (int)($ventaRes->fetch_assoc()['idCliente'] ?? 0);
         }
     }
 
-    // Decidir tipo de factura segÃƒÂºn cliente
-    $tipoFactura = decidirTipoFacturaArcaAutomatico($conn, $idCliente);
-
-    $importeTotal = round($monto, 2);
-    $importeNeto = round($importeTotal / 1.21, 2);
-    $importeIVA = round($importeTotal - $importeNeto, 2);
+    $tipoFactura = decidirTipoFacturaArcaAutomatico($conn, $idCliente > 0 ? $idCliente : null);
+    $importes = arca_calcular_importes_iva($monto);
+    $importeTotal = $importes['total'];
+    $importeNeto = $importes['neto'];
+    $importeIVA = $importes['iva'];
     $referenciaSegura = $conn->real_escape_string(trim($referenciaPago));
-    $observacion = 'Pendiente ARCA (auto) - mÃƒÂ©todo: ' . trim($nombreMetodo) . ' [' . trim($codigoMetodo) . ']';
+    $observacion = 'Pendiente ARCA (auto) - metodo: ' . trim($nombreMetodo) . ' [' . trim($codigoMetodo) . ']';
+    if ($origenArca === 'cobro_cta_cte') {
+        $observacion .= ' - cobro cuenta corriente';
+    }
     if ($referenciaSegura !== '') {
         $observacion .= ' ref: ' . $referenciaSegura;
     }
     $observacion = $conn->real_escape_string($observacion);
+    $rSocial = $conn->real_escape_string((string)($tipoFactura['rSocial'] ?? 'Consumidor Final'));
+    $nroDocSql = $conn->real_escape_string((string)($tipoFactura['nroDoc'] ?? '0'));
+    $tipoDoc = (int)($tipoFactura['tipoDoc'] ?? 99);
+    $idTipo = (int)($tipoFactura['idTipoFactura'] ?? 6);
+    $impTotalSql = number_format($importeTotal, 2, '.', '');
+    $impNetoSql = number_format($importeNeto, 2, '.', '');
+    $impIvaSql = number_format($importeIVA, 2, '.', '');
 
     $insColsArca = [];
     $insValsArca = [];
@@ -3273,16 +3269,28 @@ function prepararComprobanteArcaPendiente(
 
     $addArca('idVenta', (string)$idVentaLegacy);
     $addArca('idComprobante', (string)$idComprobante);
-    $addArca('idTipoFactura', $tipoFactura['idTipoFactura']);
+    $addArca('idTipoFactura', (string)$idTipo);
     $addArca('ptoVenta', (string)$ptoVta);
-    $addArca('tipoDoc', $tipoFactura['tipoDoc']);
-    $addArca('nroDoc', "'" . $conn->real_escape_string($tipoFactura['nroDoc']) . "'");
-    $addArca('importeTotal', number_format($importeTotal, 2, '.', ''));
-    $addArca('importeNeto', number_format($importeNeto, 2, '.', ''));
-    $addArca('importeIVA', number_format($importeIVA, 2, '.', ''));
+    $addArca('PtoVta', (string)$ptoVta);
+    $addArca('CbteTipo', (string)$idTipo);
+    $addArca('tipoDoc', (string)$tipoDoc);
+    $addArca('DocTipo', (string)$tipoDoc);
+    $addArca('nroDoc', "'$nroDocSql'");
+    $addArca('DocNro', "'$nroDocSql'");
+    $addArca('importeTotal', $impTotalSql);
+    $addArca('ImpTotal', $impTotalSql);
+    $addArca('importeNeto', $impNetoSql);
+    $addArca('ImpNeto', $impNetoSql);
+    $addArca('importeIVA', $impIvaSql);
+    $addArca('ImpIva', $impIvaSql);
     $addArca('fechaEmision', 'NOW()');
+    $addArca('fecha', 'NOW()');
     $addArca('concepto', '1');
     $addArca('observaciones', "'$observacion'");
+    $addArca('observacion', "'$observacion'");
+    $addArca('rSocial', "'$rSocial'");
+    $addArca('moneda', "'PES'");
+    $addArca('cae', "''");
 
     if (empty($insColsArca)) {
         return;
@@ -3290,6 +3298,7 @@ function prepararComprobanteArcaPendiente(
 
     $sqlArca = "INSERT INTO facturas_arca (" . implode(',', $insColsArca) . ") VALUES (" . implode(',', $insValsArca) . ")";
     if (!$conn->query($sqlArca)) {
+        error_log('ARCA pendiente INSERT falló: ' . $conn->error . ' SQL=' . $sqlArca);
         return;
     }
 
@@ -3302,6 +3311,88 @@ function prepararComprobanteArcaPendiente(
     if (in_array('idFacturaArca', $colsComp, true)) {
         $conn->query("UPDATE comprobantes_pago SET idFacturaArca = $idFacturaArca WHERE idComprobante = $idComprobante");
     }
+}
+
+function registrarArcaPendienteCobroCtaCteMysqli(
+    mysqli $conn,
+    int $idCliente,
+    int $idCajero,
+    float $monto,
+    string $codigoMetodo,
+    string $nombreMetodo,
+    string $referencia
+): void {
+    if ($idCliente <= 0 || $monto <= 0) {
+        return;
+    }
+
+    $facturarEfectivo = false;
+    $cfgEfectivo = $conn->query("SELECT facturar_cobros_efectivo FROM config WHERE idConfig = 1 LIMIT 1");
+    if ($cfgEfectivo && $cfgEfectivo->num_rows > 0) {
+        $facturarEfectivo = (bool)($cfgEfectivo->fetch_assoc()['facturar_cobros_efectivo'] ?? 0);
+    }
+    if (!arca_debe_facturar_metodo($codigoMetodo, $facturarEfectivo)) {
+        return;
+    }
+
+    $colsComp = obtenerColumnasTablaMysqli($conn, 'comprobantes_pago');
+    if (empty($colsComp)) {
+        return;
+    }
+
+    $origen = mapearOrigenComprobantePorMetodo($codigoMetodo);
+    $ref = $conn->real_escape_string($referencia);
+    $obsCompEsc = $conn->real_escape_string('Cobro cuenta corriente: ' . $nombreMetodo);
+    $datosMp = $conn->real_escape_string(json_encode([
+        'fuente' => 'cobro_cta_cte',
+        'id_cliente' => $idCliente,
+        'metodo_codigo' => $codigoMetodo,
+        'metodo_nombre' => $nombreMetodo,
+        'referencia' => $referencia,
+    ], JSON_UNESCAPED_UNICODE));
+
+    $insCols = [];
+    $insVals = [];
+    $addC = function (string $col, string $valSql) use (&$insCols, &$insVals, $colsComp): void {
+        if (in_array($col, $colsComp, true)) {
+            $insCols[] = "`$col`";
+            $insVals[] = $valSql;
+        }
+    };
+    $addC('idVenta', '0');
+    $addC('archivo', "''");
+    $addC('estado', "'aprobado'");
+    $addC('idUsuarioAprobador', $idCajero > 0 ? (string)$idCajero : 'NULL');
+    $addC('fechaAprobacion', 'NOW()');
+    $addC('observaciones', "'$obsCompEsc'");
+    $addC('idOrigenComprobante', (string)$origen);
+    $addC('referenciaPago', $ref !== '' ? "'$ref'" : "'CTA-$idCliente'");
+    $addC('monto', number_format($monto, 2, '.', ''));
+    $addC('datosMercadoPago', "'$datosMp'");
+    if (empty($insCols)) {
+        return;
+    }
+    $sqlComp = "INSERT INTO comprobantes_pago (" . implode(',', $insCols) . ") VALUES (" . implode(',', $insVals) . ")";
+    if (!$conn->query($sqlComp)) {
+        return;
+    }
+    $idComprobante = (int)$conn->insert_id;
+    if ($idComprobante <= 0) {
+        return;
+    }
+
+    prepararComprobanteArcaPendiente(
+        $conn,
+        0,
+        $idComprobante,
+        $monto,
+        $codigoMetodo,
+        $nombreMetodo,
+        $referencia,
+        '',
+        $idCliente,
+        'cobro_cta_cte'
+    );
 }
 
 function obtenerVentasRecientes($conn, $limit = 8) {
@@ -11420,20 +11511,24 @@ try {
 
                 // Obtener mÃƒÂ©todo de pago
                 $metodoNombreCobro = 'Efectivo';
+                $codigoMetodoCobro = 'efectivo';
                 if ($idMetodoCobro > 0) {
-                    $resMetodoCobro = $conn->query("SELECT nombre FROM balmanz_metodos_pago WHERE id_metodo_pago = $idMetodoCobro AND activo = 1 LIMIT 1");
+                    $resMetodoCobro = $conn->query("SELECT codigo, nombre FROM balmanz_metodos_pago WHERE id_metodo_pago = $idMetodoCobro AND activo = 1 LIMIT 1");
                     if ($resMetodoCobro && $resMetodoCobro->num_rows > 0) {
-                        $metodoNombreCobro = $resMetodoCobro->fetch_assoc()['nombre'];
+                        $rowMetodoCobro = $resMetodoCobro->fetch_assoc();
+                        $metodoNombreCobro = (string)($rowMetodoCobro['nombre'] ?? 'Efectivo');
+                        $codigoMetodoCobro = strtolower(trim((string)($rowMetodoCobro['codigo'] ?? 'efectivo')));
                     } else {
                         $idMetodoCobro = 0;
                     }
                 }
                 if ($idMetodoCobro <= 0) {
-                    $resEfCobro = $conn->query("SELECT id_metodo_pago, nombre FROM balmanz_metodos_pago WHERE codigo='efectivo' AND activo=1 LIMIT 1");
+                    $resEfCobro = $conn->query("SELECT id_metodo_pago, codigo, nombre FROM balmanz_metodos_pago WHERE codigo='efectivo' AND activo=1 LIMIT 1");
                     if ($resEfCobro && $resEfCobro->num_rows > 0) {
                         $rowEfCobro = $resEfCobro->fetch_assoc();
                         $idMetodoCobro = (int)$rowEfCobro['id_metodo_pago'];
-                        $metodoNombreCobro = $rowEfCobro['nombre'];
+                        $metodoNombreCobro = (string)($rowEfCobro['nombre'] ?? 'Efectivo');
+                        $codigoMetodoCobro = strtolower(trim((string)($rowEfCobro['codigo'] ?? 'efectivo')));
                     }
                 }
 
@@ -11460,6 +11555,16 @@ try {
                 }
                 $referenciaCta = $idMovCobro > 0 ? ('MCJ-' . $idMovCobro) : 'cobro_cta_cte';
                 registrarMovimientoCtaCteMysqli($conn, $idClienteCobro, 0, $montoCobro, $conceptoCta . ' [' . $metodoNombreCobro . ']', 'cobro_cajero', $referenciaCta);
+
+                registrarArcaPendienteCobroCtaCteMysqli(
+                    $conn,
+                    $idClienteCobro,
+                    $idCajeroCobro,
+                    $montoCobro,
+                    $codigoMetodoCobro,
+                    $metodoNombreCobro,
+                    $referenciaCta
+                );
 
                 $conn->commit();
 
@@ -11561,6 +11666,25 @@ try {
                 $idUnidad = array_key_exists('idUnidad', $payloadPrep) ? (int)$payloadPrep['idUnidad'] : null;
                 $response['success'] = true;
                 $response['data'] = pedidosPrepActualizarCantidad($pdo, $idPedidoPrep, $idDetalle, $cantidad, $idUnidad);
+            } catch (Throwable $e) {
+                $response['error'] = $e->getMessage();
+                http_response_code(400);
+            }
+            break;
+
+        case 'prep_pedidos_marcar_sin_stock':
+            require_once __DIR__ . '/sistema/clases/conexion.php';
+            require_once __DIR__ . '/sistema/clases/pedidosPreparacion.php';
+            $payloadPrep = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($payloadPrep)) {
+                $payloadPrep = $_POST;
+            }
+            try {
+                pedidosPrepAsegurarEsquema($pdo);
+                $idPedidoPrep = (int)($payloadPrep['idPedidoPrep'] ?? 0);
+                $idDetalle = (int)($payloadPrep['idDetalle'] ?? 0);
+                $response['success'] = true;
+                $response['data'] = pedidosPrepMarcarSinStock($pdo, $idPedidoPrep, $idDetalle);
             } catch (Throwable $e) {
                 $response['error'] = $e->getMessage();
                 http_response_code(400);

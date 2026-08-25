@@ -143,6 +143,12 @@ function ctacteEtiquetaTipo($debe, $haber, $origen) {
     if ($origen === 'manual') {
       return 'Cargo manual';
     }
+    if ($origen === 'cierre_ctacte') {
+      return 'Cierre de saldo';
+    }
+    if ($origen === 'saldo_inicial') {
+      return 'Saldo inicial';
+    }
     return 'Cargo';
   }
 
@@ -158,6 +164,12 @@ function ctacteEtiquetaTipo($debe, $haber, $origen) {
     }
     if ($origen === 'manual') {
       return 'Pago / haber manual';
+    }
+    if ($origen === 'cierre_ctacte') {
+      return 'Cierre de saldo';
+    }
+    if ($origen === 'saldo_inicial') {
+      return 'Saldo inicial';
     }
     return 'Pago';
   }

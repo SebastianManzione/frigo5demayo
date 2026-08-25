@@ -109,7 +109,11 @@ foreach ($movimientos as &$mov) {
   $origenMov = strtolower(trim((string)($mov['origen'] ?? '')));
   $referenciaMov = trim((string)($mov['referencia'] ?? ''));
   $tipoMov = 'Ajuste';
-  if ($debeMov > 0 && $haberMov <= 0) {
+  if ($origenMov === 'cierre_ctacte') {
+    $tipoMov = 'Cierre de saldo';
+  } elseif ($origenMov === 'saldo_inicial') {
+    $tipoMov = 'Saldo inicial';
+  } elseif ($debeMov > 0 && $haberMov <= 0) {
     $tipoMov = ((int)($mov['id_lote'] ?? 0) > 0 || stripos($conceptoMov, 'lote #') !== false)
       ? 'Ingreso mercadería'
       : 'Cargo proveedor';
@@ -218,16 +222,16 @@ $saldoActual = (float)$prov['saldoCtaCte'];  // negativo = le debemos nosotros
         <!-- Saldo actual -->
         <div class="row mb-3">
           <div class="col-12">
-            <div class="alert <?= $saldoActual < 0 ? 'alert-danger' : ($saldoActual > 0 ? 'alert-info' : 'alert-success') ?> alert-dismissible">
+            <div class="alert <?= $saldoActual > 0 ? 'alert-danger' : ($saldoActual < 0 ? 'alert-success' : 'alert-secondary') ?> alert-dismissible">
               <h5>
-                <i class="icon fas <?= $saldoActual < 0 ? 'fa-exclamation-triangle' : 'fa-check' ?>"></i>
+                <i class="icon fas <?= $saldoActual > 0 ? 'fa-exclamation-triangle' : 'fa-check' ?>"></i>
                 Saldo con el proveedor
               </h5>
               <h3>
                 <?php if ($saldoActual < 0): ?>
-                  Le debemos: <strong>$<?= number_format(abs($saldoActual),2,',','.') ?></strong>
+                  Le debemos: <strong class="text-success"><?= fmtSaldoProveedorPantalla($saldoActual) ?></strong>
                 <?php elseif ($saldoActual > 0): ?>
-                  Nos debe / Adelanto: <strong>$<?= number_format($saldoActual,2,',','.') ?></strong>
+                  Nos deben: <strong class="text-danger"><?= fmtSaldoProveedorPantalla($saldoActual) ?></strong>
                 <?php else: ?>
                   Saldado: <strong>$0,00</strong>
                 <?php endif; ?>
@@ -370,8 +374,8 @@ $saldoActual = (float)$prov['saldoCtaCte'];  // negativo = le debemos nosotros
                         <?php endif; ?>
                       </td>
                       <td class="text-right">
-                        <strong class="<?= $saldoParcial < 0 ? 'text-danger' : 'text-success' ?>">
-                          $<?= number_format($saldoParcial,2,',','.') ?>
+                        <strong class="<?= $saldoParcial > 0 ? 'text-danger' : ($saldoParcial < 0 ? 'text-success' : '') ?>">
+                          <?= fmtSaldoProveedorPantalla($saldoParcial) ?>
                         </strong>
                       </td>
                     </tr>

@@ -1713,6 +1713,20 @@ try {
             }
             break;
 
+        case 'prep_pedidos_marcar_sin_stock':
+            $payloadPrep = json_decode(file_get_contents('php://input'), true) ?: [];
+            $result = consultarServidor('prep_pedidos_marcar_sin_stock', [
+                'idPedidoPrep' => (int)($payloadPrep['idPedidoPrep'] ?? 0),
+                'idDetalle' => (int)($payloadPrep['idDetalle'] ?? 0),
+            ], 'POST');
+            $response['success'] = !empty($result['success']);
+            $response['data'] = $result['data'] ?? null;
+            $response['error'] = $result['error'] ?? null;
+            if (!$response['success']) {
+                http_response_code(400);
+            }
+            break;
+
         case 'prep_pedidos_cancelar':
             $payloadPrep = json_decode(file_get_contents('php://input'), true) ?: [];
             $result = consultarServidor('prep_pedidos_cancelar', [

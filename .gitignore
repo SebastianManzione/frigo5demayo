@@ -70,3 +70,32 @@ sistema_clases_conexion.php
 !como_comprar.txt
 
 .git_corrupt_backup_*
+
+# SDK Android y artefactos locales (no van al repo)
+tools/
+android/**/.gradle-local/
+dist/
+sistema/cache/
+*.mp4
+
+# Builds y temporales de balanzas
+balmanz/__pycache__/
+balmanz/build/
+balmanz/build_b2/
+balmanz/dist_b2/
+balmanz/logs/
+balmanz/cloudflared/
+balmanz/deploy/
+balmanz/AAA usbcom/
+balmanz_old_backup/
+balmanz/tmp_*
+balmanz/*.zip
+tmp_*.png
+
+# Paquetes de deploy
+deploy/*.zip
+deploy/paquete_*/
+deploy/turnero_paquete/
+
+# Snapshots de migración Kreas
+backups/kreas_*.json

@@ -19,9 +19,11 @@ if ($filtro_cliente !== '') {
     $where[]              = 'v.nombre LIKE :cliente';
     $params[':cliente']   = '%' . $filtro_cliente . '%';
 }
-if ($filtro_origen !== '') {
+if ($filtro_origen === 'web' || $filtro_origen === 'reparto') {
     $where[]              = 'v.origen = :origen';
     $params[':origen']    = $filtro_origen;
+} elseif ($filtro_origen === 'caja' || $filtro_origen === 'vendedor') {
+    $where[]              = "v.origen = 'vendedor'";
 }
 if ($filtro_estado !== '') {
     $where[]                   = 'v.idEstadoVenta = :estado';
@@ -48,6 +50,16 @@ $ventas = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 $codigosVenta        = array_values(array_filter(array_map(fn($v) => trim((string)($v['codVenta'] ?? '')), $ventas)));
 $balmanzMetaPorCodigo = getBalmanzVentasMetaByCodigos($codigosVenta);
+
+if ($filtro_origen === 'pedido' || $filtro_origen === 'caja' || $filtro_origen === 'vendedor') {
+    $soloPedido = ($filtro_origen === 'pedido');
+    $ventas = array_values(array_filter($ventas, static function ($row) use ($balmanzMetaPorCodigo, $soloPedido) {
+        $cod = trim((string)($row['codVenta'] ?? ''));
+        $meta = $balmanzMetaPorCodigo[$cod] ?? ventaBalmanzMetaVacia($cod);
+        $esPedido = ventaEsPedidoPrep($meta, $cod);
+        return $soloPedido ? $esPedido : !$esPedido;
+    }));
+}
 
 // ── Métodos de pago disponibles para el select ────────────────
 $stmtMetodos = $pdo->query("SELECT DISTINCT metodoPago FROM ventas WHERE metodoPago IS NOT NULL AND metodoPago != '' ORDER BY metodoPago");
@@ -118,7 +130,8 @@ $cantidadVentas = count($ventas);
                         <label class="mb-1"><i class="fas fa-tag mr-1 text-muted"></i>Origen</label>
                         <select name="filtro_origen" class="form-control form-control-sm">
                           <option value="">Todos</option>
-                          <option value="vendedor"<?=$filtro_origen==='vendedor'?' selected':''?>>Vendedor</option>
+                          <option value="caja"<?=($filtro_origen==='caja' || $filtro_origen==='vendedor')?' selected':''?>>Caja</option>
+                          <option value="pedido"<?=$filtro_origen==='pedido'?' selected':''?>>Pedido</option>
                           <option value="web"<?=$filtro_origen==='web'?' selected':''?>>Web</option>
                           <option value="reparto"<?=$filtro_origen==='reparto'?' selected':''?>>Reparto</option>
                         </select>
@@ -209,34 +222,19 @@ $cantidadVentas = count($ventas);
                   </td>
                   <td>
                     <?php
-                      $origV = strtolower((string)($value['origen'] ?? ''));
-                      switch ($origV) {
-                        case 'vendedor': echo '<span class="badge badge-success"><i class="fas fa-user-tie"></i> Vendedor</span>'; break;
-                        case 'web':      echo '<span class="badge badge-primary"><i class="fas fa-globe"></i> Web</span>'; break;
-                        case 'reparto':  echo '<span class="badge badge-warning"><i class="fas fa-truck"></i> Reparto</span>'; break;
-                        default:
-                          if ($origV !== '') echo '<span class="badge badge-secondary"><i class="fas fa-question"></i> ' . htmlspecialchars(ucfirst($origV)) . '</span>';
-                          else echo '<span class="badge badge-light"><i class="fas fa-minus"></i> -</span>';
-                      }
+                      $codVenta    = trim((string)($value['codVenta'] ?? ''));
+                      $metaBalmanz = $balmanzMetaPorCodigo[$codVenta] ?? ventaBalmanzMetaVacia($codVenta);
+                      $origenVis   = ventaOrigenVisual((string)($value['origen'] ?? ''), $metaBalmanz, $codVenta);
+                      echo '<span class="badge ' . htmlspecialchars($origenVis['badge']) . '"><i class="fas ' . htmlspecialchars($origenVis['icon']) . '"></i> '
+                        . htmlspecialchars($origenVis['label']) . '</span>';
                     ?>
                   </td>
                   <td>
                     <?php
-                      $codVenta    = trim((string)($value['codVenta'] ?? ''));
-                      $metaBalmanz = $balmanzMetaPorCodigo[$codVenta] ?? [
-                        'es_balmanz' => ($origV === 'vendedor' && preg_match('/^V\d{14,}$/', $codVenta)),
-                        'modo_venta' => '',
-                      ];
-                      $esBalmanz   = !empty($metaBalmanz['es_balmanz']);
-                      $modoBalmanz = strtolower((string)($metaBalmanz['modo_venta'] ?? ''));
-                      $modoTexto   = $modoBalmanz === 'mayorista' ? 'Mayorista' : ($modoBalmanz === 'minorista' ? 'Minorista' : 'Sin dato');
-                      $modoClase   = $modoBalmanz === 'mayorista' ? 'badge-warning' : ($modoBalmanz === 'minorista' ? 'badge-success' : 'badge-secondary');
-                      if ($esBalmanz) {
-                        echo '<span class="badge badge-info"><i class="fas fa-cash-register"></i> Balmanz</span> '
-                          . '<span class="badge ' . $modoClase . '">' . $modoTexto . '</span><br>'
-                          . '<small class="text-muted">' . htmlspecialchars($codVenta) . '</small>';
-                      } elseif ($origV !== '') {
-                        echo '<small class="text-muted">' . htmlspecialchars($codVenta ?: '-') . '</small>';
+                      if ($origenVis['key'] === 'pedido') {
+                        echo '<span class="badge badge-info"><i class="fas fa-clipboard-list"></i> ' . htmlspecialchars($origenVis['ref'] ?: $codVenta) . '</span>';
+                      } elseif ($origenVis['ref'] !== '') {
+                        echo '<small class="text-muted">' . htmlspecialchars($origenVis['ref']) . '</small>';
                       } else {
                         echo '<span class="text-muted">-</span>';
                       }

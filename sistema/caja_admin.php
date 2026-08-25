@@ -1,5 +1,6 @@
 <?php
 include('includes.php');
+require_once __DIR__ . '/inc/arca_tipo_factura.php';
 
 $rolActual     = (int)($_SESSION['login']['rol'] ?? 0);
 $idAdmin       = (int)($_SESSION['login']['idUsuario'] ?? 0);
@@ -424,6 +425,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $msgErr === '') {
                 // Actualizar saldo del cliente (reducir deuda)
                 $pdo->prepare("UPDATE clientes SET saldoCtaCte = ROUND(COALESCE(saldoCtaCte,0) - :m, 2) WHERE idCliente = :c")
                     ->execute([':m' => $monto, ':c' => $idCli]);
+
+                try {
+                    $codigoMetCobro = cajaAdminSlugMetodo($metodo);
+                    $facturarEfectivoCfg = !empty($config['facturar_cobros_efectivo']);
+                    arca_insertar_pendiente_cobro_ctacte_pdo(
+                        $pdo,
+                        $idCli,
+                        $monto,
+                        $codigoMetCobro,
+                        $metodo,
+                        $referenciaCta,
+                        $facturarEfectivoCfg
+                    );
+                } catch (Throwable $eArca) {
+                    // El cobro ya quedó registrado; ARCA no debe revertirlo.
+                }
 
                 $msgOk = 'Cobro registrado.';
             } catch (Exception $e) {
@@ -1625,9 +1642,9 @@ document.addEventListener('DOMContentLoaded', function () {
       var saldo = parseFloat(opt.getAttribute('data-saldo') || '0');
       rowSaldo.style.display = '';
       if (saldo < 0) {
-        infoSaldo.innerHTML = '<i class="fas fa-exclamation-circle text-danger"></i> <strong>Saldo deudor:</strong> ' + fmtN(Math.abs(saldo)) + ' (les debemos a ellos)';
+        infoSaldo.innerHTML = '<i class="fas fa-check-circle text-success"></i> <strong>Le debemos:</strong> -' + fmtN(Math.abs(saldo));
       } else if (saldo > 0) {
-        infoSaldo.innerHTML = '<i class="fas fa-check-circle text-success"></i> <strong>Saldo a favor:</strong> ' + fmtN(saldo);
+        infoSaldo.innerHTML = '<i class="fas fa-exclamation-circle text-danger"></i> <strong>Nos deben:</strong> ' + fmtN(saldo);
       } else {
         infoSaldo.innerHTML = '<i class="fas fa-circle text-secondary"></i> Saldo en cero';
       }

@@ -1,4 +1,5 @@
 <?php include('includes.php');
+require_once __DIR__ . '/inc/arca_tipo_factura.php';
 
 if ($_SERVER['REQUEST_METHOD'] == 'GET' && is_numeric($_GET['idVenta'])){
   $idVenta = $_GET['idVenta'];
@@ -35,28 +36,35 @@ if (empty($venta)) {
 }
 
 $venta = $venta[0];
-$metaBalmanz = getVentaBalmanzMetaByCod((string)($venta['codVenta'] ?? ''));
+$idVenta = (int)$venta['idVenta'];
+$codVenta = (string)($venta['codVenta'] ?? '');
+$metaBalmanz = getVentaBalmanzMetaByCod($codVenta);
 $esVentaBalmanz = !empty($metaBalmanz['es_balmanz']);
-$modoVentaBalmanz = strtolower((string)($metaBalmanz['modo_venta'] ?? ''));
-$modoVentaBalmanzTexto = $modoVentaBalmanz === 'mayorista' ? 'Mayorista' : ($modoVentaBalmanz === 'minorista' ? 'Minorista' : 'Sin dato');
-$modoVentaBalmanzClase = $modoVentaBalmanz === 'mayorista' ? 'badge-warning' : ($modoVentaBalmanz === 'minorista' ? 'badge-success' : 'badge-secondary');
-$origenVentaTexto = trim((string)($venta['origen'] ?? ''));
-$origenVentaTexto = $esVentaBalmanz ? 'Balmanz' : ($origenVentaTexto !== '' ? ucfirst($origenVentaTexto) : '-');
+$origenVisual = ventaOrigenVisual((string)($venta['origen'] ?? ''), $metaBalmanz, $codVenta);
+$esPedidoPrep = ($origenVisual['key'] === 'pedido');
+$origenVentaTexto = $origenVisual['label'];
+$codPedidoMostrar = trim((string)($origenVisual['ref'] ?? ''));
 $fechaRaw = $venta['fecha'] ?? $venta['fechaAlta'] ?? $venta['fecha_venta'] ?? $venta['fechaVenta'] ?? $venta['created_at'] ?? null;
-$timestamp = null;
-if ($fechaRaw !== null) {
-  if (is_numeric($fechaRaw) && (int)$fechaRaw > 1000000000) {
-    $timestamp = (int)$fechaRaw;
-  } else {
-    $ts = @strtotime($fechaRaw);
-    if ($ts !== false) { $timestamp = $ts; }
-  }
-}
-$fechaMostrar = $timestamp ? date('d/m/Y', $timestamp) : 'Sin fecha';
+$fechaMostrar = ventaFormatearFechaHora($fechaRaw) ?: 'Sin fecha';
 $usuarioVentaArr = isset($venta['idUsuario']) && is_numeric($venta['idUsuario']) ? getUsuario($venta['idUsuario']) : [];
 $usuarioVenta = (is_array($usuarioVentaArr) && count($usuarioVentaArr) > 0) ? $usuarioVentaArr[0] : null;
 
-$condicionIvaArr = ($usuarioVenta && isset($usuarioVenta['idCondicionIva'])) ? getCondicionIva($usuarioVenta['idCondicionIva']) : [];
+$idClienteVenta = (int)($venta['idCliente'] ?? ($metaBalmanz['id_cliente'] ?? 0));
+$clienteRow = null;
+if ($idClienteVenta > 0) {
+  $cliArr = get('clientes', $idClienteVenta, 'idCliente');
+  if (!empty($cliArr[0]) && is_array($cliArr[0])) {
+    $clienteRow = $cliArr[0];
+  }
+}
+
+$condicionIvaId = 0;
+if ($clienteRow && !empty($clienteRow['idCondicionIvaCliente'])) {
+  $condicionIvaId = (int)$clienteRow['idCondicionIvaCliente'];
+} elseif ($usuarioVenta && isset($usuarioVenta['idCondicionIva'])) {
+  $condicionIvaId = (int)$usuarioVenta['idCondicionIva'];
+}
+$condicionIvaArr = $condicionIvaId > 0 ? getCondicionIva($condicionIvaId) : [];
 $condicionIva = (is_array($condicionIvaArr) && count($condicionIvaArr) > 0) ? $condicionIvaArr[0] : null;
 
 $localidadArr = isset($venta['idLocalidad']) ? getLocalidad($venta['idLocalidad']) : [];
@@ -64,14 +72,25 @@ $provinciaArr = isset($venta['idProvincia']) ? getProvincia($venta['idProvincia'
 $nombreLocalidad = (is_array($localidadArr) && count($localidadArr) > 0 && isset($localidadArr[0]['nombre'])) ? $localidadArr[0]['nombre'] : 'SIN LOCALIDAD';
 $nombreProvincia = (is_array($provinciaArr) && count($provinciaArr) > 0 && isset($provinciaArr[0]['nombre'])) ? $provinciaArr[0]['nombre'] : 'SIN PROVINCIA';
 
-// Datos seguros para impresión
-$razonSocial = $usuarioVenta['txtCondicionIva2'] ?? ($venta['nombre'] ?? 'Consumidor Final');
+$razonSocial = trim((string)($clienteRow['razonSocialCliente'] ?? ''));
+if ($razonSocial === '') {
+  $razonSocial = trim((string)($clienteRow['nombre'] ?? ''));
+}
+if ($razonSocial === '') {
+  $razonSocial = $usuarioVenta['txtCondicionIva2'] ?? ($venta['nombre'] ?? ($metaBalmanz['nombre_cliente'] ?? 'Consumidor Final'));
+}
 $condicionIvaNombre = $condicionIva['nombre'] ?? 'Consumidor Final';
 $condicionIvaDatoClave = $condicionIva['dato'] ?? 'Documento';
-$condicionIvaDatoValor = $usuarioVenta['txtCondicionIva1'] ?? '-';
-$direccionMostrar = $venta['direccion'] ?? '-';
+$condicionIvaDatoValor = trim((string)($clienteRow['cuitCliente'] ?? ''));
+if ($condicionIvaDatoValor === '') {
+  $condicionIvaDatoValor = trim((string)($clienteRow['nroDocCliente'] ?? ''));
+}
+if ($condicionIvaDatoValor === '') {
+  $condicionIvaDatoValor = $usuarioVenta['txtCondicionIva1'] ?? '-';
+}
+$direccionMostrar = $clienteRow['direccion'] ?? ($venta['direccion'] ?? '-');
 $emailMostrar = $usuarioVenta['email'] ?? ($venta['email'] ?? '');
-$celularMostrar = $venta['celular'] ?? ($usuarioVenta['celular'] ?? '');
+$celularMostrar = $venta['celular'] ?? ($clienteRow['telefono'] ?? ($usuarioVenta['celular'] ?? ''));
 $estadoVenta = getEstadoVenta($venta['idEstadoVenta']);
 $estadoVentaNombre = (is_array($estadoVenta) && count($estadoVenta) > 0 && isset($estadoVenta[0]['nombre_estado'])) ? $estadoVenta[0]['nombre_estado'] : '';
 $claseEstado = '';
@@ -81,6 +100,41 @@ switch ($venta['idEstadoVenta']) {
   case 1: $claseEstado = 'bg-warning'; break;  
   case 0: $claseEstado = 'bg-primary'; break;
 }
+
+$cobro = getVentaCobroYArca($idVenta, $codVenta);
+$estadoCobro = strtolower((string)($cobro['estado_cobro'] ?? ''));
+$claseCobro = 'badge-secondary';
+$textoCobro = $estadoCobro !== '' ? ucfirst($estadoCobro) : 'Sin cobro';
+if ($estadoCobro === 'pagado') { $claseCobro = 'badge-success'; $textoCobro = 'Pagada'; }
+elseif ($estadoCobro === 'parcial') { $claseCobro = 'badge-warning'; $textoCobro = 'Pago parcial'; }
+elseif ($estadoCobro === 'pendiente') { $claseCobro = 'badge-danger'; $textoCobro = 'Pendiente de cobro'; }
+elseif ($estadoCobro === 'cancelado') { $claseCobro = 'badge-secondary'; $textoCobro = 'Cancelada'; }
+
+$facturasPorId = [];
+foreach ($cobro['facturas'] as $faRow) {
+  $facturasPorId[(int)$faRow['idFacturaArca']] = $faRow;
+}
+
+if (empty($cobro['pagos']) && trim((string)($venta['metodoPago'] ?? '')) !== '') {
+  $cobro['pagos'][] = [
+    'nombre' => (string)$venta['metodoPago'],
+    'codigo' => '',
+    'color' => '',
+    'monto' => round((float)($venta['total'] ?? 0), 2),
+    'referencia' => '',
+    'detalle' => '',
+    'estado' => $estadoCobro !== '' ? $estadoCobro : 'informado',
+    'hora' => $cobro['cobrado_at'] ?: $fechaMostrar,
+    'hora_raw' => '',
+    'anulado' => false,
+    'anulado_por' => '',
+    'id_comprobante' => 0,
+    'id_factura' => 0,
+  ];
+}
+
+$efectivoVenta = round((float)($venta['efectivo'] ?? 0), 2);
+$vueltoVenta = round((float)($venta['vuelto'] ?? 0), 2);
 ?>
 <style>
 @media print {
@@ -109,6 +163,47 @@ switch ($venta['idEstadoVenta']) {
 .d-print-inline {
   display: none;
 }
+.venta-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(140px, 1fr));
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.venta-kpi {
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #f8fafc;
+}
+.venta-kpi .lbl {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: #6b7280;
+  font-weight: 700;
+  margin-bottom: 2px;
+}
+.venta-kpi .val {
+  font-size: 16px;
+  font-weight: 700;
+  color: #111827;
+}
+.venta-kpi .sub {
+  font-size: 12px;
+  color: #6b7280;
+}
+.venta-metodo-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+@media (max-width: 992px) {
+  .venta-kpis { grid-template-columns: repeat(2, minmax(140px, 1fr)); }
+}
+
 </style>
 <div class="content-wrapper">
   <div class="content-header">
@@ -137,8 +232,8 @@ switch ($venta['idEstadoVenta']) {
                 <div class="d-flex align-items-center" style="gap:12px;">
                   <img src="img/logo.png" alt="Logo" style="height:48px;width:auto;object-fit:contain;">
                   <div>
-                    <h3 class="card-title mb-1" style="font-weight:600;">Venta #<?=$venta['codVenta']?> <span class="badge <?=$claseEstado?>"><?=$estadoVentaNombre?></span><?php if($esVentaBalmanz){ ?> <span class="badge badge-info">Balmanz</span> <span class="badge <?=$modoVentaBalmanzClase?>"><?=$modoVentaBalmanzTexto?></span><?php } ?></h3>
-                    <small style="color:#666;">Fecha: <?=$fechaMostrar?></small>
+                    <h3 class="card-title mb-1" style="font-weight:600;">Venta #<?=htmlspecialchars($codVenta)?> <span class="badge <?=$claseEstado?>"><?=$estadoVentaNombre?></span> <span class="badge <?=$claseCobro?>"><?=$textoCobro?></span><?php if($esPedidoPrep){ ?> <span class="badge badge-primary"><i class="fas fa-clipboard-list"></i> Pedido</span><?php if($codPedidoMostrar !== ''){ ?> <span class="badge badge-light"><?=htmlspecialchars($codPedidoMostrar)?></span><?php } ?><?php } elseif($esVentaBalmanz){ ?> <span class="badge <?=$origenVisual['badge']?>"><i class="fas <?=$origenVisual['icon']?>"></i> <?=htmlspecialchars($origenVisual['label'])?></span><?php } ?></h3>
+                    <small style="color:#666;">Venta: <?=$fechaMostrar?><?php if ($cobro['cobrado_at'] !== '') { ?> · Cobro: <?=$cobro['cobrado_at']?><?php if ($cobro['cajero'] !== '') { ?> por <?=htmlspecialchars($cobro['cajero'])?><?php } ?><?php } ?></small>
                   </div>
                 </div>
                 <div class="text-right no-print">
@@ -181,15 +276,179 @@ switch ($venta['idEstadoVenta']) {
                   </div>
                   <div class="col-md-4 mb-3">
                     <div class="border rounded p-2" style="background:#f8f9fa;">
-                      <strong>Código Venta:</strong> <?=$venta['codVenta']?><br>
+                      <strong>Código Venta:</strong> <?=htmlspecialchars($codVenta)?><br>
                       <strong>ID Interno:</strong> <?=$venta['idVenta']?><br>
-                      <strong>Origen:</strong> <?=htmlspecialchars($origenVentaTexto)?><br>
-                      <?php if($esVentaBalmanz){ ?>
-                        <strong>Modo Balmanz:</strong> <span class="badge <?=$modoVentaBalmanzClase?>"><?=$modoVentaBalmanzTexto?></span><br>
+                      <strong>Origen:</strong> <span class="badge <?=$origenVisual['badge']?>"><i class="fas <?=$origenVisual['icon']?>"></i> <?=htmlspecialchars($origenVentaTexto)?></span><br>
+                      <?php if($esPedidoPrep && $codPedidoMostrar !== ''){ ?>
+                        <strong>Pedido:</strong> <?=htmlspecialchars($codPedidoMostrar)?><br>
+                      <?php } ?>
+                      <?php if ($cobro['vendedor'] !== '') { ?>
+                        <strong>Vendedor:</strong> <?=htmlspecialchars($cobro['vendedor'])?><br>
                       <?php } ?>
                     </div>
                   </div>
                 </div>
+
+                <div class="venta-kpis">
+                  <div class="venta-kpi">
+                    <div class="lbl">Cajero</div>
+                    <div class="val"><?= $cobro['cajero'] !== '' ? htmlspecialchars($cobro['cajero']) : '-' ?></div>
+                    <div class="sub"><?= $cobro['cobrado_at'] !== '' ? 'Cobró el '.$cobro['cobrado_at'] : 'Sin hora de cobro' ?></div>
+                  </div>
+                  <div class="venta-kpi">
+                    <div class="lbl">Estado de cobro</div>
+                    <div class="val"><span class="badge <?=$claseCobro?>"><?=$textoCobro?></span></div>
+                    <div class="sub"><?= count($cobro['pagos']) ?> método<?= count($cobro['pagos']) === 1 ? '' : 's' ?> de pago</div>
+                  </div>
+                  <div class="venta-kpi">
+                    <div class="lbl">Total cobrado</div>
+                    <div class="val">$<?=number_format((float)$cobro['total_pagado'], 2, ',', '.')?></div>
+                    <div class="sub">Saldo $<?=number_format((float)$cobro['saldo_pendiente'], 2, ',', '.')?></div>
+                  </div>
+                  <div class="venta-kpi">
+                    <div class="lbl">ARCA</div>
+                    <div class="val"><?= count($cobro['facturas']) ?></div>
+                    <div class="sub"><?= count($cobro['facturas']) === 1 ? 'factura asociada' : 'facturas asociadas' ?></div>
+                  </div>
+                </div>
+
+                <h5 class="mb-2" style="font-weight:600;"><i class="fas fa-cash-register mr-1"></i> Cómo se cobró</h5>
+                <div class="table-responsive mb-4">
+                  <table class="table table-sm table-bordered table-striped mb-0">
+                    <thead class="thead-light">
+                      <tr>
+                        <th>Método</th>
+                        <th class="text-right">Monto</th>
+                        <th>Hora</th>
+                        <th>Cajero</th>
+                        <th>Referencia</th>
+                        <th>Estado</th>
+                        <th>Factura ARCA</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <?php if (empty($cobro['pagos'])) { ?>
+                        <tr>
+                          <td colspan="7" class="text-muted">No hay pagos registrados para esta venta.</td>
+                        </tr>
+                      <?php } else {
+                        foreach ($cobro['pagos'] as $pago) {
+                          $faPago = $facturasPorId[(int)($pago['id_factura'] ?? 0)] ?? null;
+                          $colorPago = preg_match('/^#[0-9a-fA-F]{3,8}$/', (string)($pago['color'] ?? '')) ? $pago['color'] : '#6b7280';
+                          $estadoPago = (string)($pago['estado'] ?? '');
+                          $badgePago = 'badge-secondary';
+                          if (!empty($pago['anulado']) || $estadoPago === 'rechazado') { $badgePago = 'badge-danger'; }
+                          elseif (in_array($estadoPago, ['aplicado', 'aprobado', 'pagado'], true)) { $badgePago = 'badge-success'; }
+                          elseif ($estadoPago === 'pendiente') { $badgePago = 'badge-warning'; }
+                      ?>
+                        <tr>
+                          <td>
+                            <span class="venta-metodo-dot" style="background:<?=htmlspecialchars($colorPago)?>"></span>
+                            <?=htmlspecialchars((string)($pago['nombre'] ?: 'Pago'))?>
+                          </td>
+                          <td class="text-right">$<?=number_format((float)$pago['monto'], 2, ',', '.')?></td>
+                          <td><?= htmlspecialchars((string)($pago['hora'] ?: $cobro['cobrado_at'] ?: '-')) ?></td>
+                          <td><?= htmlspecialchars($cobro['cajero'] !== '' ? $cobro['cajero'] : '-') ?></td>
+                          <td>
+                            <?php
+                              $refPago = (string)($pago['referencia'] ?? '');
+                              echo $refPago !== '' ? htmlspecialchars($refPago) : '<span class="text-muted">-</span>';
+                              if (!empty($pago['detalle']) && $pago['detalle'] !== $refPago) {
+                                echo '<br><small class="text-muted">'.htmlspecialchars((string)$pago['detalle']).'</small>';
+                              }
+                            ?>
+                          </td>
+                          <td><span class="badge <?=$badgePago?>"><?= htmlspecialchars($estadoPago !== '' ? $estadoPago : '-') ?></span></td>
+                          <td>
+                            <?php if ($faPago) {
+                              $idFaPago = (int)$faPago['idFacturaArca'];
+                              $tipoFaPago = function_exists('arca_nombre_tipo_factura')
+                                ? arca_nombre_tipo_factura((int)($faPago['idTipoFactura'] ?? 0))
+                                : ('Tipo '.(int)($faPago['idTipoFactura'] ?? 0));
+                              $caePago = trim((string)($faPago['cae'] ?? ''));
+                              $pendienteFa = $caePago === '' || strlen($caePago) < 3;
+                            ?>
+                              <a href="<?= $pendienteFa ? 'facturas_arca.php?idFactura='.$idFaPago : 'factura_arca?idFactura='.$idFaPago ?>">
+                                <?=htmlspecialchars($tipoFaPago)?> #<?=$idFaPago?>
+                              </a>
+                              <span class="badge <?=$pendienteFa ? 'badge-warning' : 'badge-success'?>"><?=$pendienteFa ? 'Pendiente CAE' : 'CAE'?></span>
+                            <?php } else { ?>
+                              <span class="text-muted">Sin factura</span>
+                            <?php } ?>
+                          </td>
+                        </tr>
+                      <?php }
+                      } ?>
+                    </tbody>
+                  </table>
+                </div>
+
+                <h5 class="mb-2" style="font-weight:600;"><i class="fas fa-file-invoice-dollar mr-1"></i> Facturas ARCA asociadas</h5>
+                <div class="table-responsive mb-4">
+                  <table class="table table-sm table-bordered mb-0">
+                    <thead class="thead-light">
+                      <tr>
+                        <th>Tipo</th>
+                        <th>N° ARCA</th>
+                        <th>Comprobante AFIP</th>
+                        <th class="text-right">Monto</th>
+                        <th>CAE</th>
+                        <th>Fecha</th>
+                        <th class="no-print">Acciones</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <?php if (empty($cobro['facturas'])) { ?>
+                        <tr>
+                          <td colspan="7" class="text-muted">
+                            Esta venta no tiene facturas ARCA asociadas.
+                            <?php if ($estadoCobro === 'pagado') { ?>
+                              <br><small>Los cobros en efectivo no generan factura, salvo que esté habilitado en Configuración ARCA.</small>
+                            <?php } ?>
+                          </td>
+                        </tr>
+                      <?php } else {
+                        foreach ($cobro['facturas'] as $fa) {
+                          $idFa = (int)$fa['idFacturaArca'];
+                          $tipoFa = function_exists('arca_nombre_tipo_factura')
+                            ? arca_nombre_tipo_factura((int)($fa['idTipoFactura'] ?? 0))
+                            : ('Tipo '.(int)($fa['idTipoFactura'] ?? 0));
+                          $montoFa = function_exists('arca_monto_desde_factura') ? arca_monto_desde_factura($fa) : (float)($fa['importeTotal'] ?? ($fa['ImpTotal'] ?? 0));
+                          $caeFa = trim((string)($fa['cae'] ?? ''));
+                          $pendienteFa = $caeFa === '' || strlen($caeFa) < 3;
+                          $ptoFa = (int)($fa['PtoVta'] ?? ($fa['ptoVenta'] ?? 0));
+                          $nroAfip = (int)($fa['idComprobanteAfip'] ?? 0);
+                          $nroAfipTxt = $nroAfip > 0 ? sprintf('%04d-%08d', $ptoFa, $nroAfip) : '-';
+                          $fechaFa = ventaFormatearFechaHora($fa['fechaEmision'] ?? ($fa['fecha'] ?? ''));
+                          $esNC = in_array((int)($fa['idTipoFactura'] ?? 0), [3, 8, 13], true);
+                      ?>
+                        <tr>
+                          <td><span class="badge <?=$esNC ? 'badge-warning' : 'badge-info'?>"><?=htmlspecialchars($tipoFa)?></span></td>
+                          <td>#<?=$idFa?></td>
+                          <td><?=htmlspecialchars($nroAfipTxt)?></td>
+                          <td class="text-right">$<?=number_format($montoFa, 2, ',', '.')?></td>
+                          <td>
+                            <?php if ($pendienteFa) { ?>
+                              <span class="badge badge-warning">Pendiente</span>
+                            <?php } else { ?>
+                              <code><?=htmlspecialchars($caeFa)?></code>
+                            <?php } ?>
+                          </td>
+                          <td><?= htmlspecialchars($fechaFa !== '' ? $fechaFa : '-') ?></td>
+                          <td class="no-print">
+                            <?php if ($pendienteFa) { ?>
+                              <a class="btn btn-sm btn-primary" href="facturas_arca.php?idFactura=<?=$idFa?>">Procesar</a>
+                            <?php } else { ?>
+                              <a class="btn btn-sm btn-info" href="factura_arca?idFactura=<?=$idFa?>"><i class="fas fa-eye"></i> Ver</a>
+                            <?php } ?>
+                          </td>
+                        </tr>
+                      <?php }
+                      } ?>
+                    </tbody>
+                  </table>
+                </div>
+                <h5 class="mb-2" style="font-weight:600;"><i class="fas fa-box-open mr-1"></i> Productos</h5>
                 <div class="table-responsive mb-4">
                   <table class="table table-bordered table-hover">
                     <thead class="thead-light">
@@ -259,7 +518,17 @@ switch ($venta['idEstadoVenta']) {
                   </div>
                   <div class="col-md-4 mb-3 d-flex flex-column justify-content-start align-items-end">
                     <div class="border rounded p-3 mb-2" style="background:#fff3cd; border-color:#ffe08a; width:100%;">
-                      <h4 style="margin:0; font-weight:700;" class="text-right">Total: $<?=number_format($totalVenta,2)?></h4>
+                      <h4 style="margin:0 0 8px; font-weight:700;" class="text-right">Total: $<?=number_format($totalVenta,2, ',', '.')?></h4>
+                      <div class="text-right" style="font-size:14px;">
+                        <div>Cobrado: $<?=number_format((float)$cobro['total_pagado'], 2, ',', '.')?></div>
+                        <div>Saldo: $<?=number_format((float)$cobro['saldo_pendiente'], 2, ',', '.')?></div>
+                        <?php if ($efectivoVenta > 0) { ?>
+                          <div>Efectivo recibido: $<?=number_format($efectivoVenta, 2, ',', '.')?></div>
+                        <?php } ?>
+                        <?php if ($vueltoVenta > 0) { ?>
+                          <div>Vuelto: $<?=number_format($vueltoVenta, 2, ',', '.')?></div>
+                        <?php } ?>
+                      </div>
                     </div>
                     <a class="btn btn-warning no-print" href="ventas"><i class="fas fa-arrow-alt-circle-left"></i> Volver</a>
                   </div>

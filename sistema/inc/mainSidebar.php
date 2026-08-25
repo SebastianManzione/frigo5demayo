@@ -11,6 +11,8 @@ function colorizarIconoSidebar($nombre, $icono){
     'Stock' => 'text-warning',
     'Stock General' => 'text-warning',
     'Ventas' => 'text-danger',
+    'ARCA' => 'text-warning',
+    'AFIP' => 'text-warning',
     'Clientes' => 'text-info',
     'Reparto' => 'text-teal',
     'Vehículos' => 'text-teal',
@@ -58,6 +60,7 @@ function iconoSmartSubItem($nombre, $archivo) {
   if (strpos($s, 'ingreso') !== false && strpos($s, 'stock') !== false)      return '<i class="fas fa-truck-loading nav-icon text-warning"></i>';
   if (strpos($s, 'entra') !== false && strpos($s, 'salida') !== false)       return '<i class="fas fa-exchange-alt nav-icon text-secondary"></i>';
   if (strpos($s, 'stock') !== false)                                         return '<i class="fas fa-warehouse nav-icon text-warning"></i>';
+  if (strpos($s, 'arca') !== false || strpos($s, 'afip') !== false)          return '<i class="fas fa-file-invoice-dollar nav-icon text-warning"></i>';
   if (strpos($s, 'venta') !== false)                                         return '<i class="fas fa-shopping-cart nav-icon text-danger"></i>';
   if (strpos($s, 'carrito') !== false)                                       return '<i class="fas fa-shopping-basket nav-icon text-danger"></i>';
   if (strpos($s, 'caja') !== false)                                          return '<i class="fas fa-cash-register nav-icon text-success"></i>';
@@ -142,6 +145,19 @@ function permitidoParaRol($archivo, $esRolCajero, $paginasPermitidasCajero){
   return in_array($norm, $paginasPermitidasCajero, true);
 }
 
+function sidebarEsItemArca($nombreArchivo){
+  $norm = normalizarArchivo((string)$nombreArchivo);
+  return in_array($norm, ['facturas_arca', 'factura_arca', 'config_arca'], true);
+}
+
+function sidebarArchivoActivo($nombreArchivo){
+  global $archivoActualNorm;
+  $norm = normalizarArchivo((string)$nombreArchivo);
+  if ($archivoActualNorm === $norm) { return true; }
+  if ($archivoActualNorm === 'factura_arca' && $norm === 'facturas_arca') { return true; }
+  return false;
+}
+
 function prioridadSidebar($nombre){
   $nombre = strtolower((string)$nombre);
   $map = [
@@ -150,6 +166,8 @@ function prioridadSidebar($nombre){
     'clientes' => 20,
     'proveedores' => 22,
     'ventas' => 30,
+    'arca' => 32,
+    'afip' => 32,
     'caja' => 35,
     'productos' => 40,
     'stock' => 45,
@@ -225,6 +243,26 @@ if (is_array($itemsSidebar)){
   $itemsSidebar = $norm;
 }
 
+$tieneGrupoArca = false;
+foreach ($itemsSidebar as $itArca) {
+  $nombreArca = strtolower((string)($itArca['nombre'] ?? ''));
+  $archivoArca = trim((string)($itArca['nombre_archivo'] ?? ''));
+  if ($archivoArca === '' && (preg_match('/\barca\b/u', $nombreArca) || strpos($nombreArca, 'afip') !== false)) {
+    $tieneGrupoArca = true;
+    break;
+  }
+}
+if (!$tieneGrupoArca && permitidoParaRol('facturas_arca', $esRolCajero, $paginasPermitidasCajero)) {
+  $itemsSidebar[] = [
+    'idItemSidebar' => 'arca-virtual',
+    'nombre' => 'ARCA',
+    'nombre_archivo' => '',
+    'icono' => '<i class="nav-icon fas fa-file-invoice-dollar"></i>',
+    'orden' => 4,
+    'activo' => 1,
+  ];
+}
+
       $sidebarCajaSplitRenderizado = false;
       foreach ($itemsSidebar as $key => $value) {
         $idItemSidebar=$value['idItemSidebar'];
@@ -237,6 +275,7 @@ if (is_array($itemsSidebar)){
             if (strlen($archivo)>0) { //si  tiene nombre de archivos desplegamos una li
               if (!permitidoParaRol($archivo, $esRolCajero, $paginasPermitidasCajero)) { continue; }
               $archivoNormItem = normalizarArchivo((string)$archivo);
+              if (sidebarEsItemArca($archivoNormItem)) { continue; }
               if (in_array($archivoNormItem, ['caja_reportes', 'caja_actual', 'caja_historica'], true)) {
                 if (!empty($sidebarCajaSplitRenderizado)) { continue; }
                 $sidebarCajaSplitRenderizado = true;
@@ -270,7 +309,7 @@ if (is_array($itemsSidebar)){
 
   <?php  }  
             else{ //si no tiene longitud nombre de archivo hacemos una li
-              $subItems=getSubItemsSidebar($idItemSidebar);
+              $subItems = ($idItemSidebar === 'arca-virtual') ? [] : getSubItemsSidebar($idItemSidebar);
               // Deduplicar subitems por nombre_archivo+nombre y ordenarlos
               if (is_array($subItems)){
                 $seenSub = [];
@@ -303,6 +342,7 @@ if (is_array($itemsSidebar)){
               $esGrupoProductos  = (stripos($nombreGrupoSidebar, 'producto') !== false);
               $esGrupoStock      = (stripos($nombreGrupoSidebar, 'stock') !== false);
               $esGrupoPreparacion = (stripos($nombreGrupoSidebar, 'preparaci') !== false);
+              $esGrupoArca       = (preg_match('/\barca\b/u', strtolower($nombreGrupoSidebar)) || stripos($nombreGrupoSidebar, 'afip') !== false);
               if (is_array($subItems)) {
                 $archivosSubItems = array_map(fn($si) => normalizarArchivo((string)($si['nombre_archivo'] ?? '')), $subItems);
               } else {
@@ -311,6 +351,36 @@ if (is_array($itemsSidebar)){
               }
               if (in_array('productos_precios', $archivosSubItems, true)) {
                 $sidebarTieneProductosPrecios = true;
+              }
+              if (!$esGrupoArca) {
+                $subItems = array_values(array_filter($subItems, function ($si) {
+                  return !sidebarEsItemArca($si['nombre_archivo'] ?? '');
+                }));
+                $archivosSubItems = array_map(fn($si) => normalizarArchivo((string)($si['nombre_archivo'] ?? '')), $subItems);
+              }
+              if ($esGrupoArca) {
+                $itemsArcaGrupo = [
+                  ['archivo' => 'facturas_arca', 'nombre' => 'Facturas ARCA', 'icono' => '<i class="fas fa-file-invoice nav-icon text-warning"></i>', 'orden' => 1],
+                  ['archivo' => 'config_arca', 'nombre' => 'Configuración', 'icono' => '<i class="fas fa-sliders-h nav-icon text-muted"></i>', 'orden' => 2],
+                ];
+                foreach ($itemsArcaGrupo as $itemArca) {
+                  if (in_array($itemArca['archivo'], $archivosSubItems, true)) { continue; }
+                  if (!permitidoParaRol($itemArca['archivo'], $esRolCajero, $paginasPermitidasCajero)) { continue; }
+                  $subItems[] = [
+                    'nombre_archivo' => $itemArca['archivo'],
+                    'nombre' => $itemArca['nombre'],
+                    'icono' => $itemArca['icono'],
+                    'orden' => $itemArca['orden'],
+                    'activo' => 1,
+                  ];
+                  $archivosSubItems[] = $itemArca['archivo'];
+                }
+                usort($subItems, function ($a, $b) {
+                  $oa = isset($a['orden']) && is_numeric($a['orden']) ? intval($a['orden']) : 9999;
+                  $ob = isset($b['orden']) && is_numeric($b['orden']) ? intval($b['orden']) : 9999;
+                  if ($oa === $ob) { return strcasecmp($a['nombre'] ?? '', $b['nombre'] ?? ''); }
+                  return $oa <=> $ob;
+                });
               }
               $tieneCajaReportesSplit = in_array('caja_reportes', $archivosSubItems, true)
                 || in_array('caja_actual', $archivosSubItems, true)
@@ -377,12 +447,30 @@ if (is_array($itemsSidebar)){
                   'activo' => 1,
                 ];
               }
+              if ($esGrupoClientes && (int)$rolUsuarioSidebar === 22 && !in_array('ctacte_saldo_inicial', $archivosSubItems, true)) {
+                $subItems[] = [
+                  'nombre_archivo' => 'ctacte_saldo_inicial',
+                  'nombre' => 'Saldo inicial cta. cte.',
+                  'icono' => '<i class="fas fa-balance-scale nav-icon text-warning"></i>',
+                  'orden' => 997,
+                  'activo' => 1,
+                ];
+              }
               if ($esGrupoProveedores && !in_array('estadisticas_proveedores', $archivosSubItems, true) && permitidoParaRol('estadisticas_proveedores', $esRolCajero, $paginasPermitidasCajero)) {
                 $subItems[] = [
                   'nombre_archivo' => 'estadisticas_proveedores',
                   'nombre' => 'Estadísticas de Proveedores',
                   'icono' => '<i class="fas fa-chart-line nav-icon text-warning"></i>',
                   'orden' => 998,
+                  'activo' => 1,
+                ];
+              }
+              if ($esGrupoProveedores && (int)$rolUsuarioSidebar === 22 && !in_array('ctacte_proveedor_saldo_inicial', $archivosSubItems, true)) {
+                $subItems[] = [
+                  'nombre_archivo' => 'ctacte_proveedor_saldo_inicial',
+                  'nombre' => 'Saldo inicial cta. cte.',
+                  'icono' => '<i class="fas fa-balance-scale nav-icon text-warning"></i>',
+                  'orden' => 997,
                   'activo' => 1,
                 ];
               }
@@ -452,8 +540,7 @@ if (is_array($itemsSidebar)){
       $menu="";
 
               for ($i=0; $i < count($subItems); $i++) { 
-                $subNorm = normalizarArchivo($subItems[$i]['nombre_archivo']);
-                if ($archivoActualNorm==$subNorm) {
+                if (sidebarArchivoActivo($subItems[$i]['nombre_archivo'])) {
                   $active="active";
                   $menu="menu-open";
                   break;
@@ -475,7 +562,7 @@ if (is_array($itemsSidebar)){
 
  foreach ($subItems as $key2 => $subItem) {
  $active2="";
-  if ($archivoActualNorm==normalizarArchivo($subItem['nombre_archivo'])) {
+  if (sidebarArchivoActivo($subItem['nombre_archivo'])) {
     $active2=" active";
   } 
   $nombreSubItem = $subItem['nombre'] ?? '';
@@ -491,6 +578,12 @@ if (is_array($itemsSidebar)){
   }
   if ($archivoSubItem === 'caja_historica') {
     $nombreSubItem = 'Caja histórica';
+  }
+  if ($archivoSubItem === 'facturas_arca') {
+    $nombreSubItem = 'Facturas ARCA';
+  }
+  if ($archivoSubItem === 'config_arca') {
+    $nombreSubItem = 'Configuración';
   }
  ?>
     <li class="nav-item" data-menu-label="<?=htmlspecialchars((string)$nombreSubItem, ENT_QUOTES, 'UTF-8')?>">

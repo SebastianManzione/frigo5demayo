@@ -346,6 +346,7 @@ try {
 
             $stmtDet = $pdo->prepare("
                 SELECT d.idDetalle, d.idProducto, d.nombre, d.cantidad, d.precio, d.subtotal,
+                       COALESCE(d.estadoItem, 'pendiente') AS estadoItem,
                        COALESCE(d.idUnidad, p.idUnidad, 1) AS idUnidad,
                        UPPER(TRIM(COALESCE(u.simbolo, ''))) AS unidad_simbolo,
                        COALESCE(u.nombre, '') AS unidad_nombre
@@ -402,7 +403,8 @@ try {
 
             // Obtener detalle
             $stmtDet = $pdo->prepare("
-                SELECT idDetalle, idProducto, nombre, cantidad, precio, subtotal
+                SELECT idDetalle, idProducto, nombre, cantidad, precio, subtotal,
+                       COALESCE(estadoItem, 'pendiente') AS estadoItem
                 FROM pedidos_preparacion_detalle
                 WHERE idPedidoPrep = ? ORDER BY idDetalle ASC
             ");

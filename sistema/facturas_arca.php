@@ -45,6 +45,7 @@ function qr_png_binary(string $data, int $size = 5): string {
   return $png; // contenido binario del PNG
 }
 include('includes.php');
+require_once __DIR__ . '/inc/arca_tipo_factura.php';
 
 function obtenerComprobanteFacturaArcaCompat($idComprobante, $totalFallback = 0.0): array {
   $idComp = (int)$idComprobante;
@@ -79,17 +80,134 @@ function obtenerComprobanteFacturaArcaCompat($idComprobante, $totalFallback = 0.
 
   return $fallback;
 }
-$ptoVta = (isset($config['afip_pto_vta']) && (int)$config['afip_pto_vta']>0) ? (int)$config['afip_pto_vta'] : 10; // Punto de Venta dinámico (default 10)
-$hasta='2025-'.date('m-d'); //le restamos un mes a la fecha actual
-               $timestamp_original = strtotime($hasta);
-// Restar un mes a la fecha
-$nueva_fecha_timestamp = strtotime('-1 month', $timestamp_original);
-// Formatear la nueva fecha en el formato deseado (YYYY-MM-DD)
-$desde = date('Y-m-d', $nueva_fecha_timestamp);
-if(isset($_POST['desde'])){
-  $desde=$_POST['desde'];
-    $hasta=$_POST['hasta'];
+
+function arca_h($s): string {
+  return htmlspecialchars((string)$s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
+
+function arca_fmt_fecha(?string $dt, string $fmt = 'd/m/Y H:i'): string {
+  if ($dt === null || $dt === '' || str_starts_with($dt, '0000-00-00')) {
+    return '';
+  }
+  $ts = strtotime($dt);
+  if ($ts === false || $ts <= 0) {
+    return '';
+  }
+  return date($fmt, $ts);
+}
+
+function arca_es_pendiente_cae(array $fa): bool {
+  return strlen(trim((string)($fa['cae'] ?? ''))) <= 2;
+}
+
+function arca_parsear_metodo_pago_listado(array $row): string {
+  $obs = (string)($row['observaciones'] ?? '');
+  if ($obs === '') {
+    $obs = (string)($row['observacion'] ?? '');
+  }
+  if (preg_match('/m[ée]todo:\s*([^\[\n]+)/iu', $obs, $m)) {
+    $nom = trim($m[1]);
+    if ($nom !== '') {
+      return $nom;
+    }
+  }
+  $json = (string)($row['datosMercadoPago'] ?? '');
+  if ($json !== '') {
+    $d = json_decode($json, true);
+    if (is_array($d)) {
+      $nom = trim((string)($d['metodo_nombre'] ?? ''));
+      if ($nom !== '') {
+        return $nom;
+      }
+    }
+  }
+  return trim((string)($row['ventaMetodoPago'] ?? ''));
+}
+
+function arca_resolver_origen_listado(array $row): array {
+  $idVenta = (int)($row['idVenta'] ?? 0);
+  $idComp = (int)($row['idComprobante'] ?? 0);
+  $cod = trim((string)($row['codVenta'] ?? ($row['balmanzVentaId'] ?? '')));
+  $origV = strtolower(trim((string)($row['ventaOrigen'] ?? '')));
+
+  if ($idVenta <= 0 && $idComp <= 0) {
+    return ['key' => 'importada', 'label' => 'Importada AFIP', 'badge' => 'badge-secondary', 'icon' => 'fa-cloud-download-alt'];
+  }
+  if ($origV === 'reparto' || $origV === 'chofer') {
+    return ['key' => 'chofer', 'label' => 'Reparto / chofer', 'badge' => 'badge-warning', 'icon' => 'fa-truck'];
+  }
+  if ($origV === 'web') {
+    return ['key' => 'web', 'label' => 'Web', 'badge' => 'badge-primary', 'icon' => 'fa-globe'];
+  }
+  $jsonMp = (string)($row['datosMercadoPago'] ?? '');
+  $obsArca = (string)($row['observaciones'] ?? ($row['observacion'] ?? ''));
+  $fuenteMp = '';
+  if ($jsonMp !== '') {
+    $datosMp = json_decode($jsonMp, true);
+    $fuenteMp = is_array($datosMp) ? (string)($datosMp['fuente'] ?? '') : '';
+  }
+  if ($fuenteMp === 'cobro_cta_cte' || stripos($obsArca, 'cobro cuenta corriente') !== false) {
+    return ['key' => 'cobro_cta_cte', 'label' => 'Cobro cta. cte.', 'badge' => 'badge-dark', 'icon' => 'fa-file-invoice-dollar'];
+  }
+  if (str_starts_with(strtoupper($cod), 'VD')) {
+    return ['key' => 'venta_directa', 'label' => 'Caja (venta directa)', 'badge' => 'badge-info', 'icon' => 'fa-cash-register'];
+  }
+  if (str_starts_with(strtoupper($cod), 'PED')) {
+    return ['key' => 'pedido', 'label' => 'Pedido', 'badge' => 'badge-primary', 'icon' => 'fa-clipboard-list'];
+  }
+  return ['key' => 'caja', 'label' => 'Caja', 'badge' => 'badge-success', 'icon' => 'fa-store'];
+}
+
+function arca_nombre_cliente_listado(array $row): string {
+  foreach (['rSocial', 'razonSocialCliente', 'clienteNombre', 'balmanzNombreCliente', 'ventaNombre'] as $k) {
+    $v = trim((string)($row[$k] ?? ''));
+    if ($v !== '') {
+      return $v;
+    }
+  }
+  return 'Consumidor Final';
+}
+
+function arca_doc_cliente_listado(array $row): string {
+  $doc = preg_replace('/\D/', '', (string)($row['DocNro'] ?? ($row['nroDoc'] ?? '')));
+  if ($doc === '' || $doc === '0') {
+    $doc = preg_replace('/\D/', '', (string)($row['cuitCliente'] ?? ($row['nroDocCliente'] ?? '')));
+  }
+  if ($doc === '' || $doc === '0') {
+    return '';
+  }
+  $tipo = (int)($row['DocTipo'] ?? ($row['tipoDoc'] ?? 0));
+  $pref = match ($tipo) {
+    80 => 'CUIT',
+    86 => 'CUIL',
+    96 => 'DNI',
+    default => 'Doc',
+  };
+  return $pref . ' ' . $doc;
+}
+
+$ptoVta = (isset($config['afip_pto_vta']) && (int)$config['afip_pto_vta']>0) ? (int)$config['afip_pto_vta'] : 1;
+$hasta = date('Y-m-d');
+$desde = date('Y-m-d', strtotime('-6 months'));
+if (!empty($_GET['desde'])) {
+  $desde = (string)$_GET['desde'];
+}
+if (!empty($_GET['hasta'])) {
+  $hasta = (string)$_GET['hasta'];
+}
+if (!empty($_POST['desde'])) {
+  $desde = (string)$_POST['desde'];
+}
+if (!empty($_POST['hasta'])) {
+  $hasta = (string)$_POST['hasta'];
+}
+$filtroEstado = (string)($_GET['estado'] ?? 'todos');
+if (!in_array($filtroEstado, ['todos', 'pendiente', 'facturada', 'nc'], true)) {
+  $filtroEstado = 'todos';
+}
+$filtroOrigen = (string)($_GET['origen'] ?? '');
+$filtroQ = trim((string)($_GET['q'] ?? ''));
+$incluirPendientesSiempre = !isset($_GET['desde']) || isset($_GET['incluir_pendientes']);
 
 
 // 1) Cargar la librería
@@ -103,6 +221,20 @@ if(isset($_POST['desde'])){
     // Intentar detección manual de columna
   }
 require_once __DIR__.'/afip/afip_ws.php';
+
+$_afipCfgRaw = require __DIR__.'/afip/afip_config_prod.php';
+$afipCfg = is_array($_afipCfgRaw) ? $_afipCfgRaw : [
+  'production' => !empty($config['afip_production']),
+  'service'    => 'wsfe',
+  'cuit'       => ($config['afip_cuit'] ?? ''),
+  'cert'       => __DIR__.'/afip/keys_prod/certificado.crt',
+  'key'        => __DIR__.'/afip/keys_prod/MiClavePrivada.key',
+  'key_pass'   => '',
+  'cache_dir'  => __DIR__.'/afip/afip_cache_shared',
+];
+if (!empty($afipCfg['pto_vta_default']) && (int)$afipCfg['pto_vta_default'] > 0) {
+  $ptoVta = (int)$afipCfg['pto_vta_default'];
+}
 
 // ================== PROCESAR NOTA DE CRÉDITO ==================
 if(isset($_POST['generar_nc']) && isset($_POST['idFacturaOriginal']) && is_numeric($_POST['idFacturaOriginal'])){
@@ -139,21 +271,16 @@ if(isset($_POST['generar_nc']) && isset($_POST['idFacturaOriginal']) && is_numer
     }
     
     // Configuración AFIP
-    $cfg = [
-        'production' => false,
-        'service'    => 'wsfe',
-        'cuit'       => 20333982987,
-        'cert'       => __DIR__.'/afip/keys/certificado.crt',
-        'key'        => __DIR__.'/afip/keys/MiClavePrivada.key',
-        'key_pass'   => '',
-        'cache_dir'  => __DIR__.'/afip/afip_cache_shared',
-    ];
+    $cfg = $afipCfg;
     
-    // Obtener datos de la venta
-    $venta = getVenta($facturaOrig['idVenta']);
-    $venta = $venta[0];
-    $usuario = getUsuario($venta['idUsuario']);
-    $usuario = $usuario[0];
+    $clienteNc = arca_resolver_cliente_desde_factura($facturaOrig);
+    $rSocialNc = (string)($facturaOrig['rSocial'] ?? '');
+    if ($rSocialNc === '' && $clienteNc) {
+        $rSocialNc = (string)($clienteNc['razonSocialCliente'] ?: ($clienteNc['nombre'] ?? 'Consumidor Final'));
+    }
+    if ($rSocialNc === '') {
+        $rSocialNc = 'Consumidor Final';
+    }
     
     // Determinar tipo de NC según tipo de factura original
     // Factura A (1) -> NC A (3) | Factura B (6) -> NC B (8) | Factura C (11) -> NC C (13)
@@ -164,18 +291,28 @@ if(isset($_POST['generar_nc']) && isset($_POST['idFacturaOriginal']) && is_numer
         default => 3, // NC A
     };
     
-    $impNeto = (float)$facturaOrig['ImpNeto'];
-    $impIVA = (float)$facturaOrig['ImpIva'];
-    $impTotal = (float)$facturaOrig['ImpTotal'];
-    $ptoVtaNC = !empty($facturaOrig['PtoVta']) && $facturaOrig['PtoVta'] > 0 ? (int)$facturaOrig['PtoVta'] : $ptoVta;
+    $impTotal = arca_monto_desde_factura($facturaOrig);
+    $impNeto = (float)($facturaOrig['ImpNeto'] ?? ($facturaOrig['importeNeto'] ?? 0));
+    $impIVA = (float)($facturaOrig['ImpIva'] ?? ($facturaOrig['importeIVA'] ?? 0));
+    if ($impTotal > 0 && ($impNeto <= 0 || $impIVA <= 0)) {
+        $impsNc = arca_calcular_importes_iva($impTotal);
+        $impNeto = $impsNc['neto'];
+        $impIVA = $impsNc['iva'];
+        $impTotal = $impsNc['total'];
+    }
+    $ptoVtaNC = !empty($facturaOrig['PtoVta']) && (int)$facturaOrig['PtoVta'] > 0
+        ? (int)$facturaOrig['PtoVta']
+        : (!empty($facturaOrig['ptoVenta']) ? (int)$facturaOrig['ptoVenta'] : $ptoVta);
+    $docTipoNc = (int)($facturaOrig['DocTipo'] ?? ($facturaOrig['tipoDoc'] ?? 99));
+    $docNroNc = (string)($facturaOrig['DocNro'] ?? ($facturaOrig['nroDoc'] ?? '0'));
     
     // Armar comprobante de NC
     $compNC = [
         'PtoVta'     => $ptoVtaNC,
         'CbteTipo'   => $tipoNC,
         'Concepto'   => 1,
-        'DocTipo'    => (int)$facturaOrig['DocTipo'],
-        'DocNro'     => (int)$facturaOrig['DocNro'],
+        'DocTipo'    => $docTipoNc,
+        'DocNro'     => $docNroNc,
         'ImpTrib'    => 0.00,
         'ImpTotConc' => 0.00,
         'ImpOpEx'    => 0.00,
@@ -203,6 +340,10 @@ if(isset($_POST['generar_nc']) && isset($_POST['idFacturaOriginal']) && is_numer
         // Emitir NC
         $res = afip_nota_credito($cfg, $compNC, $cbteAsoc);
         
+        if (($res->Resultado ?? '') !== 'A' && empty($res->CAE)) {
+            throw new RuntimeException('AFIP no autorizó la NC (Resultado='.($res->Resultado ?? '?').')');
+        }
+
         if(!empty($res->CAE)){
             // Generar QR
             $qrData = [
@@ -225,16 +366,22 @@ if(isset($_POST['generar_nc']) && isset($_POST['idFacturaOriginal']) && is_numer
             
             // Guardar en BD
             $datosNC = [
-                'rSocial'           => $usuario['txtCondicionIva2'],
+                'rSocial'           => $rSocialNc,
                 'ImpTotal'          => $compNC['ImpTotal'],
                 'ImpNeto'           => $compNC['ImpNeto'],
                 'ImpIva'            => $compNC['ImpIVA'],
+                'importeTotal'      => $compNC['ImpTotal'],
+                'importeNeto'       => $compNC['ImpNeto'],
+                'importeIVA'        => $compNC['ImpIVA'],
                 'moneda'            => 'PES',
                 'DocNro'            => $compNC['DocNro'],
                 'DocTipo'           => $compNC['DocTipo'],
+                'nroDoc'            => $compNC['DocNro'],
+                'tipoDoc'           => $compNC['DocTipo'],
                 'PtoVta'            => $compNC['PtoVta'],
+                'ptoVenta'          => $compNC['PtoVta'],
                 'CbteTipo'          => $compNC['CbteTipo'],
-                'idVenta'           => $venta['idVenta'],
+                'idVenta'           => (int)($facturaOrig['idVenta'] ?? 0),
                 'idComprobante'     => $facturaOrig['idComprobante'],
                 'idTipoFactura'     => $tipoNC,
                 'cae'               => $res->CAE,
@@ -298,137 +445,96 @@ if(isset($_GET['idFactura']) && is_numeric($_GET['idFactura'])){
                 redireccionarLento('facturas_arca');
                 exit();
             }
-        $cfg = [
-  'production' => false,                                   // true=Producción; false=Homologación
-  'service'    => 'wsfe',
-  'cuit'       => 20333982987,                             // TU CUIT
-  'cert'       => __DIR__.'/afip/keys/certificado.crt',
-  'key'        => __DIR__.'/afip/keys/MiClavePrivada.key',
-  'key_pass'   => '',                                      // si tu key tiene pass, ponela acá
-  'cache_dir'  => __DIR__.'/afip/afip_cache_shared',            // carpeta para cachear el TA
-];
-                    $venta=getVenta($facturaArca['idVenta']);
-                    $venta=$venta[0];
-                    $usuario=getUsuario($venta['idUsuario']);
-                    $usuario=$usuario[0];
-                    $comprobanteTmp = obtenerComprobanteFacturaArcaCompat((int)($facturaArca['idComprobante'] ?? 0), (float)($facturaArca['ImpTotal'] ?? ($facturaArca['importeTotal'] ?? 0)));
-                    
-                    // Si obtenerComprobanteFacturaArcaCompat devolvió total=0 pero tenemos ImpTotal o importeTotal, usamos ese valor
-                    $totalFactura = (float)($facturaArca['ImpTotal'] ?? ($facturaArca['importeTotal'] ?? 0));
-                    if ((float)($comprobanteTmp['total'] ?? 0) === 0.0 && $totalFactura > 0) {
-                        $comprobanteTmp['total'] = $totalFactura;
-                    }
-              
-$precioIVAIncluido = floatval($comprobanteTmp['total']);
-$iva = 0.21;
 
-// Neto (base imponible)
-$neto = round($precioIVAIncluido / (1 + $iva), 2);
+    if (!empty($facturaArca['cae']) && strlen((string)$facturaArca['cae']) > 2) {
+        alertarNew('Info', 'Esta factura ya tiene CAE.', 'info');
+        redireccionarLento('facturas_arca');
+        exit();
+            }
 
-// IVA calculado
-$impIVA = round($neto * $iva, 2);
+    $cfg = $afipCfg;
+    if (preg_replace('/\D/', '', (string)($cfg['cuit'] ?? '')) === '') {
+        alertarNew('Error', 'Falta el CUIT AFIP en Configuración → AFIP/ARCA.', 'danger');
+        redireccionarLento('facturas_arca');
+        exit();
+    }
+    if (empty($cfg['cert']) || !is_file((string)$cfg['cert']) || empty($cfg['key']) || !is_file((string)$cfg['key'])) {
+        alertarNew('Error', 'No se encontraron los certificados AFIP (.crt / .key) en sistema/afip/keys o keys_prod.', 'danger');
+        redireccionarLento('facturas_arca');
+        exit();
+    }
+    $clienteProc = arca_resolver_cliente_desde_factura($facturaArca);
+    $tipoAuto = arca_decidir_tipo_factura($clienteProc, (string)($config['afip_condicion_iva'] ?? 'Responsable Inscripto'));
 
-// Total
-$impTotal = round($neto + $impIVA, 2);
+    $comprobanteTmp = obtenerComprobanteFacturaArcaCompat(
+        (int)($facturaArca['idComprobante'] ?? 0),
+        arca_monto_desde_factura($facturaArca)
+    );
+    $precioIVAIncluido = arca_monto_desde_factura($facturaArca);
+    if ($precioIVAIncluido <= 0) {
+        $precioIVAIncluido = round((float)($comprobanteTmp['total'] ?? 0), 2);
+    }
+    if ($precioIVAIncluido <= 0) {
+        alertarNew('Error', 'No hay un monto válido para facturar en este comprobante.', 'danger');
+        redireccionarLento('facturas_arca');
+        exit();
+    }
 
+    $imps = arca_calcular_importes_iva($precioIVAIncluido);
+    $neto = $imps['neto'];
+    $impIVA = $imps['iva'];
+    $impTotal = $imps['total'];
+    $ptoVtaProc = (int)($facturaArca['PtoVta'] ?? ($facturaArca['ptoVenta'] ?? $ptoVta));
+    if ($ptoVtaProc <= 0) {
+        $ptoVtaProc = $ptoVta;
+    }
 
+    $idTipoGuardado = (int)($facturaArca['idTipoFactura'] ?? 0);
+    $cbteTipo = in_array($idTipoGuardado, [1, 6, 11], true)
+        ? $idTipoGuardado
+        : (int)$tipoAuto['idTipoFactura'];
 
-                    if($usuario['idCondicionIva']==5 || strlen((string)($usuario['txtCondicionIva1'] ?? ''))!=11){
-
-
-
-// 3) Armar el comprobante (Factura B = CbteTipo 6)
-//    - IVA discriminado: pasamos Iva[] con las alícuotas (Id 5 = 21%)
-$comp = [
-  'PtoVta'     => $ptoVta,
-  'CbteTipo'   => 6,            // 6 = Factura B
-  'Concepto'   => 1,            // 1=Productos, 2=Servicios, 3=Ambos
-  'DocTipo'    => 96,           // 80 = CUIT (o 96=DNI si corresponde)
-  'DocNro'     => 12345678,  // CUIT/DNI del receptor
-    'ImpTrib'    => 0.00,         // <-- agregar SIEMPRE, aunque sea 0
-  'ImpTotConc' => 0.00,
-  'ImpOpEx'    => 0.00,
-  'MonId'      => 'PES',
-  'MonCotiz'   => 1.00,
-
-  // Totales + IVA discriminado (ejemplo: $100 neto a 21%)
-  'ImpNeto'    => $neto,
-  'ImpIVA'     => $impIVA,
-  'ImpTotal'   => $impTotal,
-
-  'Iva'        => [
-    ['Id'=>5, 'BaseImp'=>$neto, 'Importe'=>$impIVA], // 21% = Id 5
-  ],
-    'CondicionIVAReceptorId' => 5,
-
-  // (Opcional) Forzar Condición IVA del receptor (RG 5616). Si lo dejás vacío, la clase auto-setea:
-  // 'CondicionIVAReceptorId' => 1, // por ej. Responsable Inscripto
-];
-
-// 4) (Opcional) Si facturás SERVICIOS (Concepto 2/3), agregá fechas:
-// $comp['Concepto']     = 2; // Servicios
-// $comp['FchServDesde'] = (int)date('Ymd', strtotime('-29 days'));
-// $comp['FchServHasta'] = (int)date('Ymd');
-// $comp['FchVtoPago']   = (int)date('Ymd', strtotime('+10 days'));
-
-// 5) Emitir
-//header('Content-Type: text/html; charset=UTF-8');
-
-
-
-
-                    } else{
-
-
-
-// 3) Armar el comprobante (Factura a = CbteTipo 1)
-//    - IVA discriminado: pasamos Iva[] con las alícuotas (Id 5 = 21%)
-$comp = [
-  'PtoVta'     => $ptoVta,
-  'CbteTipo'   => 1,            // 6 = Factura B | 1=Factura A
-  'Concepto'   => 1,            // 1=Productos, 2=Servicios, 3=Ambos
-  'DocTipo'    => 80,           // 80 = CUIT (o 96=DNI si corresponde)
-  'DocNro'     => 30715370367 ,  // CUIT/DNI del receptor
-    'ImpTrib'    => 0.00,         // <-- agregar SIEMPRE, aunque sea 0
-  'ImpTotConc' => 0.00,
-  'ImpOpEx'    => 0.00,
-  'MonId'      => 'PES',
-  'MonCotiz'   => 1.00,
-
-  // Totales + IVA discriminado (ejemplo: $100 neto a 21%)
-   'ImpNeto'    => $neto,
-  'ImpIVA'     => $impIVA,
-  'ImpTotal'   => $impTotal,
-
-   'Iva'        => [
-    ['Id'=>5, 'BaseImp'=>$neto, 'Importe'=>$impIVA], // 21% = Id 5
-  ],
-    'CondicionIVAReceptorId' => 1,
-
-  // (Opcional) Forzar Condición IVA del receptor (RG 5616). Si lo dejás vacío, la clase auto-setea:
-  // 'CondicionIVAReceptorId' => 1, // por ej. Responsable Inscripto
-];
-
-
-                    }
+    $comp = [
+      'PtoVta'     => $ptoVtaProc,
+      'CbteTipo'   => $cbteTipo,
+      'Concepto'   => 1,
+      'DocTipo'    => (int)$tipoAuto['tipoDoc'],
+      'DocNro'     => (string)$tipoAuto['nroDoc'],
+      'ImpTrib'    => 0.00,
+      'ImpTotConc' => 0.00,
+      'ImpOpEx'    => 0.00,
+      'MonId'      => 'PES',
+      'MonCotiz'   => 1.00,
+      'ImpNeto'    => $neto,
+      'ImpIVA'     => $impIVA,
+      'ImpTotal'   => $impTotal,
+      'Iva'        => [
+        ['Id'=>5, 'BaseImp'=>$neto, 'Importe'=>$impIVA],
+      ],
+      'CondicionIVAReceptorId' => (int)$tipoAuto['CondicionIVAReceptorId'],
+    ];
 
                     try {
-  $res = facturar_afip($cfg, $comp); // autoincrementa CbteDesde/CbteHasta si no los pasás
+  $res = facturar_afip($cfg, $comp);
 
-
-
-  if (!empty($res->Observaciones->Obs)) {
-    $obsArr = is_array($res->Observaciones->Obs) ? $res->Observaciones->Obs : [$res->Observaciones->Obs];
-    foreach ($obsArr as $o) {
-      echo "Obs {$o->Code}: {$o->Msg}\n";
+  if (($res->Resultado ?? '') !== 'A') {
+    $errLines = [];
+    if (!empty($res->Errors->Err)) {
+      $errs = is_array($res->Errors->Err) ? $res->Errors->Err : [$res->Errors->Err];
+      foreach ($errs as $e2) $errLines[] = "Error {$e2->Code}: {$e2->Msg}";
     }
+    if (!empty($res->Observaciones->Obs)) {
+      $obsErr = is_array($res->Observaciones->Obs) ? $res->Observaciones->Obs : [$res->Observaciones->Obs];
+      foreach ($obsErr as $o2) $errLines[] = "Obs {$o2->Code}: {$o2->Msg}";
+    }
+    throw new RuntimeException(
+      "AFIP rechazó la factura (Resultado=".($res->Resultado ?? '?')."). ".implode(' ', $errLines)
+    );
   }
-  echo "</pre>";
 
-  // 6) QR AFIP (mostrarlo en la página)
   $qrData = [
     'ver'        => 1,
-    'fecha'      => date('Y-m-d'),                  // o derivar de CbteFch
+    'fecha'      => date('Y-m-d'),
     'cuit'       => $cfg['cuit'],
     'ptoVta'     => (int)$comp['PtoVta'],
     'tipoCmp'    => (int)$comp['CbteTipo'],
@@ -438,353 +544,49 @@ $comp = [
     'ctz'        => (float)$comp['MonCotiz'],
     'tipoDocRec' => (int)$comp['DocTipo'],
     'nroDocRec'  => (int)$comp['DocNro'],
-    'tipoCodAut' => 'E',                            // E = CAE
+    'tipoCodAut' => 'E',
     'codAut'     => (string)($res->CAE ?? ''),
   ];
 
   $qrUrl = afip_qr_url($qrData);
   $qrImg = afip_qr_img_src($qrUrl, 180);
 
-
   $datos=[
-    'rSocial'=>$usuario['txtCondicionIva2'],
-    'ImpTotal'=>$comp['ImpTotal'],
-    'ImpNeto'=>$comp['ImpNeto'],
-    'ImpIVA'=>$comp['ImpIVA'],
-    'moneda'=>$comp['MonId'],
-    'DocNro'=>$comp['DocNro'],
-    'DocTipo'=>$comp['DocTipo'],
-    'qrData'=>json_encode($qrData),
-    'qrUrl'=>$qrUrl,
-    'qrImg'=>$qrImg,
-    'idTipoFactura'=>$comp['CbteTipo'],
-    'cae'=>$res->CAE,
-    'vtoCae'=>$res->CAEFchVto,
-    'idComprobanteAfip'=>$res->CbteDesde,
-    'fecha'=>date("Y-m-d H:i:s"),
-    'observacion'=>json_encode($res->Observaciones)
+    'rSocial'           => $tipoAuto['rSocial'],
+    'ImpTotal'          => $comp['ImpTotal'],
+    'ImpNeto'           => $comp['ImpNeto'],
+    'ImpIva'            => $comp['ImpIVA'],
+    'importeTotal'      => $comp['ImpTotal'],
+    'importeNeto'       => $comp['ImpNeto'],
+    'importeIVA'        => $comp['ImpIVA'],
+    'moneda'            => $comp['MonId'],
+    'DocNro'            => $comp['DocNro'],
+    'DocTipo'           => $comp['DocTipo'],
+    'nroDoc'            => $comp['DocNro'],
+    'tipoDoc'           => $comp['DocTipo'],
+    'PtoVta'            => $comp['PtoVta'],
+    'ptoVenta'          => $comp['PtoVta'],
+    'CbteTipo'          => $comp['CbteTipo'],
+    'qrData'            => json_encode($qrData),
+    'qrUrl'             => $qrUrl,
+    'qrImg'             => $qrImg,
+    'idTipoFactura'     => $comp['CbteTipo'],
+    'cae'               => $res->CAE,
+    'vtoCae'            => $res->CAEFchVto,
+    'caeFchVto'         => $res->CAEFchVto,
+    'idComprobanteAfip' => $res->CbteDesde,
+    'fecha'             => date("Y-m-d H:i:s"),
+    'fechaEmision'      => date("Y-m-d H:i:s"),
+    'observacion'       => json_encode($res->Observaciones ?? null),
   ];
   insertarOActualizar($datos, 'facturas_arca','idFacturaArca',$idFacturaArca);
 alertarNew('Éxito', 'Factura procesada correctamente', 'success');
 redireccionarLento('facturas_arca');
 exit();
 } catch (Throwable $e) {
-  echo '<p style="color:#c00"><b>❌ Error:</b> '.htmlspecialchars($e->getMessage(), ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'</p>';
+  echo '<p style="color:#c00"><b>Error AFIP:</b> '.htmlspecialchars($e->getMessage(), ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'</p>';
 }
 
 }
 
-?>
-  <!-- Content Wrapper. Contains page content -->
-  <div class="content-wrapper">
-    <!-- Content Header (Page header) -->
-    <div class="content-header">
-      <div class="container-fluid">
-        <div class="row mb-2">
-          <div class="col-sm-6">
-            <h1 class="m-0">Ventas</h1>
-          </div><!-- /.col -->
-          <div class="col-sm-6">
-            <ol class="breadcrumb float-sm-right">
-              <li class="breadcrumb-item"><a href="index">Inicio</a></li>
-                  <li class="breadcrumb-item"><a href="ventas">Ventas</a></li>
-              <li class="breadcrumb-item active">Facturas Arca</li>
-            </ol>
-          </div><!-- /.col -->
-        </div><!-- /.row -->
-      </div><!-- /.container-fluid -->
-    </div>
-    <!-- /.content-header -->
-
-    <!-- Main content -->
-    <section class="content" >
-      <div class="container-fluid">
-        <!-- Small boxes (Stat box) -->
-
-
-      <div class="row">
-        <div class="col-12">
-          <div class="card">
-            <div class="card-header">
-              <h3 class="card-title">Listado de facturas Arca</h3>
-              
-                      <?php
-if (isset($_POST['desde'])){
-     $data=['desde'=>$_POST['desde'].' 00:00:00' , 'hasta'=>$_POST['hasta'].' 23:59:59' ];
-    $consulta="SELECT * FROM facturas_arca WHERE fecha BETWEEN :desde AND :hasta";
-    $facturas=consultar($data,$consulta);
-   
-} else{
-  $data=['idFacturaArca'=> 0];
-    $consulta="SELECT * FROM facturas_arca WHERE idFacturaArca>:idFacturaArca";
-    $facturas=consultar($data,$consulta);
-}
-
-  
-
-        ?>
-          <div class="float-right" class="border border-black">
-        <p >Filtrar por Fecha</p>
-          <form method="post" name="formIdVendedor" id="formIdVendedor">
-      
-  
-  <p>
-
-  <input type="date" name="desde" value="<?=$desde?>">
-<input type="date" name="hasta" value="<?=$hasta?>">
-</p>
-  <button class="btn btn-xs btn-warning">Filtrar</button>
-  <a class="btn btn-xs btn-danger no-print" href="#" onclick="exportPrintable('.printable'); return false;">
-  <i class="fas fa-file-pdf"></i> Exportar PDF
-</a>
-      </form>
-
-
-
-  </div>
-            </div>
-            <!-- /.card-header -->
-            <div class="card-body printable">
-              <table id="example3" class="table table-sm table-striped table-hover">
-                <thead class="thead-dark">
-                <tr>
-                  <th>N° Factura Arca</th>
-               <th>Tipo</th>
-                    <th>Cae</th>
-                    <th>IdComprobante</th>
-                    <th>ID Afip</th>
-                  
-                   <th>Fecha</th>
-                     <th>Total</th>
-                 <th>Accion</th>
-                   <th>QR</th>
-                </tr>
-                </thead>
-                <tbody>
-                  <?php 
-
-                  $totalVentas=0;
-              
-                  foreach ($facturas as $key => $value) {
-                   $idFacturaArca=$value['idFacturaArca'];
-                
-                // Manejar facturas importadas (sin venta/comprobante local)
-                $esImportada = ((int)$value['idVenta'] === 0 || (int)$value['idComprobante'] === 0);
-                
-                if ($esImportada) {
-                    // Factura importada desde AFIP: usar datos de la propia tabla
-                    $totalFactura = (float)($value['ImpTotal'] ?? ($value['importeTotal'] ?? 0));
-                    $comprobanteTmp = ['total' => $totalFactura];
-                    $venta = null;
-                    $usuario = ['idCondicionIva' => 5]; // Asumir CF por defecto
-                } else {
-                    // Factura local: obtener datos normalmente
-                    $comprobanteTmp = obtenerComprobanteFacturaArcaCompat((int)($value['idComprobante'] ?? 0), (float)($value['ImpTotal'] ?? ($value['importeTotal'] ?? 0)));
-                    
-                    // Si obtenerComprobanteFacturaArcaCompat devolvió total=0 pero tenemos ImpTotal o importeTotal, usamos ese valor
-                    $totalFactura = (float)($value['ImpTotal'] ?? ($value['importeTotal'] ?? 0));
-                    if ((float)($comprobanteTmp['total'] ?? 0) === 0.0 && $totalFactura > 0) {
-                        $comprobanteTmp['total'] = $totalFactura;
-                    }
-                    
-                    $venta = getVenta($value['idVenta']);
-                    $venta = !empty($venta) ? $venta[0] : null;
-                    
-                    if ($venta) {
-                        $usuario = getUsuario($venta['idUsuario']);
-                        $usuario = !empty($usuario) ? $usuario[0] : ['idCondicionIva' => 5];
-                    } else {
-                        $usuario = ['idCondicionIva' => 5];
-                    }
-                }
-                
-                    if($usuario['idCondicionIva']!=5){
-                      $claseTr="table-danger";
-                    } else {
-                        $claseTr="table-success";
-                    } 
-                    if($value['cae']==''){
-                              $claseTr="table-danger";
-                    } else{
-                        $claseTr="table-success";
-                    }
-                    
-                    // Si es NC, usar color amarillo en lugar de verde
-                    $esNC = in_array((int)$value['idTipoFactura'], [3, 8, 13]);
-                    if($esNC && $value['cae']!=''){
-                        $claseTr="table-warning";
-                    }
-
-                    $tipoFactura=get('tipos_factura', $value['idTipoFactura'], 'idTipoFactura');
-                    if(empty($tipoFactura)){
-                        $tipoFactura=[['nombre'=>'Desconocido']];
-                    }
-                $tipoFactura=$tipoFactura[0]['nombre'];
-                
-                // Determinar color según tipo de comprobante
-                $esNC = in_array((int)$value['idTipoFactura'], [3, 8, 13]); // NC A, B, C
-                $esND = in_array((int)$value['idTipoFactura'], [2, 7, 12]); // ND A, B, C
-                
-                // Clase de color para el tipo
-                $claseTipoFactura = '';
-                $iconoTipo = '';
-                if($esNC) {
-                    $claseTipoFactura = 'badge badge-warning';
-                    $iconoTipo = '<i class="fas fa-undo mr-1"></i>';
-                } elseif($esND) {
-                    $claseTipoFactura = 'badge badge-danger';
-                    $iconoTipo = '<i class="fas fa-plus-circle mr-1"></i>';
-                } else {
-                    $claseTipoFactura = 'badge badge-primary';
-                    $iconoTipo = '<i class="fas fa-file-invoice mr-1"></i>';
-                }
-
-                    /* tema qr */
-                    $afipUrl = '';
-                    $base64  = '';
-                    if (!empty($value['qrData'])) {
-                        $payload = json_decode($value['qrData'], true);
-                        if (is_array($payload)) {
-                            $b64 = rtrim(strtr(base64_encode(json_encode($payload, JSON_UNESCAPED_SLASHES)), '+/', '-_'), '=');
-                            $afipUrl   = "https://www.afip.gob.ar/fe/qr/?p=".$b64;
-                            $pngBinary = qr_png_binary($afipUrl, 5);
-                            $base64    = base64_encode($pngBinary);
-                        }
-                    }
-$linkVer='factura_arca?idFactura='.$value['idFacturaArca'];
-$linkProcesar='facturas_arca.php?idFactura='.$value['idFacturaArca'];
-
-// Determinar si es Factura (no NC/ND) para mostrar botón de NC
-$esFactura = in_array((int)$value['idTipoFactura'], [1, 6, 11]); // 1=Fact A, 6=Fact B, 11=Fact C
-$btnNC = '';
-if($esFactura && !empty($value['cae']) && strlen((string)$value['cae']) > 2){
-    // Verificar si ya existe una NC para este comprobante
-    // Buscar NC asociada priorizando referencia directa
-    $existeNC = [];
-    try {
-      $existeNC = consultar(['idFacturaReferencia' => $value['idFacturaArca']], "SELECT idFacturaArca FROM facturas_arca WHERE idFacturaReferencia = :idFacturaReferencia AND idTipoFactura IN (3, 8, 13) AND cae != '' LIMIT 1");
-    } catch (Throwable $e) { /* columna puede no existir aún */ }
-    if (empty($existeNC)) {
-      $consultaNC = "SELECT idFacturaArca FROM facturas_arca WHERE idComprobante = :idComprobante AND idTipoFactura IN (3, 8, 13) AND cae != '' LIMIT 1";
-      $existeNC = consultar(['idComprobante' => ($value['idComprobante'] ?? 0)], $consultaNC);
-    }
-    if (empty($existeNC)) {
-      $consultaNC = "SELECT idFacturaArca FROM facturas_arca WHERE idComprobanteAfip = :idComprobanteAfip AND idTipoFactura IN (3, 8, 13) AND cae != '' LIMIT 1";
-      $existeNC = consultar(['idComprobanteAfip' => ($value['idComprobanteAfip'] ?? 0)], $consultaNC);
-    }
-    
-    if(empty($existeNC)){
-        $btnNC = '<button class="btn btn-sm btn-warning ml-1" onclick="confirmarNC('.$value['idFacturaArca'].')" title="Generar Nota de Crédito"><i class="fas fa-undo"></i> NC</button>';
-    } else {
-        $idNC = $existeNC[0]['idFacturaArca'];
-  // Tooltip enriquecido con número AFIP original
-  $btnNC = '<a href="factura_arca?idFactura='.$idNC.'" class="btn btn-sm btn-secondary ml-1" title="Ver Nota de Crédito #'.$idNC.' asociada al comprobante AFIP '.($value['idComprobanteAfip'] ?? '').'"><i class="fas fa-check-circle"></i> NC #'.$idNC.'</a>';
-    }
-}
-
-$lineaLink=!empty($value['cae']) && strlen((string)$value['cae']) >2 ? '<a class="btn btn-sm btn-info" href="'.$linkVer.'">'.getIcono('ojo').' Ver</a> '.$btnNC :'<a class="btn btn-sm btn-primary" href="'.$linkProcesar.'">Procesar</a> ';
-$totalVentas+=$comprobanteTmp['total'];
-                    /* fin tema qr */
-                   ?>
-                <tr class="<?=$claseTr;?>">
-                <td> <?=$value['idFacturaArca'];?></td>
-                  <td><span class="<?=$claseTipoFactura?>"><?=$iconoTipo?><?=$tipoFactura?></span></td>
-                <td > <?=$value['cae'];?></td>
-                <td > <?=$value['idComprobante'];?></td>
-                <td> <?=$value['idVenta'];?></td>
-                 
-                <td data-order="<?=!empty($value['fecha']) ? strtotime($value['fecha']) : 0?>"> <?=!empty($value['fecha']) ? date('d/m/Y | H:i', strtotime($value['fecha'])) : '-';?> </td>
-                   <td >$<?=number_format((float)($comprobanteTmp['total'] ?? 0), 2, ',', '.');?></td>     
-                <td ><?= $lineaLink ?></td>  
-                 <td><?php if (!empty($afipUrl) && strlen((string)$afipUrl)>2){ ?>  <img src="data:image/png;base64,<?= $base64 ?>" width="80" alt="QR AFIP"><?php } ?></td>
-                </tr>
-                   <?php
-                  } ?>
-           
-               </tbody>
-             <tfoot>
-                  <tr>
-                    <td colspan="5"></td>    
-      
-                    <td>Total comprobantes Arca </td>
-                   
-                    <td>$<?=number_format((float)$totalVentas, 2, ',', '.');?></td>
-               
-                  </tr>
-                  </tfoot>
-              </table>
-            </div>
-            <!-- /.card-body -->
-          </div>
-          <!-- /.card -->
-
-          <!-- /.card -->
-        </div>
-        <!-- /.col -->
-      </div>
-        <!-- /.row -->
-        <!-- Main row -->
-       
-        <!-- /.row (main row) -->
-      </div><!-- /.container-fluid -->
-    </section>
-    <!-- /.content -->
-  </div>
- <?php  include('inc/footer.php');
-?>
-
-<script>
-$(document).ready(function() {
-
-
-
-    $('#example3').DataTable( {
-       stateSave: true,  "pageLength": 50,
-       order: [[1, 'desc']]
-    
-      
-    } );
-} );
-</script>
-<script type="text/javascript">
-  function subirIdVendedor(){
- 
-$('form#formIdVendedor').submit();
-
-  }
-  
-  function confirmarNC(idFactura){
-    Swal.fire({
-      title: '¿Generar Nota de Crédito?',
-      text: "Se generará una NC en AFIP para anular esta factura. Esta acción no se puede deshacer.",
-      icon: 'warning',
-      showCancelButton: true,
-      confirmButtonColor: '#d33',
-      cancelButtonColor: '#3085d6',
-      confirmButtonText: 'Sí, generar NC',
-      cancelButtonText: 'Cancelar'
-    }).then((result) => {
-      if (result.isConfirmed) {
-        // Crear formulario y enviarlo
-        var form = document.createElement('form');
-        form.method = 'POST';
-        form.action = 'facturas_arca.php';
-        
-        var input1 = document.createElement('input');
-        input1.type = 'hidden';
-        input1.name = 'generar_nc';
-        input1.value = '1';
-        form.appendChild(input1);
-        
-        var input2 = document.createElement('input');
-        input2.type = 'hidden';
-        input2.name = 'idFacturaOriginal';
-        input2.value = idFactura;
-        form.appendChild(input2);
-        
-        document.body.appendChild(form);
-        form.submit();
-      }
-    });
-  }
-</script>
+require __DIR__ . '/inc/facturas_arca_listado.php';

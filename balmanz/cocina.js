@@ -481,21 +481,60 @@
         if (elCountPrep) elCountPrep.textContent = String(preparados);
     }
 
+    function estadoItemCocina(it) {
+        const e = String((it && it.estadoItem) || 'pendiente').toLowerCase();
+        if (e === 'confirmado' || e === 'sin_stock') return e;
+        return 'pendiente';
+    }
+
+    function pedidoListoParaCajero(p) {
+        const det = (p && p.detalle) || [];
+        if (!det.length) return false;
+        let confirmados = 0;
+        for (let i = 0; i < det.length; i += 1) {
+            const est = estadoItemCocina(det[i]);
+            if (est === 'pendiente') return false;
+            if (est === 'confirmado') confirmados += 1;
+        }
+        return confirmados > 0;
+    }
+
     function renderCard(p, esNuevo) {
         const itemsHtml = (p.detalle || []).map(function (it) {
             const unidad = etiquetaUnidadItem(it);
             const idDetalle = parseInt(it.idDetalle || 0, 10) || 0;
             const cantidadActual = parseFloat(it.cantidad || 0) || 0;
-            const btnEditar = idDetalle > 0
-                ? (unidad === 'kg'
-                    ? '<button type="button" class="ck-item-edit" data-action="editar" data-pedido="' + p.idPedidoPrep + '" data-detalle="' + idDetalle + '" data-unidad="' + unidad + '" data-cantidad="' + cantidadActual + '" data-nombre="' + escHtml(it.nombre) + '">Pesar</button>'
-                    : '<button type="button" class="ck-item-edit" data-action="editar" data-pedido="' + p.idPedidoPrep + '" data-detalle="' + idDetalle + '" data-unidad="' + unidad + '" data-cantidad="' + cantidadActual + '" data-nombre="' + escHtml(it.nombre) + '">Editar u.</button>'
-                      + '<button type="button" class="ck-item-edit ck-item-pesar" data-action="pesar-kg" data-pedido="' + p.idPedidoPrep + '" data-detalle="' + idDetalle + '" data-cantidad="' + cantidadActual + '" data-nombre="' + escHtml(it.nombre) + '">Pesar kg</button>')
-                : '';
-            return '<div class="ck-item-row">'
+            const estadoItem = estadoItemCocina(it);
+            const badge = estadoItem === 'confirmado'
+                ? '<span class="ck-item-badge ok">✓ Listo</span>'
+                : (estadoItem === 'sin_stock'
+                    ? '<span class="ck-item-badge sin">Sin stock</span>'
+                    : '<span class="ck-item-badge pend">Pendiente</span>');
+
+            let btnEditar = '';
+            if (idDetalle > 0 && p.estado !== 'preparado') {
+                if (estadoItem === 'sin_stock') {
+                    btnEditar = '<button type="button" class="ck-item-edit" data-action="editar" data-pedido="' + p.idPedidoPrep + '" data-detalle="' + idDetalle + '" data-unidad="' + unidad + '" data-cantidad="' + cantidadActual + '" data-nombre="' + escHtml(it.nombre) + '">Restaurar / pesar</button>';
+                } else {
+                    btnEditar = (unidad === 'kg'
+                        ? '<button type="button" class="ck-item-edit" data-action="editar" data-pedido="' + p.idPedidoPrep + '" data-detalle="' + idDetalle + '" data-unidad="' + unidad + '" data-cantidad="' + cantidadActual + '" data-nombre="' + escHtml(it.nombre) + '">Pesar</button>'
+                        : '<button type="button" class="ck-item-edit" data-action="editar" data-pedido="' + p.idPedidoPrep + '" data-detalle="' + idDetalle + '" data-unidad="' + unidad + '" data-cantidad="' + cantidadActual + '" data-nombre="' + escHtml(it.nombre) + '">Editar u.</button>'
+                          + '<button type="button" class="ck-item-edit ck-item-pesar" data-action="pesar-kg" data-pedido="' + p.idPedidoPrep + '" data-detalle="' + idDetalle + '" data-cantidad="' + cantidadActual + '" data-nombre="' + escHtml(it.nombre) + '">Pesar kg</button>')
+                        + '<button type="button" class="ck-item-edit ck-item-sin-stock" data-action="sin-stock" data-pedido="' + p.idPedidoPrep + '" data-detalle="' + idDetalle + '" data-nombre="' + escHtml(it.nombre) + '">Sin stock</button>';
+                }
+            }
+
+            const cantTxt = estadoItem === 'sin_stock'
+                ? '—'
+                : (fmtCant(it.cantidad) + ' ' + unidad);
+
+            return '<div class="ck-item-row estado-' + estadoItem + '">'
+                + '<div class="ck-item-main">'
                 + '<span class="ck-item-nombre">' + escHtml(it.nombre) + '</span>'
-                + '<span class="ck-item-cant">' + fmtCant(it.cantidad) + ' ' + unidad + '</span>'
-                + btnEditar
+                + badge
+                + '</div>'
+                + '<span class="ck-item-cant">' + cantTxt + '</span>'
+                + '<div class="ck-item-actions">' + btnEditar + '</div>'
                 + '</div>';
         }).join('');
 
@@ -503,11 +542,19 @@
             ? '<div class="ck-card-obs">📝 ' + escHtml(p.observaciones) + '</div>'
             : '';
 
+        const pendientesItems = ((p.detalle || []).filter(function (it) {
+            return estadoItemCocina(it) === 'pendiente';
+        })).length;
+        const hintPrep = (p.estado === 'en_preparacion' && pendientesItems > 0)
+            ? '<div class="ck-card-hint">Pesá o marcá sin stock cada artículo (' + pendientesItems + ' pendiente' + (pendientesItems === 1 ? '' : 's') + ')</div>'
+            : '';
+
         let btnsHtml = '';
         if (p.estado === 'pendiente') {
             btnsHtml = '<button type="button" class="ck-btn btn-en-prep" data-action="estado" data-pedido="' + p.idPedidoPrep + '" data-estado="en_preparacion">🔥 Empezar preparación</button>';
         } else if (p.estado === 'en_preparacion') {
-            btnsHtml = '<button type="button" class="ck-btn btn-preparado" data-action="estado" data-pedido="' + p.idPedidoPrep + '" data-estado="preparado">✓ Listo para cajero</button>'
+            const puedeListo = pedidoListoParaCajero(p);
+            btnsHtml = '<button type="button" class="ck-btn btn-preparado" data-action="estado" data-pedido="' + p.idPedidoPrep + '" data-estado="preparado"' + (puedeListo ? '' : ' disabled title="Completá todos los artículos"') + '>✓ Listo para cajero</button>'
                 + '<button type="button" class="ck-btn btn-cancelar" data-action="estado" data-pedido="' + p.idPedidoPrep + '" data-estado="pendiente">Volver a pendiente</button>';
         }
         btnsHtml += '<button type="button" class="ck-btn btn-cancelar-pedido" data-action="cancelar" data-pedido="' + p.idPedidoPrep + '">✕ Cancelar pedido</button>';
@@ -527,6 +574,7 @@
             + (etiquetaHorariosPrep(p) ? '<div class="ck-card-meta" style="margin-top:4px;font-size:12px;color:#94a3b8;">⏱ ' + escHtml(etiquetaHorariosPrep(p)) + '</div>' : '')
             + badgeProgramadoHtml(p)
             + '<div class="ck-card-body">' + itemsHtml + '</div>'
+            + hintPrep
             + obsHtml
             + '<div class="ck-card-footer">' + btnsHtml + '</div>'
             + '</div>';
@@ -722,7 +770,9 @@
 
     async function imprimirTicketPreparacion(pedido) {
         if (!pedido) return;
-        const items = (pedido.detalle || []).map(function (it) {
+        const items = (pedido.detalle || []).filter(function (it) {
+            return estadoItemCocina(it) !== 'sin_stock' && (parseFloat(it.cantidad || 0) || 0) > 0;
+        }).map(function (it) {
             const idUnidad = parseInt(it.idUnidad || 0, 10) === 2 ? 2 : 1;
             const unidadLbl = etiquetaUnidadItem(it);
             return {
@@ -766,6 +816,11 @@
         }
 
         const pedidoAntes = pedidosActuales[idPedidoPrep] ? JSON.parse(JSON.stringify(pedidosActuales[idPedidoPrep])) : null;
+        if (nuevoEstado === 'preparado' && pedidoAntes && !pedidoListoParaCajero(pedidoAntes)) {
+            window.alert('Tenés que pesar o marcar sin stock todos los artículos antes de enviar al cajero.');
+            if (contenedor) contenedor.querySelectorAll('.ck-btn, .ck-prep-undo').forEach(function (b) { b.disabled = false; });
+            return;
+        }
 
         try {
             const res = await fetchJson('api_caja.php?action=prep_pedidos_cambiar_estado', {
@@ -794,6 +849,21 @@
             window.alert('Error de red al cambiar estado');
             if (contenedor) contenedor.querySelectorAll('.ck-btn, .ck-prep-undo').forEach(function (b) { b.disabled = false; });
         }
+    }
+
+    async function marcarSinStock(idPedidoPrep, idDetalle, nombre) {
+        const ok = window.confirm('¿Marcar "' + (nombre || 'artículo') + '" como SIN STOCK?\nNo se cobrará ni irá al ticket del cajero.');
+        if (!ok) return;
+        const res = await fetchJson('api_caja.php?action=prep_pedidos_marcar_sin_stock', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ idPedidoPrep: idPedidoPrep, idDetalle: idDetalle })
+        });
+        if (!res || !res.success) {
+            window.alert((res && res.error) || 'No se pudo marcar sin stock');
+            return;
+        }
+        await cargarPedidos();
     }
 
     function abrirModalTouch(titulo, subtitulo, unidad, cantidadActual, onConfirm) {
@@ -1042,6 +1112,12 @@
             );
         } else if (action === 'pesar-kg') {
             pesarItemEnKg(
+                parseInt(btn.getAttribute('data-pedido'), 10),
+                parseInt(btn.getAttribute('data-detalle'), 10),
+                btn.getAttribute('data-nombre')
+            );
+        } else if (action === 'sin-stock') {
+            marcarSinStock(
                 parseInt(btn.getAttribute('data-pedido'), 10),
                 parseInt(btn.getAttribute('data-detalle'), 10),
                 btn.getAttribute('data-nombre')

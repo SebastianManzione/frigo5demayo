@@ -627,7 +627,7 @@ try {
                     <option value="3" <?= (isset($cliente['idCondicionIvaCliente']) && $cliente['idCondicionIvaCliente'] == 3) ? 'selected' : '' ?>>No Responsable (Factura B)</option>
                     <option value="9" <?= (isset($cliente['idCondicionIvaCliente']) && $cliente['idCondicionIvaCliente'] == 9) ? 'selected' : '' ?>>Exento (Factura B)</option>
                   </select>
-                  <small class="form-text text-muted"><strong>Sin CUIT:</strong> → Factura C (Consumidor Final). <strong>Con CUIT:</strong> → Factura A o B según condición fiscal.</small>
+                  <small class="form-text text-muted"><strong>Sin CUIT:</strong> Factura B (consumidor final). <strong>Responsable Inscripto + CUIT:</strong> Factura A. El resto con CUIT: Factura B.</small>
                 </div>
               </div>
               

@@ -43,6 +43,7 @@ function pedidosPrepAsegurarEsquema(PDO $pdo): void
         cantidad DECIMAL(12,3) NOT NULL DEFAULT 1.000,
         precio DECIMAL(12,2) NOT NULL DEFAULT 0.00,
         subtotal DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+        estadoItem ENUM('pendiente','confirmado','sin_stock') NOT NULL DEFAULT 'pendiente',
         PRIMARY KEY (idDetalle),
         KEY idx_idPedidoPrep (idPedidoPrep)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
@@ -96,6 +97,15 @@ function pedidosPrepAsegurarEsquema(PDO $pdo): void
     $stmtColDet->execute(['idUnidad']);
     if ((int)$stmtColDet->fetchColumn() === 0) {
         $pdo->exec("ALTER TABLE pedidos_preparacion_detalle ADD COLUMN idUnidad INT NULL DEFAULT NULL AFTER nombre");
+    }
+
+    $stmtColDet->execute(['estadoItem']);
+    if ((int)$stmtColDet->fetchColumn() === 0) {
+        try {
+            $pdo->exec("ALTER TABLE pedidos_preparacion_detalle
+                ADD COLUMN estadoItem ENUM('pendiente','confirmado','sin_stock') NOT NULL DEFAULT 'pendiente' AFTER subtotal");
+        } catch (Throwable $ignored) {
+        }
     }
 
     // Estados de entrega local (mostrador / tablet)
@@ -315,6 +325,7 @@ function pedidosPrepAdjuntarDetalle(PDO $pdo, array &$pedidos): void
 {
     $stmtDet = $pdo->prepare("
         SELECT d.idDetalle, d.idProducto, d.nombre, d.cantidad, d.precio, d.subtotal,
+               COALESCE(d.estadoItem, 'pendiente') AS estadoItem,
                COALESCE(d.idUnidad, p.idUnidad, 1) AS idUnidad,
                UPPER(TRIM(COALESCE(u.simbolo, ''))) AS unidad_simbolo,
                COALESCE(u.nombre, '') AS unidad_nombre
@@ -435,6 +446,7 @@ function pedidosPrepObtenerActivos(PDO $pdo): array
 {
     pedidosPrepAsegurarEstadoCancelado($pdo);
     pedidosPrepSincronizarVendidosDesdeVentas($pdo);
+    pedidosPrepSincronizarCanceladosDesdeVentas($pdo);
     pedidosPrepLimpiarReservas($pdo, 'pedidos_preparacion', "estado NOT IN ('vendido','cancelado','listo_para_entregar','entregado')");
 
     $stmt = $pdo->query("
@@ -454,6 +466,41 @@ function pedidosPrepObtenerActivos(PDO $pdo): array
     pedidosPrepEnriquecerFechas($pedidos);
 
     return $pedidos;
+}
+
+/**
+ * Si la venta vinculada quedó cancelada en caja y el pedido sigue activo en cocina, cancelarlo.
+ */
+function pedidosPrepSincronizarCanceladosDesdeVentas(PDO $pdo): void
+{
+    if (!pedidosPrepTieneColumnaVentaPrep($pdo)) {
+        return;
+    }
+    try {
+        $stmt = $pdo->query("
+            SELECT DISTINCT p.idPedidoPrep
+            FROM pedidos_preparacion p
+            INNER JOIN balmanz_ventas v ON v.id_pedido_prep = p.idPedidoPrep
+            WHERE p.estado IN ('pendiente', 'en_preparacion', 'preparado')
+              AND LOWER(TRIM(COALESCE(v.estado_cobro, ''))) = 'cancelado'
+              AND NOT EXISTS (
+                  SELECT 1 FROM balmanz_ventas v2
+                  WHERE v2.id_pedido_prep = p.idPedidoPrep
+                    AND LOWER(TRIM(COALESCE(v2.estado_cobro, ''))) NOT IN ('cancelado', '')
+              )
+        ");
+        $ids = $stmt ? $stmt->fetchAll(PDO::FETCH_COLUMN) : [];
+        foreach ($ids as $idPedidoPrep) {
+            $id = (int)$idPedidoPrep;
+            if ($id > 0) {
+                try {
+                    pedidosPrepCancelar($pdo, $id);
+                } catch (Throwable $ignored) {
+                }
+            }
+        }
+    } catch (Throwable $e) {
+    }
 }
 
 function pedidosPrepObtenerCancelados(PDO $pdo, int $limite = 40): array
@@ -1015,7 +1062,7 @@ function pedidosPrepRecotizarDetallePorCantidad(PDO $pdo, int $idPedidoPrep): vo
     $idCliente = (int)($pedido['idCliente'] ?? 0);
 
     $stmtDet = $pdo->prepare("
-        SELECT idDetalle, idProducto, cantidad, precio
+        SELECT idDetalle, idProducto, cantidad, precio, COALESCE(estadoItem, 'pendiente') AS estadoItem
         FROM pedidos_preparacion_detalle
         WHERE idPedidoPrep = ?
     ");
@@ -1035,7 +1082,8 @@ function pedidosPrepRecotizarDetallePorCantidad(PDO $pdo, int $idPedidoPrep): vo
         $idDetalle = (int)($row['idDetalle'] ?? 0);
         $idProducto = (int)($row['idProducto'] ?? 0);
         $cantidad = round((float)($row['cantidad'] ?? 0), 3);
-        if ($idDetalle <= 0 || $cantidad <= 0) {
+        $estadoItem = strtolower(trim((string)($row['estadoItem'] ?? 'pendiente')));
+        if ($idDetalle <= 0 || $estadoItem === 'sin_stock' || $cantidad <= 0) {
             continue;
         }
 
@@ -1053,7 +1101,12 @@ function pedidosPrepRecotizarDetallePorCantidad(PDO $pdo, int $idPedidoPrep): vo
 
     $updTotal = $pdo->prepare("
         UPDATE pedidos_preparacion
-        SET total = (SELECT COALESCE(SUM(subtotal), 0) FROM pedidos_preparacion_detalle WHERE idPedidoPrep = ?)
+        SET total = (
+            SELECT COALESCE(SUM(subtotal), 0)
+            FROM pedidos_preparacion_detalle
+            WHERE idPedidoPrep = ?
+              AND COALESCE(estadoItem, 'pendiente') <> 'sin_stock'
+        )
         WHERE idPedidoPrep = ?
     ");
     $updTotal->execute([$idPedidoPrep, $idPedidoPrep]);
@@ -1084,8 +1137,22 @@ function pedidosPrepCambiarEstado(PDO $pdo, int $idPedidoPrep, string $nuevoEsta
         throw new RuntimeException('El pedido está en caja y no puede volver a preparación');
     }
 
-    // Al marcar preparado: recotizar con tramos según kilos/unidades finales
+    // Al marcar preparado: exigir ítems confirmados o sin stock, luego recotizar
     if ($nuevoEstado === 'preparado') {
+        $pendientes = pedidosPrepItemsPendientesCocina($pdo, $idPedidoPrep);
+        if (!empty($pendientes)) {
+            $nombres = array_map(static function ($n) {
+                return (string)$n;
+            }, $pendientes);
+            throw new RuntimeException(
+                'Faltan artículos por pesar o marcar sin stock: ' . implode(', ', array_slice($nombres, 0, 5))
+                . (count($nombres) > 5 ? '…' : '')
+            );
+        }
+        $confirmados = pedidosPrepContarItemsConfirmados($pdo, $idPedidoPrep);
+        if ($confirmados <= 0) {
+            throw new RuntimeException('El pedido no tiene artículos disponibles (todos sin stock)');
+        }
         pedidosPrepRecotizarDetallePorCantidad($pdo, $idPedidoPrep);
     }
 
@@ -1106,6 +1173,119 @@ function pedidosPrepCambiarEstado(PDO $pdo, int $idPedidoPrep, string $nuevoEsta
     $stmt->execute([$nuevoEstado, $idPedidoPrep]);
 
     return ['idPedidoPrep' => $idPedidoPrep, 'estado' => $nuevoEstado];
+}
+
+function pedidosPrepNormalizarEstadoItem(?string $estado): string
+{
+    $estado = strtolower(trim((string)$estado));
+    if ($estado === 'confirmado' || $estado === 'sin_stock') {
+        return $estado;
+    }
+    return 'pendiente';
+}
+
+/** Nombres de ítems aún no pesados ni marcados sin stock. */
+function pedidosPrepItemsPendientesCocina(PDO $pdo, int $idPedidoPrep): array
+{
+    $stmt = $pdo->prepare("
+        SELECT nombre
+        FROM pedidos_preparacion_detalle
+        WHERE idPedidoPrep = ?
+          AND COALESCE(estadoItem, 'pendiente') = 'pendiente'
+        ORDER BY idDetalle ASC
+    ");
+    $stmt->execute([$idPedidoPrep]);
+    return $stmt->fetchAll(PDO::FETCH_COLUMN) ?: [];
+}
+
+function pedidosPrepContarItemsConfirmados(PDO $pdo, int $idPedidoPrep): int
+{
+    $stmt = $pdo->prepare("
+        SELECT COUNT(*)
+        FROM pedidos_preparacion_detalle
+        WHERE idPedidoPrep = ?
+          AND COALESCE(estadoItem, 'pendiente') = 'confirmado'
+          AND cantidad > 0
+    ");
+    $stmt->execute([$idPedidoPrep]);
+    return (int)$stmt->fetchColumn();
+}
+
+function pedidosPrepRecalcularTotalPedido(PDO $pdo, int $idPedidoPrep): float
+{
+    $updTotal = $pdo->prepare("
+        UPDATE pedidos_preparacion
+        SET total = (
+            SELECT COALESCE(SUM(subtotal), 0)
+            FROM pedidos_preparacion_detalle
+            WHERE idPedidoPrep = ?
+              AND COALESCE(estadoItem, 'pendiente') <> 'sin_stock'
+        )
+        WHERE idPedidoPrep = ?
+    ");
+    $updTotal->execute([$idPedidoPrep, $idPedidoPrep]);
+    $selTotal = $pdo->prepare("SELECT total FROM pedidos_preparacion WHERE idPedidoPrep = ? LIMIT 1");
+    $selTotal->execute([$idPedidoPrep]);
+    return (float)($selTotal->fetchColumn() ?: 0);
+}
+
+/**
+ * Marca un ítem como sin stock (no se cobra / no va al ticket de cajero).
+ */
+function pedidosPrepMarcarSinStock(PDO $pdo, int $idPedidoPrep, int $idDetalle): array
+{
+    if ($idPedidoPrep <= 0 || $idDetalle <= 0) {
+        throw new InvalidArgumentException('Datos inválidos');
+    }
+
+    $chkPedido = $pdo->prepare("SELECT estado FROM pedidos_preparacion WHERE idPedidoPrep = ? LIMIT 1");
+    $chkPedido->execute([$idPedidoPrep]);
+    $pedidoRow = $chkPedido->fetch(PDO::FETCH_ASSOC);
+    if (!$pedidoRow) {
+        throw new RuntimeException('Pedido no encontrado');
+    }
+    if (in_array((string)($pedidoRow['estado'] ?? ''), ['vendido', 'cancelado', 'listo_para_entregar', 'entregado'], true)) {
+        throw new RuntimeException('No se puede editar el pedido en su estado actual');
+    }
+
+    $ventaVinculada = pedidosPrepObtenerVentaVinculada($pdo, $idPedidoPrep);
+    if (pedidosPrepVentaBloqueaCocina($ventaVinculada)) {
+        throw new RuntimeException('El pedido está en caja y no puede editarse');
+    }
+
+    $stmtItem = $pdo->prepare("SELECT idDetalle FROM pedidos_preparacion_detalle WHERE idDetalle = ? AND idPedidoPrep = ? LIMIT 1");
+    $stmtItem->execute([$idDetalle, $idPedidoPrep]);
+    if (!$stmtItem->fetch(PDO::FETCH_ASSOC)) {
+        throw new RuntimeException('Ítem no encontrado para ese pedido');
+    }
+
+    $pdo->beginTransaction();
+    try {
+        $upd = $pdo->prepare("
+            UPDATE pedidos_preparacion_detalle
+            SET estadoItem = 'sin_stock',
+                cantidad = 0,
+                subtotal = 0
+            WHERE idDetalle = ? AND idPedidoPrep = ?
+        ");
+        $upd->execute([$idDetalle, $idPedidoPrep]);
+        $totalPedido = pedidosPrepRecalcularTotalPedido($pdo, $idPedidoPrep);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+
+    return [
+        'idPedidoPrep' => $idPedidoPrep,
+        'idDetalle' => $idDetalle,
+        'estadoItem' => 'sin_stock',
+        'cantidad' => 0.0,
+        'subtotal' => 0.0,
+        'total' => $totalPedido,
+    ];
 }
 
 function pedidosPrepPrecioTramoAplicable(array $producto, float $cantidad): ?float
@@ -1256,19 +1436,14 @@ function pedidosPrepActualizarCantidad(PDO $pdo, int $idPedidoPrep, int $idDetal
     $pdo->beginTransaction();
     try {
         if ($idUnidadFinal !== null) {
-            $updDet = $pdo->prepare("UPDATE pedidos_preparacion_detalle SET cantidad = ?, precio = ?, subtotal = ?, idUnidad = ? WHERE idDetalle = ? AND idPedidoPrep = ?");
+            $updDet = $pdo->prepare("UPDATE pedidos_preparacion_detalle SET cantidad = ?, precio = ?, subtotal = ?, idUnidad = ?, estadoItem = 'confirmado' WHERE idDetalle = ? AND idPedidoPrep = ?");
             $updDet->execute([$cantidad, $precio, $subtotal, $idUnidadFinal, $idDetalle, $idPedidoPrep]);
         } else {
-            $updDet = $pdo->prepare("UPDATE pedidos_preparacion_detalle SET cantidad = ?, precio = ?, subtotal = ? WHERE idDetalle = ? AND idPedidoPrep = ?");
+            $updDet = $pdo->prepare("UPDATE pedidos_preparacion_detalle SET cantidad = ?, precio = ?, subtotal = ?, estadoItem = 'confirmado' WHERE idDetalle = ? AND idPedidoPrep = ?");
             $updDet->execute([$cantidad, $precio, $subtotal, $idDetalle, $idPedidoPrep]);
         }
 
-        $updTotal = $pdo->prepare("UPDATE pedidos_preparacion SET total = (SELECT COALESCE(SUM(subtotal),0) FROM pedidos_preparacion_detalle WHERE idPedidoPrep = ?) WHERE idPedidoPrep = ?");
-        $updTotal->execute([$idPedidoPrep, $idPedidoPrep]);
-
-        $selTotal = $pdo->prepare("SELECT total FROM pedidos_preparacion WHERE idPedidoPrep = ? LIMIT 1");
-        $selTotal->execute([$idPedidoPrep]);
-        $totalPedido = (float)($selTotal->fetchColumn() ?: 0);
+        $totalPedido = pedidosPrepRecalcularTotalPedido($pdo, $idPedidoPrep);
         $pdo->commit();
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) {
@@ -1283,6 +1458,7 @@ function pedidosPrepActualizarCantidad(PDO $pdo, int $idPedidoPrep, int $idDetal
         'cantidad' => $cantidad,
         'precio' => $precio,
         'subtotal' => $subtotal,
+        'estadoItem' => 'confirmado',
         'total' => $totalPedido,
     ];
 }
@@ -1310,12 +1486,13 @@ function pedidosPrepObtenerPorId(PDO $pdo, int $idPedidoPrep): ?array
 
     $stmtDet = $pdo->prepare("
         SELECT d.idDetalle, d.idProducto, d.nombre, d.cantidad, d.precio, d.subtotal,
-               COALESCE(p.idUnidad, 1) AS idUnidad,
+               COALESCE(d.estadoItem, 'pendiente') AS estadoItem,
+               COALESCE(d.idUnidad, p.idUnidad, 1) AS idUnidad,
                UPPER(TRIM(COALESCE(u.simbolo, ''))) AS unidad_simbolo,
                COALESCE(u.nombre, '') AS unidad_nombre
         FROM pedidos_preparacion_detalle d
         LEFT JOIN productos p ON p.idProducto = d.idProducto
-        LEFT JOIN unidades u ON u.idUnidad = p.idUnidad
+        LEFT JOIN unidades u ON u.idUnidad = COALESCE(d.idUnidad, p.idUnidad, 1)
         WHERE d.idPedidoPrep = ?
         ORDER BY idDetalle ASC
     ");
@@ -1407,6 +1584,10 @@ function pedidosPrepDetalleCotizadoDesdeFilas(array $detalleRows): array
     $detalle = [];
     $total = 0.0;
     foreach ($detalleRows as $d) {
+        $estadoItem = pedidosPrepNormalizarEstadoItem($d['estadoItem'] ?? null);
+        if ($estadoItem === 'sin_stock') {
+            continue;
+        }
         $cantidadDet = round((float)($d['cantidad'] ?? 0), 3);
         if ($cantidadDet <= 0) {
             continue;
@@ -1427,6 +1608,7 @@ function pedidosPrepDetalleCotizadoDesdeFilas(array $detalleRows): array
             'cantidad' => $cantidadDet,
             'precio' => $precio,
             'subtotal' => $subtotal,
+            'estadoItem' => $estadoItem,
         ];
         $total += $subtotal;
     }
@@ -1442,9 +1624,10 @@ function pedidosPrepSincronizarBalmanzVentaPdo(PDO $pdo, string $ventaId, int $i
     }
 
     $stmtDet = $pdo->prepare("
-        SELECT idProducto, nombre, cantidad, precio, subtotal
+        SELECT idProducto, nombre, cantidad, precio, subtotal, COALESCE(estadoItem, 'pendiente') AS estadoItem
         FROM pedidos_preparacion_detalle
         WHERE idPedidoPrep = ?
+          AND COALESCE(estadoItem, 'pendiente') <> 'sin_stock'
         ORDER BY idDetalle ASC
     ");
     $stmtDet->execute([$idPedidoPrep]);
@@ -1526,9 +1709,10 @@ function pedidosPrepSincronizarBalmanzVentaMysqli(mysqli $conn, string $ventaId,
 
     $ventaIdSafe = $conn->real_escape_string($ventaId);
     $resDet = $conn->query("
-        SELECT idProducto, nombre, cantidad, precio, subtotal
+        SELECT idProducto, nombre, cantidad, precio, subtotal, COALESCE(estadoItem, 'pendiente') AS estadoItem
         FROM pedidos_preparacion_detalle
         WHERE idPedidoPrep = $idPedidoPrep
+          AND COALESCE(estadoItem, 'pendiente') <> 'sin_stock'
         ORDER BY idDetalle ASC
     ");
     if (!$resDet) {
