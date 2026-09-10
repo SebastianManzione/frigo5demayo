@@ -355,6 +355,13 @@ if ($pdoCaja) {
                         title="Ver movimientos detallados">
                         <i class="fas fa-eye"></i> Ver
                       </button>
+                      <form method="POST" action="caja_admin" class="d-inline ml-1">
+                        <input type="hidden" name="accion" value="reabrir_turno">
+                        <input type="hidden" name="id_turno" value="<?= (int)$cc['id_turno_caja'] ?>">
+                        <button type="submit" class="btn btn-xs btn-warning" onclick="return confirm('¿Reabrir la caja #<?= (int)$cc['id_turno_caja'] ?> para modificar sus movimientos?')" title="Reabrir caja para editar o corregir movimientos">
+                          <i class="fas fa-unlock"></i> Reabrir
+                        </button>
+                      </form>
                     </td>
                     <td><small><?= htmlspecialchars((string)($cc['closed_at'] ?? '-')) ?></small></td>
                     <td><small><?= htmlspecialchars((string)($cc['opened_at'] ?? '-')) ?></small></td>

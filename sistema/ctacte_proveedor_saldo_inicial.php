@@ -351,7 +351,7 @@ foreach ($proveedores as $p) {
 
       <div class="alert alert-info">
         <p class="mb-1">Deja cada cuenta en <strong>cero</strong> y carga un <strong>saldo inicial</strong>.</p>
-        <p class="mb-1"><strong>Signo:</strong> negativo = le debemos al proveedor. Positivo = a nuestro favor.</p>
+        <p class="mb-1"><strong>Signos:</strong> deuda / le debemos = <span class="text-danger font-weight-bold">rojo con menos</span> (<code>-$X</code>). Nos deben = <span class="text-success font-weight-bold">verde</span> (<code>$X</code>).</p>
         <p class="mb-1"><strong>Cerrar e iniciar</strong> (recomendado): conserva el historial, anota un cierre y un saldo inicial.</p>
         <p class="mb-0"><strong>Reemplazar historial</strong>: borra los movimientos de los proveedores elegidos (queda backup JSON) y deja solo el saldo inicial.</p>
       </div>
@@ -371,7 +371,7 @@ foreach ($proveedores as $p) {
             <span class="info-box-icon bg-warning"><i class="fas fa-dollar-sign"></i></span>
             <div class="info-box-content">
               <span class="info-box-text">Saldo actual (campo)</span>
-              <span class="info-box-number">$<?= number_format($totalSaldo, 2, ',', '.') ?></span>
+              <span class="info-box-number"><?= fmtSaldoProveedorHtml($totalSaldo) ?></span>
             </div>
           </div>
         </div>
@@ -385,7 +385,7 @@ foreach ($proveedores as $p) {
             <input type="file" name="csv" accept=".csv,text/csv" class="form-control mr-2" required>
             <button class="btn btn-outline-primary" type="submit">Leer CSV</button>
           </form>
-          <small class="text-muted">Columnas: <code>idProveedor;saldo_inicial</code> (también vale coma). Negativo = le debemos.</small>
+          <small class="text-muted">Columnas: <code>idProveedor;saldo_inicial</code> (también vale coma). Positivo = nos deben. Negativo = le debemos.</small>
         </div>
       </div>
 
@@ -444,13 +444,13 @@ foreach ($proveedores as $p) {
                     <?php if ((int)$p['flag_ctacte'] !== 1) { ?><span class="badge badge-secondary">sin flag</span><?php } ?>
                     <?php if ($desfasado) { ?><span class="badge badge-warning" title="Campo y movimientos no coinciden">desfasado</span><?php } ?>
                     <?php if ($saldoCampo < -0.009) { ?><span class="badge badge-danger">le debemos</span><?php } ?>
-                    <?php if ($saldoCampo > 0.009) { ?><span class="badge badge-success">a favor</span><?php } ?>
+                    <?php if ($saldoCampo > 0.009) { ?><span class="badge badge-success">nos deben</span><?php } ?>
                   </td>
                   <td class="text-right" data-order="<?= (int)$p['cant_mov'] ?>"><?= (int)$p['cant_mov'] ?></td>
-                  <td class="text-right" data-order="<?= htmlspecialchars(number_format($saldoCampo, 2, '.', '')) ?>"><?= fmtSaldoProveedorPantalla($saldoCampo) ?></td>
-                  <td class="text-right" data-order="<?= htmlspecialchars(number_format($saldoLibro, 2, '.', '')) ?>"><?= fmtSaldoProveedorPantalla($saldoLibro) ?></td>
+                  <td class="text-right" data-order="<?= htmlspecialchars(number_format($saldoCampo, 2, '.', '')) ?>"><?= fmtSaldoProveedorHtml($saldoCampo) ?></td>
+                  <td class="text-right" data-order="<?= htmlspecialchars(number_format($saldoLibro, 2, '.', '')) ?>"><?= fmtSaldoProveedorHtml($saldoLibro) ?></td>
                   <td data-order="<?= htmlspecialchars(number_format($inicial, 2, '.', '')) ?>">
-                    <input type="text" class="form-control form-control-sm text-right inp-saldo-prov" name="saldo_inicial[<?= $idp ?>]" value="<?= htmlspecialchars(number_format($inicial, 2, '.', '')) ?>" data-actual="<?= htmlspecialchars(number_format($saldoCampo, 2, '.', '')) ?>">
+                    <input type="text" class="form-control form-control-sm text-right inp-saldo-prov<?= $inicial < -0.009 ? ' text-danger font-weight-bold' : ($inicial > 0.009 ? ' text-success font-weight-bold' : '') ?>" name="saldo_inicial[<?= $idp ?>]" value="<?= htmlspecialchars(number_format($inicial, 2, '.', '')) ?>" data-actual="<?= htmlspecialchars(number_format($saldoCampo, 2, '.', '')) ?>">
                   </td>
                 </tr>
                 <?php } ?>
@@ -491,13 +491,26 @@ function mostrarTodasLasFilasProv() {
 function toggleTodosProv(on) {
   inputsSaldoInicialProv('.chk-prov').each(function () { this.checked = on; });
 }
+function pintarSaldoInputProv(inp) {
+  var n = parseFloat(String(inp.value || '0').replace(/\s/g, '').replace(',', '.'));
+  inp.classList.remove('text-danger', 'text-success', 'font-weight-bold');
+  if (n < -0.009) {
+    inp.classList.add('text-danger', 'font-weight-bold');
+  } else if (n > 0.009) {
+    inp.classList.add('text-success', 'font-weight-bold');
+  }
+}
 function copiarSaldosActualesProv() {
   inputsSaldoInicialProv('.inp-saldo-prov').each(function () {
     this.value = this.getAttribute('data-actual') || '0.00';
+    pintarSaldoInputProv(this);
   });
 }
 function ponerCerosProv() {
-  inputsSaldoInicialProv('.inp-saldo-prov').each(function () { this.value = '0.00'; });
+  inputsSaldoInicialProv('.inp-saldo-prov').each(function () {
+    this.value = '0.00';
+    pintarSaldoInputProv(this);
+  });
 }
 function confirmarAplicarProv() {
   mostrarTodasLasFilasProv();
@@ -514,23 +527,28 @@ function confirmarAplicarProv() {
 }
 $(document).ready(function () {
   var $tabla = $('#tablaSaldoInicialProv');
-  if (!$tabla.length || typeof $.fn.DataTable !== 'function') {
-    return;
+  if ($tabla.length && typeof $.fn.DataTable === 'function') {
+    $tabla.DataTable({
+      stateSave: true,
+      pageLength: 50,
+      lengthMenu: [[25, 50, 100, -1], [25, 50, 100, 'Todos']],
+      order: [[2, 'asc']],
+      language: { url: 'plugins/datatables-i18n/es-AR.json' },
+      columnDefs: [
+        { orderable: false, targets: 0 },
+        { className: 'text-right', targets: [3, 4, 5, 6] }
+      ]
+    });
   }
-  $tabla.DataTable({
-    stateSave: true,
-    pageLength: 50,
-    lengthMenu: [[25, 50, 100, -1], [25, 50, 100, 'Todos']],
-    order: [[2, 'asc']],
-    language: { url: 'plugins/datatables-i18n/es-AR.json' },
-    columnDefs: [
-      { orderable: false, targets: 0 },
-      { className: 'text-right', targets: [3, 4, 5, 6] }
-    ]
-  });
   $('#chkTodosProv').on('click', function (e) {
     e.stopPropagation();
     toggleTodosProv(this.checked);
+  });
+  $(document).on('input change', '.inp-saldo-prov', function () {
+    pintarSaldoInputProv(this);
+  });
+  inputsSaldoInicialProv('.inp-saldo-prov').each(function () {
+    pintarSaldoInputProv(this);
   });
 });
 </script>

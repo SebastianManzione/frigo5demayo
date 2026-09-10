@@ -1,5 +1,21 @@
 <?php 
 
+function asegurarColumnaPagoMerma() {
+  static $asegurada = false;
+  if ($asegurada) return;
+  require __DIR__ . "/conexion.php";
+  try {
+    $pdo->query("SELECT pago_merma_peso FROM productos LIMIT 1");
+    $asegurada = true;
+  } catch (Throwable $e) {
+    try {
+      $pdo->query("ALTER TABLE productos ADD COLUMN pago_merma_peso TINYINT(1) NOT NULL DEFAULT 0 AFTER precioCosto");
+      $pdo->query("UPDATE productos SET pago_merma_peso = 1 WHERE UPPER(nombre) LIKE '%TERNER%'");
+      $asegurada = true;
+    } catch (Throwable $e2) {}
+  }
+}
+
 function getProductos(){
 
   require __DIR__ . "/conexion.php";
@@ -284,43 +300,93 @@ function getProductoByCodProdAndCodSubProdAndidMarca($codProd, $codSubProd, $idM
 
 
 
-function altaProducto($tipoOp, $nombre, $descripcionCorta, $descripcion, $activo, $precio, $stock,$idProducto=null){ 
+function altaProducto($tipoOp, $nombre, $descripcionCorta, $descripcion, $activo, $precio, $stock, $idProducto=null, $cb='', $codProd=0, $idUnidad=1, $pesoPorUnidad=0.0, $pagoMermaPeso=0){ 
   /* el tipo de operacion es 1 para realizar un insert, y un 0 para realizar un update */
+  require __DIR__ . "/conexion.php";
+  $data=[
+    "descripcion"=> $descripcion,
+    "nombre"=> $nombre,
+    "descripcionCorta"=>$descripcionCorta,
+    "activo"=>$activo,
+    "precio"=>$precio,
+    "stock"=>$stock,
+    "idUnidad"=>(int)$idUnidad > 0 ? (int)$idUnidad : 1,
+    "peso_por_unidad"=>round(max(0, (float)$pesoPorUnidad), 3),
+    "pago_merma_peso"=>(int)$pagoMermaPeso
+  ];
+  if ($cb !== '') {
+    $data['cb'] = trim((string)$cb);
+  }
+  if ($codProd > 0) {
+    $data['codProd'] = (int)$codProd;
+  }
+  if($tipoOp){
+    $consulta=insertarOActualizar($data,'productos'); //esto inserta
+  }
+  else{
+    $consulta=insertarOActualizar($data,'productos', "idProducto", $idProducto); //esto actualiza
+  }
 
-
-//
-require __DIR__ . "/conexion.php";
-  $data=["descripcion"=> $descripcion, "nombre"=> $nombre, "descripcionCorta"=>$descripcionCorta, "activo"=>$activo, "precio"=>$precio, "stock"=>$stock];
-if($tipoOp){
-  $consulta=insertarOActualizar($data,'productos'); //esto inserta
+  return $consulta;
 }
-else{
 
-   $consulta=insertarOActualizar($data,'productos', "idProducto", $idProducto); //esto actualiza
+
+function updatePrecioMinoristaProducto($idProducto, $precio){
+  $idProducto = (int)$idProducto;
+  $precio = round((float)$precio, 2);
+  if ($idProducto <= 0) {
+    return 0;
+  }
+  if (function_exists('registrarCambioPrecio')) {
+    registrarCambioPrecio($idProducto, ['precio' => $precio], 'Edición rápida (Tabla Productos)');
+  }
+  $data = ['precio' => $precio];
+  $resul = insertarOActualizar($data, 'productos', 'idProducto', $idProducto);
+  $producto = getProducto($idProducto);
+  if (empty($producto) || empty($producto['codProd'])) {
+    return $resul;
+  }
+  $variaciones = getAllVariacionesProducto($producto['codProd']);
+  foreach ($variaciones as $value) {
+    $idVar = (int)($value['idProducto'] ?? 0);
+    if ($idVar <= 0 || $idVar === $idProducto) {
+      continue;
+    }
+    if (function_exists('registrarCambioPrecio')) {
+      registrarCambioPrecio($idVar, ['precio' => $precio], 'Variación producto (Tabla Productos)');
+    }
+    insertarOActualizar(['precio' => $precio], 'productos', 'idProducto', $idVar);
+  }
+  return $resul;
 }
-
-return $consulta;
-
-
-}
-
 
 function updatePrecioProducto($idProducto, $precioMayorista){
-
+  $idProducto = (int)$idProducto;
+  $precioMayorista = round((float)$precioMayorista, 2);
+  if (function_exists('registrarCambioPrecio')) {
+    registrarCambioPrecio($idProducto, ['precioMayorista' => $precioMayorista], 'Edición rápida precio mayorista');
+  }
   $data=['precioMayorista'=>$precioMayorista];
-$resul=insertarOActualizar($data, 'productos', 'idProducto', $idProducto);
-//actualizamos las variaciones
-$producto=getProducto($idProducto);
+  $resul=insertarOActualizar($data, 'productos', 'idProducto', $idProducto);
+  //actualizamos las variaciones
+  $producto=getProducto($idProducto);
+  if (empty($producto) || empty($producto['codProd'])) {
+    return $resul;
+  }
+  $variaciones=getAllVariacionesProducto($producto['codProd']);
 
-
-$variaciones=getAllVariacionesProducto($producto['codProd']);
-
-foreach ($variaciones as $key => $value) {
- 
- $data=['precioMayorista'=>$_POST['precioMayorista']];
-$resul2=insertarOActualizar($data, 'productos', 'idProducto', $value['idProducto']);
-}
-return($resul);
+  foreach ($variaciones as $key => $value) {
+    $idVar = (int)($value['idProducto'] ?? 0);
+    if ($idVar <= 0 || $idVar === $idProducto) {
+      continue;
+    }
+    if (function_exists('registrarCambioPrecio')) {
+      registrarCambioPrecio($idVar, ['precioMayorista' => $precioMayorista], 'Variación precio mayorista');
+    }
+    $data=['precioMayorista'=>$precioMayorista];
+    $resul2=insertarOActualizar($data, 'productos', 'idProducto', $idVar);
+  }
+  return($resul);
 }
 
 function updatePrecioProductoUsd($idProducto, $precioUsdMayorista){

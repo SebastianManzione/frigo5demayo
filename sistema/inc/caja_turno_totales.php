@@ -58,6 +58,57 @@ function cajaCodigosFamiliaMetodo(string $codigo, string $nombre = ''): array
   return $codigos !== [] ? array_values($codigos) : [$c !== '' ? $c : 'sin_metodo'];
 }
 
+function cajaCodigosExactosDeFiltro(string $codigoFiltro, string $nombreFiltro = ''): array
+{
+  $c = strtolower(trim($codigoFiltro));
+  if ($c === '') {
+    return [];
+  }
+  if (cajaEsFamiliaMetodo($c, $nombreFiltro, 'efectivo')) {
+    return ['efectivo', 'cash'];
+  }
+  return [$c];
+}
+
+function cajaFilaCoincideCodigoMetodo(string $codigoFila, string $nombreFila, string $codigoFiltro, string $nombreFiltro = '', bool $vacioEsEfectivo = false): bool
+{
+  $filtro = strtolower(trim($codigoFiltro));
+  if ($filtro === '') {
+    return true;
+  }
+  $codigos = cajaCodigosExactosDeFiltro($filtro, $nombreFiltro);
+  $fila = strtolower(trim($codigoFila));
+  if ($fila !== '' && in_array($fila, $codigos, true)) {
+    return true;
+  }
+  if ($vacioEsEfectivo && $fila === '' && cajaEsFamiliaMetodo($filtro, $nombreFiltro, 'efectivo')) {
+    $n = strtolower(trim($nombreFila));
+    return $n === '' || $n === 'sin metodo' || $n === 'sin método' || in_array($n, ['efectivo', 'cash'], true);
+  }
+  return false;
+}
+
+function cajaNormalizarMetodoMovimiento(array $row): array
+{
+  $codigo = strtolower(trim((string)($row['metodo_codigo'] ?? $row['codigo_metodo'] ?? $row['codigo'] ?? '')));
+  $nombre = trim((string)($row['metodo_nombre'] ?? $row['nombre'] ?? ''));
+  $tipo = (string)($row['tipo'] ?? '');
+  $ref = strtolower(trim((string)($row['referencia'] ?? '')));
+  $desc = strtolower(trim((string)($row['descripcion'] ?? $row['detalle_extra'] ?? '')));
+  $blob = trim($ref . ' ' . $desc);
+  $esNc = ($ref === 'nota_credito' || $ref === 'nota-credito' || $ref === 'nc' || strpos($blob, 'credit') !== false);
+  if ($codigo === '' && !$esNc && in_array($tipo, ['ingreso', 'egreso', 'tirada_buzon'], true)) {
+    $codigo = 'efectivo';
+    if ($nombre === '' || strcasecmp($nombre, 'Sin metodo') === 0 || strcasecmp($nombre, 'Sin método') === 0) {
+      $nombre = 'Efectivo';
+    }
+  }
+  $row['metodo_codigo'] = $codigo;
+  $row['codigo_metodo'] = $codigo;
+  $row['metodo_nombre'] = $nombre !== '' ? $nombre : ($codigo !== '' ? $codigo : 'Sin metodo');
+  return $row;
+}
+
 function cajaSqlTexto(string $expr): string
 {
   return 'CONVERT((' . $expr . ') USING utf8mb4) COLLATE utf8mb4_unicode_ci';

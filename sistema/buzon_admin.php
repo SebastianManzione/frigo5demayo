@@ -13,6 +13,16 @@ if ($rolActual === 5) {
 
 $msgOk = '';
 $msgErr = '';
+
+if (isset($_SESSION['buzon_admin_flash_ok'])) {
+  $msgOk = (string)$_SESSION['buzon_admin_flash_ok'];
+  unset($_SESSION['buzon_admin_flash_ok']);
+}
+if (isset($_SESSION['buzon_admin_flash_err'])) {
+  $msgErr = (string)$_SESSION['buzon_admin_flash_err'];
+  unset($_SESSION['buzon_admin_flash_err']);
+}
+
 $errores = [];
 
 $turnoAdminActual = null;
@@ -203,6 +213,17 @@ if ($pdoCaja) {
           }
         }
       }
+
+      if ($msgOk !== '') {
+        $_SESSION['buzon_admin_flash_ok'] = $msgOk;
+      }
+      if ($msgErr !== '') {
+        $_SESSION['buzon_admin_flash_err'] = $msgErr;
+      }
+
+      $redirectUrl = 'buzon_admin.php' . (!empty($_SERVER['QUERY_STRING']) ? '?' . $_SERVER['QUERY_STRING'] : '');
+      header("Location: $redirectUrl");
+      exit();
     }
 
     $stmtTurnoAdminActual = $pdoCaja->prepare("SELECT *

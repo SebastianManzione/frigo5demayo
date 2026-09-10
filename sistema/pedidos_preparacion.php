@@ -7,7 +7,11 @@
 include('includes.php');
 
 // Obtener productos activos para la búsqueda
-$productos = consultar([], "SELECT idProducto, nombre, detalle, precio, precioMayorista, codProd, stockPieza, idUnidad FROM productos WHERE activo = 1 ORDER BY nombre ASC");
+$productos = consultar([], "SELECT idProducto, nombre, detalle, precio, precioMayorista, COALESCE(precioOferta, 0) AS precioOferta, codProd, stockPieza, idUnidad,
+       COALESCE(unidadesMayorista1, 0) AS unidadesMayorista1, COALESCE(precioMayorista1, 0) AS precioMayorista1,
+       COALESCE(unidadesMayorista2, 0) AS unidadesMayorista2, COALESCE(precioMayorista2, 0) AS precioMayorista2,
+       COALESCE(unidadesMayorista3, 0) AS unidadesMayorista3, COALESCE(precioMayorista3, 0) AS precioMayorista3
+FROM productos WHERE activo = 1 ORDER BY nombre ASC");
 $clientes  = consultar([], "SELECT idCliente, nombre FROM clientes WHERE COALESCE(activo, 1) = 1 ORDER BY nombre ASC");
 ?>
 
@@ -112,6 +116,13 @@ $clientes  = consultar([], "SELECT idCliente, nombre FROM clientes WHERE COALESC
                      data-nombre="<?= htmlspecialchars($prod['nombre'], ENT_QUOTES) ?>"
                      data-precio-minorista="<?= number_format((float)$prod['precio'], 2, '.', '') ?>"
                      data-precio-mayorista="<?= number_format((float)$prod['precioMayorista'], 2, '.', '') ?>"
+                     data-precio-oferta="<?= number_format((float)$prod['precioOferta'], 2, '.', '') ?>"
+                     data-u1="<?= number_format((float)$prod['unidadesMayorista1'], 3, '.', '') ?>"
+                     data-p1="<?= number_format((float)$prod['precioMayorista1'], 2, '.', '') ?>"
+                     data-u2="<?= number_format((float)$prod['unidadesMayorista2'], 3, '.', '') ?>"
+                     data-p2="<?= number_format((float)$prod['precioMayorista2'], 2, '.', '') ?>"
+                     data-u3="<?= number_format((float)$prod['unidadesMayorista3'], 3, '.', '') ?>"
+                     data-p3="<?= number_format((float)$prod['precioMayorista3'], 2, '.', '') ?>"
                      data-texto="<?= strtolower(htmlspecialchars($prod['nombre'], ENT_QUOTES)) ?>"
                      onclick="agregarProducto(this)">
                   <div class="d-flex justify-content-between align-items-center">
@@ -231,9 +242,17 @@ const preciosProductoPP = {};
 document.querySelectorAll('#listaProductosPP .pp-producto-item').forEach(function (el) {
   const id = parseInt(el.dataset.id, 10);
   if (!id) return;
+  const tramos = [
+    { desde: parseFloat(el.dataset.u1 || 0), precio: parseFloat(el.dataset.p1 || 0) },
+    { desde: parseFloat(el.dataset.u2 || 0), precio: parseFloat(el.dataset.p2 || 0) },
+    { desde: parseFloat(el.dataset.u3 || 0), precio: parseFloat(el.dataset.p3 || 0) }
+  ].filter(function (t) { return t.desde > 0 && t.precio > 0; }).sort(function (a, b) { return b.desde - a.desde; });
+
   preciosProductoPP[id] = {
     minorista: parseFloat(el.dataset.precioMinorista || 0) || 0,
     mayorista: parseFloat(el.dataset.precioMayorista || 0) || 0,
+    oferta: parseFloat(el.dataset.precioOferta || 0) || 0,
+    tramos: tramos
   };
 });
 
@@ -249,7 +268,7 @@ document.getElementById('inputBuscarProducto').addEventListener('input', functio
 function agregarProducto(el) {
   const idProducto = parseInt(el.dataset.id, 10);
   const nombre     = el.dataset.nombre;
-  const precio     = obtenerPrecioProducto(idProducto);
+  const precio     = obtenerPrecioProducto(idProducto, 1);
 
   // Siempre agregar línea nueva: mismo artículo puede ir con distintos pesos
   // (ej. 1 nalga entera + 1 feteada).
@@ -258,8 +277,15 @@ function agregarProducto(el) {
   renderCarritoPP();
 }
 
-function obtenerPrecioProducto(idProducto) {
-  const p = preciosProductoPP[idProducto] || { minorista: 0, mayorista: 0 };
+function obtenerPrecioProducto(idProducto, cantidad) {
+  const p = preciosProductoPP[idProducto] || { minorista: 0, mayorista: 0, oferta: 0, tramos: [] };
+  if (p.oferta > 0) return p.oferta;
+  const cant = parseFloat(cantidad) > 0 ? parseFloat(cantidad) : 1;
+  if (Array.isArray(p.tramos) && p.tramos.length > 0) {
+    for (let i = 0; i < p.tramos.length; i++) {
+      if (cant >= p.tramos[i].desde) return p.tramos[i].precio;
+    }
+  }
   if (tipoPrecioPP === 'mayorista') {
     const precioMayorista = parseFloat(p.mayorista || 0) || 0;
     return precioMayorista > 0 ? precioMayorista : (parseFloat(p.minorista || 0) || 0);
@@ -272,13 +298,13 @@ function cambiarTipoPrecio(nuevoTipo) {
 
   document.querySelectorAll('#listaProductosPP .pp-producto-item').forEach(function (el) {
     const id = parseInt(el.dataset.id, 10);
-    const precio = obtenerPrecioProducto(id);
+    const precio = obtenerPrecioProducto(id, 1);
     const spanPrecio = el.querySelector('.pp-precio-actual');
     if (spanPrecio) spanPrecio.textContent = '$' + fmtNum(precio);
   });
 
   carritoPP = carritoPP.map(function (item) {
-    const precio = obtenerPrecioProducto(item.idProducto);
+    const precio = obtenerPrecioProducto(item.idProducto, item.cantidad);
     item.precio = precio;
     item.subtotal = parseFloat((item.cantidad * precio).toFixed(2));
     return item;
@@ -341,7 +367,10 @@ function renderCarritoPP() {
   let html = '';
   carritoPP.forEach(function (item, idx) {
     html += '<div class="pp-carrito-item">'
-      + '<span class="pp-item-nombre">' + escapeHtml(item.nombre) + '</span>'
+      + '<div style="flex:1;min-width:0;">'
+      +   '<div class="pp-item-nombre text-truncate">' + escapeHtml(item.nombre) + '</div>'
+      +   '<small class="text-muted">$' + fmtNum(item.precio) + ' / u</small>'
+      + '</div>'
       + '<span class="pp-item-qty">'
       +   '<button type="button" onclick="cambiarCantidad(' + idx + ', -1)" style="background:none;border:none;color:#6c757d;cursor:pointer;font-size:16px;padding:0 4px;">&#8722;</button>'
       +   '<input type="number" min="0.001" step="0.001" value="' + item.cantidad + '" onchange="setCantidad(' + idx + ', this.value)">'

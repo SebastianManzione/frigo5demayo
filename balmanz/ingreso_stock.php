@@ -16,12 +16,12 @@ $balanzaNumeroBoot = (int)(defined('BALMANZ_BALANZA_NUMERO') ? BALMANZ_BALANZA_N
 if ($balanzaNumeroBoot < 1) {
     $balanzaNumeroBoot = 1;
 }
-$balanza2HabilitadaBoot = (int)(defined('BALMANZ_BALANZA_2_HABILITADA') ? BALMANZ_BALANZA_2_HABILITADA : 0) === 1;
-$balanzaSecundariaDisponibleBoot = $balanza2HabilitadaBoot && defined('BALMANZ_PUERTO_SECUNDARIO') && trim((string)BALMANZ_PUERTO_SECUNDARIO) !== '';
-$balanza2CacheBoot = $balanza2HabilitadaBoot && is_file(__DIR__ . '/tmp_peso_cache_b2.json');
+$balanzaSecundariaDisponibleBoot = defined('BALMANZ_PUERTO_SECUNDARIO') && trim((string)BALMANZ_PUERTO_SECUNDARIO) !== '';
+$balanza2HabilitadaBoot = ((int)(defined('BALMANZ_BALANZA_2_HABILITADA') ? BALMANZ_BALANZA_2_HABILITADA : 0) === 1) || $balanzaSecundariaDisponibleBoot;
+$balanza2CacheBoot = is_file(__DIR__ . '/tmp_peso_cache_b2.json');
 
 // Dual hardware (B1+B2) solo si está habilitada la balanza 2.
-if ($balanza2HabilitadaBoot && ($balanzaSecundariaDisponibleBoot || $balanza2CacheBoot)) {
+if ($balanza2HabilitadaBoot || $balanzaSecundariaDisponibleBoot || $balanza2CacheBoot) {
     $balanzasDisponiblesBoot = [1, 2];
     if ($balanzaNumeroBoot !== 1 && $balanzaNumeroBoot !== 2) {
         $balanzaNumeroBoot = 1;
@@ -435,14 +435,14 @@ if (defined('SERVIDOR_URL')) {
 
             <!-- Código artículo: grid col 2, row 1 (misma fila que balanza) -->
             <div class="codigo-section">
-                <label class="codigo-label" for="codigoInput" id="codigoLabel">Código Artículo:</label>
+                <label class="codigo-label" for="codigoInput" id="codigoLabel">Código / Escanear CB / QR:</label>
                 <input
                     type="text"
                     id="codigoInput"
                     class="codigo-input"
-                    placeholder="001"
-                    maxlength="20"
-                    inputmode="numeric"
+                    placeholder="Código o Escanear CB/QR"
+                    maxlength="100"
+                    autocomplete="off"
                     autofocus
                 />
             </div>
@@ -603,7 +603,7 @@ window.INGRESO_STOCK_BOOT = {
     volverSinClave: <?= $volverSinClaveBoot ? 'true' : 'false' ?>,
 };
 </script>
-<script src="balmanz_peso_manual_shared.js?v=<?= (int)@filemtime(__DIR__ . '/balmanz_peso_manual_shared.js') ?>"></script>
-<script src="ingreso_stock.js?v=<?= (int)@filemtime(__DIR__ . '/ingreso_stock.js') ?>"></script>
+<script src="balmanz_peso_manual_shared.js?v=<?= time() ?>"></script>
+<script src="ingreso_stock.js?v=<?= time() ?>"></script>
 </body>
 </html>

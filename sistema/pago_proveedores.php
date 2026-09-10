@@ -31,7 +31,7 @@ try {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
 } catch (Exception $e) { /* silencioso */ }
 
-// Asegurar columnas opcionales en proveedores (pueden no existir en instalaciones nuevas)
+// Asegurar columnas opcionales en proveedores y tabla de subtransferencias de pagos
 foreach (['ctaCte TINYINT(1) NOT NULL DEFAULT 0', 'saldoCtaCte DECIMAL(14,2) NOT NULL DEFAULT 0.00'] as $colDef) {
     try {
         $colName = explode(' ', $colDef)[0];
@@ -40,6 +40,22 @@ foreach (['ctaCte TINYINT(1) NOT NULL DEFAULT 0', 'saldoCtaCte DECIMAL(14,2) NOT
         }
     } catch (Exception $e) { /* silencioso */ }
 }
+try {
+    if (!$pdo->query("SHOW COLUMNS FROM pagos_proveedores LIKE 'subtransferencias_json'")->fetchColumn()) {
+        $pdo->exec("ALTER TABLE pagos_proveedores ADD COLUMN subtransferencias_json TEXT NULL DEFAULT NULL");
+    }
+    $pdo->exec("CREATE TABLE IF NOT EXISTS pagos_proveedores_subtransferencias (
+        idSubtransferencia INT(11) NOT NULL AUTO_INCREMENT,
+        idPago             INT(11) NOT NULL,
+        monto              DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+        nro_comprobante    VARCHAR(150) DEFAULT NULL,
+        banco_origen       VARCHAR(150) DEFAULT NULL,
+        observacion        VARCHAR(500) DEFAULT NULL,
+        fecha              TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (idSubtransferencia),
+        INDEX idx_pago (idPago)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
+} catch (Exception $e) { /* silencioso */ }
 
 // ─── Procesar pago ────────────────────────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion'])) {
@@ -50,14 +66,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion'])) {
         $monto    = round((float)str_replace(',', '.', $_POST['monto'] ?? '0'), 2);
         $concepto = trim((string)($_POST['concepto'] ?? ''));
         $metodo   = trim((string)($_POST['metodo_pago'] ?? 'Efectivo'));
-        $metodo   = in_array($metodo, ['Efectivo', 'Transferencia', 'Cheque', 'Otro'], true) ? $metodo : 'Efectivo';
+
+        // Procesar sub-transferencias desglosadas
+        $subMontosPag = $_POST['pag_sub_monto'] ?? [];
+        $subCompsPag  = $_POST['pag_sub_comprobante'] ?? [];
+        $subBancsPag  = $_POST['pag_sub_banco'] ?? [];
+
+        $listSubPag = [];
+        if (is_array($subMontosPag)) {
+          foreach ($subMontosPag as $idxSub => $valSubMonto) {
+            $mSub = round((float)str_replace(',', '.', $valSubMonto), 2);
+            if ($mSub > 0) {
+              $listSubPag[] = [
+                'monto' => $mSub,
+                'nro_comprobante' => trim((string)($subCompsPag[$idxSub] ?? '')),
+                'banco_origen' => trim((string)($subBancsPag[$idxSub] ?? ''))
+              ];
+            }
+          }
+        }
+
+        if (!empty($listSubPag)) {
+          $sumSubPag = array_sum(array_column($listSubPag, 'monto'));
+          if ($monto <= 0 || abs($monto - $sumSubPag) > 0.01) {
+            $monto = round($sumSubPag, 2);
+          }
+        }
 
         if ($idProv <= 0) {
             $msgErr = 'Seleccioná un proveedor.';
         } elseif ($monto <= 0) {
-            $msgErr = 'El monto debe ser mayor a cero.';
+            $msgErr = 'El monto del pago debe ser mayor a cero.';
         } else {
-            if ($concepto === '') { $concepto = 'Pago a proveedor'; }
+            if ($concepto === '') {
+              $concepto = !empty($listSubPag)
+                ? ('Pago desglosado (' . count($listSubPag) . ' sub-transferencias)')
+                : 'Pago a proveedor';
+            }
             try {
                 // Registrar en tabla de pagos
                 $stmtIns = $pdo->prepare("INSERT INTO pagos_proveedores (idProveedor, monto, concepto, metodo_pago, id_usuario, nombre_usuario)
@@ -70,6 +115,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion'])) {
                     ':idUsr'   => $idUsuarioActual,
                     ':nomUsr'  => $nombreUsuario,
                 ]);
+
+                $idPago = (int)$pdo->lastInsertId();
+
+                if (!empty($listSubPag)) {
+                  $jsonSubPag = json_encode($listSubPag, JSON_UNESCAPED_UNICODE);
+                  $pdo->prepare("UPDATE pagos_proveedores SET subtransferencias_json = :json WHERE idPago = :id")
+                      ->execute([':json' => $jsonSubPag, ':id' => $idPago]);
+
+                  $stInsSubP = $pdo->prepare("INSERT INTO pagos_proveedores_subtransferencias (idPago, monto, nro_comprobante, banco_origen) VALUES (:idPago, :m, :comp, :banc)");
+                  foreach ($listSubPag as $subItem) {
+                    $stInsSubP->execute([
+                      ':idPago' => $idPago,
+                      ':m' => $subItem['monto'],
+                      ':comp' => $subItem['nro_comprobante'],
+                      ':banc' => $subItem['banco_origen']
+                    ]);
+                  }
+                }
 
                 // Registrar en ctaCte_proveedores como haber
                 $pdo->prepare("INSERT INTO ctacte_proveedores (idProveedor, debe, haber, concepto, id_usuario)
@@ -88,6 +151,50 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accion'])) {
                 $msgOk = 'Pago registrado correctamente.';
             } catch (Exception $e) {
                 $msgErr = 'Error al registrar el pago: ' . htmlspecialchars($e->getMessage());
+            }
+        }
+    }
+
+    if ($accion === 'eliminar_pago') {
+        $idPagoDel = (int)($_POST['id_pago'] ?? 0);
+        if ($idPagoDel <= 0) {
+            $msgErr = 'ID de pago inválido.';
+        } else {
+            $stPagCheck = $pdo->prepare("SELECT * FROM pagos_proveedores WHERE idPago = :id LIMIT 1");
+            $stPagCheck->execute([':id' => $idPagoDel]);
+            $pagoDelRow = $stPagCheck->fetch(PDO::FETCH_ASSOC);
+
+            if (!$pagoDelRow) {
+                $msgErr = 'El pago a proveedor no fue encontrado o ya fue eliminado.';
+            } else {
+                $montoDel = round((float)($pagoDelRow['monto'] ?? 0), 2);
+                $idProvDel = (int)($pagoDelRow['idProveedor'] ?? 0);
+                $conceptoDel = (string)($pagoDelRow['concepto'] ?? 'Pago a proveedor');
+                $metodoDel = (string)($pagoDelRow['metodo_pago'] ?? 'Efectivo');
+
+                $pdo->beginTransaction();
+                try {
+                    $pdo->prepare("DELETE FROM pagos_proveedores WHERE idPago = :id")->execute([':id' => $idPagoDel]);
+
+                    $pdo->prepare("INSERT INTO ctacte_proveedores (idProveedor, debe, haber, concepto, id_usuario) VALUES (:p, :m, 0, :c, :u)")
+                        ->execute([
+                            ':p' => $idProvDel,
+                            ':m' => $montoDel,
+                            ':c' => 'Anulación/Eliminación Pago #' . $idPagoDel . ': ' . $conceptoDel . ' [' . $metodoDel . ']',
+                            ':u' => $idUsuarioActual
+                        ]);
+
+                    if ($idProvDel > 0 && $montoDel > 0) {
+                        $pdo->prepare("UPDATE proveedores SET saldoCtaCte = ROUND(COALESCE(saldoCtaCte,0) - :m, 2) WHERE idProveedor = :p")
+                            ->execute([':m' => $montoDel, ':p' => $idProvDel]);
+                    }
+
+                    $pdo->commit();
+                    $msgOk = 'Pago a proveedor #' . $idPagoDel . ' por $' . number_format($montoDel, 2, ',', '.') . ' eliminado correctamente.';
+                } catch (Exception $e) {
+                    if ($pdo->inTransaction()) $pdo->rollBack();
+                    $msgErr = 'Error al eliminar pago a proveedor: ' . htmlspecialchars($e->getMessage());
+                }
             }
         }
     }
@@ -240,7 +347,7 @@ function fmtM($v) { return '$' . number_format((float)$v, 2, ',', '.'); }
                   <?php foreach ($conSaldo as $pv): ?>
                     <tr>
                       <td><?= htmlspecialchars($pv['nombre']) ?></td>
-                      <td class="text-right text-success font-weight-bold"><?= fmtSaldoProveedorPantalla($pv['saldo']) ?></td>
+                      <td class="text-right text-danger font-weight-bold"><?= fmtSaldoProveedorPantalla($pv['saldo']) ?></td>
                       <td>
                         <button type="button" class="btn btn-xs btn-outline-success"
                                 onclick="seleccionarProveedor(<?= (int)$pv['idProveedor'] ?>, <?= abs((float)$pv['saldo']) ?>)">
@@ -321,10 +428,10 @@ document.addEventListener('DOMContentLoaded', function () {
     if (!opt.value) { rowSaldo.style.display = 'none'; return; }
     rowSaldo.style.display = '';
     if (saldo < 0) {
-      infoSaldo.innerHTML = '<i class="fas fa-check-circle text-success"></i> <strong>Le debemos:</strong> -'
+      infoSaldo.innerHTML = '<i class="fas fa-exclamation-circle text-danger"></i> <strong>Le debemos:</strong> -'
         + fmtSaldo(Math.abs(saldo));
     } else if (saldo > 0) {
-      infoSaldo.innerHTML = '<i class="fas fa-exclamation-circle text-danger"></i> <strong>Nos deben:</strong> '
+      infoSaldo.innerHTML = '<i class="fas fa-check-circle text-success"></i> <strong>Nos deben:</strong> '
         + fmtSaldo(saldo);
     } else {
       infoSaldo.innerHTML = '<i class="fas fa-circle text-secondary"></i> Saldo en cero';

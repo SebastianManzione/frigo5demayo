@@ -88,20 +88,111 @@
     </div>
 </div>
 
+<?php
+// Obtener lista dinámica combinada de métodos de pago (POS Cajero + Caja Administrativa)
+$metodosPagoArcaList = [];
+$codigosVistosForm = [];
+$addMetodoForm = function(string $codigo, string $nombre) use (&$metodosPagoArcaList, &$codigosVistosForm) {
+    $c = strtolower(trim($codigo));
+    if ($c !== '' && !isset($codigosVistosForm[$c])) {
+        $codigosVistosForm[$c] = true;
+        $metodosPagoArcaList[] = ['codigo' => $c, 'nombre' => $nombre];
+    }
+};
+
+try {
+    $pdoDbForm = frigoDbRuntimePdo();
+    // 1. Métodos de balmanz_metodos_pago (Cajero / POS)
+    $stMetForm1 = $pdoDbForm->query("SELECT codigo, nombre FROM balmanz_metodos_pago WHERE activo = 1 ORDER BY orden_visual ASC, nombre ASC");
+    foreach ($stMetForm1->fetchAll(PDO::FETCH_ASSOC) as $r1) {
+        $addMetodoForm((string)$r1['codigo'], (string)$r1['nombre']);
+    }
+    // 2. Métodos de caja_admin_metodos_pago (Caja Administrativa)
+    $stMetForm2 = $pdoDbForm->query("SELECT codigo, nombre FROM caja_admin_metodos_pago WHERE activo = 1 ORDER BY orden ASC, nombre ASC");
+    foreach ($stMetForm2->fetchAll(PDO::FETCH_ASSOC) as $r2) {
+        $addMetodoForm((string)$r2['codigo'], (string)$r2['nombre']);
+    }
+} catch (Throwable $eMetForm) {}
+
+if (empty($metodosPagoArcaList)) {
+    $defaultsForm = [
+        'efectivo' => 'Efectivo',
+        'debito' => 'Tarjeta Débito',
+        'credito' => 'Tarjeta Crédito',
+        'transferencia' => 'Transferencia',
+        'cheque' => 'Cheque',
+        'qr' => 'QR',
+        'mercadopago' => 'MercadoPago',
+        'cuenta_dni' => 'Cuenta DNI',
+        'dni_central' => 'DNI Central',
+        'transferencia_mercadopago' => 'Transferencia MercadoPago',
+        'transferencia_macro' => 'Transferencia Macro',
+        'transferencia_provincia' => 'Transferencia Provincia',
+        'transferencia_quiroga' => 'Transferencia Quiroga',
+        'otro' => 'Otro'
+    ];
+    foreach ($defaultsForm as $k => $v) {
+        $addMetodoForm($k, $v);
+    }
+}
+
+$rawMetodosConfigForm = $config['arca_metodos_facturar_json'] ?? null;
+$metodosPermitidosForm = null;
+if (!empty($rawMetodosConfigForm)) {
+    $decodedForm = json_decode($rawMetodosConfigForm, true);
+    if (is_array($decodedForm)) {
+        $metodosPermitidosForm = array_map('strtolower', array_map('trim', $decodedForm));
+    }
+}
+?>
+
 <div class="row">
     <div class="col-md-12">
-        <div class="form-group">
-            <label>
-                <input type="checkbox" name="facturar_cobros_efectivo" value="1"
-                       <?=!empty($config['facturar_cobros_efectivo']) ? 'checked' : ''?>>
-                <strong>Generar Facturas para Cobros en Efectivo</strong>
-            </label>
-            <br>
-            <small class="text-muted">
-                Si está habilitado, se emitirán facturas también para cobros pagados en efectivo.
-                <br><i class="fa fa-info-circle"></i> Por defecto se facturan pagos no-efectivo (tarjeta, transferencia, QR, etc).
-                Imputar una venta a cuenta corriente no genera factura: solo se factura cuando el cliente paga esa deuda y el medio no es efectivo.
-            </small>
+        <div class="card card-outline card-info">
+            <div class="card-header">
+                <h5 class="card-title mb-0">
+                    <i class="fas fa-tasks"></i> Selección de Métodos de Pago a Facturar
+                </h5>
+            </div>
+            <div class="card-body">
+                <p class="text-muted mb-3">
+                    Elegí cuáles métodos de pago generarán comprobante / factura electrónica automática en ARCA:
+                    <br><small class="text-info"><i class="fas fa-info-circle"></i> <strong>Aclaración:</strong> La venta a <em>Cuenta Corriente</em> no genera factura al vender (se marca como deuda). Se facturará en el cobro posterior cuando el cliente abone con un medio habilitado a continuación.</small>
+                </p>
+                <div class="row">
+                    <?php foreach ($metodosPagoArcaList as $mArca):
+                        $codM = strtolower(trim($mArca['codigo']));
+                        $nomM = htmlspecialchars($mArca['nombre']);
+                        $esCtaCte = in_array($codM, ['cuenta_corriente', 'cta_cte', 'cuentacorriente'], true);
+                        
+                        if ($metodosPermitidosForm !== null) {
+                            $isChecked = in_array($codM, $metodosPermitidosForm, true);
+                        } else {
+                            if ($esCtaCte) {
+                                $isChecked = false;
+                            } elseif (in_array($codM, ['efectivo', 'cash', 'efvo'], true)) {
+                                $isChecked = !empty($config['facturar_cobros_efectivo']);
+                            } else {
+                                $isChecked = true;
+                            }
+                        }
+                    ?>
+                    <div class="col-md-4 col-sm-6 mb-3">
+                        <div class="custom-control custom-switch custom-switch-off-danger custom-switch-on-success">
+                            <input type="checkbox" class="custom-control-input" id="chk_arca_<?=$codM?>" 
+                                   name="arca_metodos_facturar[]" value="<?=$codM?>"
+                                   <?=$isChecked ? 'checked' : ''?> <?=$esCtaCte ? 'disabled' : ''?>>
+                            <label class="custom-control-label" for="chk_arca_<?=$codM?>">
+                                <strong><?=$nomM?></strong>
+                                <?php if ($esCtaCte) { ?>
+                                    <span class="badge badge-secondary ml-1">Deuda (Excluido)</span>
+                                <?php } ?>
+                            </label>
+                        </div>
+                    </div>
+                    <?php endforeach; ?>
+                </div>
+            </div>
         </div>
     </div>
 </div>

@@ -421,7 +421,7 @@
         try {
             const consultas = balanzasDisponibles.map(async function (n) {
                 try {
-                    const res = await fetchJson('api_caja.php?action=peso&balanza=' + n + '&_=' + Date.now(), {}, 1500);
+                    const res = await fetchJson('api_caja.php?action=peso&balanza=' + n + '&no_remote_fallback=1&_=' + Date.now(), {}, 1500);
                     if (res && res.success && res.data) return { balanza: n, data: res.data };
                 } catch (e) { /* noop */ }
                 return { balanza: n, data: null };
@@ -445,10 +445,7 @@
                 }
             });
 
-            const dataActiva = pesosPorBalanza[balanzaNumero]
-                || resultados.find(function (r) { return r.data && r.data.estable; })?.data
-                || resultados.find(function (r) { return r.data; })?.data
-                || null;
+            const dataActiva = pesosPorBalanza[balanzaNumero] || null;
 
             if (dataActiva) {
                 aplicarPesoAlVisor(dataActiva);

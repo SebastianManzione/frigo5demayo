@@ -101,6 +101,16 @@
                 <div class="icon"><i class="fas fa-history"></i></div>
               </div>
             </div>
+            <div class="col-sm-6 col-xl mb-3">
+              <div class="small-box bg-purple mb-0">
+                <div class="inner">
+                  <h3 id="rp-cant-recordatorios">0</h3>
+                  <p>Recordatorios</p>
+                  <small id="rp-total-recordatorios">$0 en deuda</small>
+                </div>
+                <div class="icon"><i class="fas fa-bell"></i></div>
+              </div>
+            </div>
           </div>
           <div class="card card-outline card-success">
             <div class="card-header">
@@ -167,6 +177,34 @@
               </thead>
               <tbody id="rp-tbody-pedidos">
                 <tr><td colspan="8" class="text-center text-muted py-3">Sin datos</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      <div class="card card-outline card-purple" id="rp-card-recordatorios">
+        <div class="card-header">
+          <h3 class="card-title"><i class="fas fa-bell"></i> Recordatorios de cobro y compromisos del chofer</h3>
+          <div class="card-tools">
+            <span class="badge badge-purple" id="rp-badge-recordatorios-header">0 clientes</span>
+          </div>
+        </div>
+        <div class="card-body p-0">
+          <div class="px-3 pt-3 text-muted small">Clientes con deudas pendientes asignadas a este vehículo y compromisos de pago o fechas de aviso registradas por el chofer.</div>
+          <div class="table-responsive">
+            <table class="table table-sm table-hover mb-0">
+              <thead class="thead-light">
+                <tr>
+                  <th>Cliente</th>
+                  <th>Contacto</th>
+                  <th>Dirección</th>
+                  <th class="text-right">Deuda Cta. Cte.</th>
+                  <th>Cuándo avisar</th>
+                  <th>Compromiso / Nota chofer</th>
+                  <th style="width:240px;" class="text-center">Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="rp-tbody-recordatorios">
+                <tr><td colspan="7" class="text-center text-muted py-3">Sin recordatorios cargados para este chofer.</td></tr>
               </tbody>
             </table>
           </div>
@@ -314,7 +352,8 @@ function rpRenderPanelResumen(item) {
     + '<div>Cuenta corriente: <strong>$' + rpEsc(rpFmt(item.total_ctacte || 0)) + '</strong> · ' + rpEsc(item.cantidad_ctacte || 0) + ' ventas</div>'
     + '<div>Pedidos faltantes: <strong>' + rpEsc(item.pedidos_abiertos || 0) + '</strong></div>'
     + '<div>Devoluciones: <strong>' + rpEsc(item.devoluciones || 0) + '</strong> · $' + rpEsc(rpFmt(item.total_devoluciones || 0)) + '</div>'
-    + '<div>Dev. cerradas: <strong>' + rpEsc(item.devoluciones_cerradas || 0) + '</strong></div>';
+    + '<div>Dev. cerradas: <strong>' + rpEsc(item.devoluciones_cerradas || 0) + '</strong></div>'
+    + (item.recordatorios ? ('<div>Recordatorios chofer: <strong>' + rpEsc(item.recordatorios) + '</strong></div>') : '');
 }
 
 function rpRenderSummary(data) {
@@ -341,6 +380,10 @@ function rpRenderSummary(data) {
   document.getElementById('rp-cant-devoluciones').textContent = String(parseInt(resumen.devoluciones || 0, 10) || 0) + ' ventas';
   document.getElementById('rp-total-devoluciones-cerradas').textContent = '$' + rpFmt(resumen.total_devoluciones_cerradas || 0);
   document.getElementById('rp-cant-devoluciones-cerradas').textContent = String(parseInt(resumen.devoluciones_cerradas || 0, 10) || 0) + ' ventas';
+  const elCantRec = document.getElementById('rp-cant-recordatorios');
+  if (elCantRec) elCantRec.textContent = String(parseInt(resumen.cant_recordatorios || 0, 10) || 0);
+  const elTotRec = document.getElementById('rp-total-recordatorios');
+  if (elTotRec) elTotRec.textContent = '$' + rpFmt(resumen.total_deuda_recordatorios || 0) + ' en deuda';
 }
 
 function rpRenderCobros(items) {
@@ -365,6 +408,10 @@ function rpRenderCobros(items) {
         : 'Cuenta corriente (sin efectivo)';
     }
     const notaRendicion = (nota ? nota + ' | ' : '') + metodo;
+    let notaHtml = rpEsc(notaRendicion);
+    if (nota.indexOf('quedó debiendo') !== -1 || nota.indexOf('No pagó') !== -1 || nota.indexOf('Cta. Cte. habilitada') !== -1) {
+      notaHtml = '<span class="badge badge-warning text-wrap text-left font-weight-normal mr-1 mb-1" style="font-size:11px;line-height:1.3;display:inline-block;"><i class="fas fa-bell text-danger"></i> ' + rpEsc(nota) + '</span><br><small class="text-muted">' + rpEsc(metodo) + '</small>';
+    }
     let montoTxt;
     if (esCobroCta) {
       montoTxt = '$' + rpEsc(rpFmt(efectivoRendir));
@@ -386,7 +433,7 @@ function rpRenderCobros(items) {
       + '<td>' + rpEsc(labelVenta) + '</td>'
       + '<td>' + rpEsc(item.cliente || 'Cliente') + '</td>'
       + '<td>' + rpEsc(item.direccion_entrega || '—') + '</td>'
-      + '<td>' + rpEsc(notaRendicion) + '</td>'
+      + '<td>' + notaHtml + '</td>'
       + '<td class="text-right font-weight-bold">' + montoTxt + '</td>'
       + '<td>' + rpEsc(fechaCobro || '—') + '</td>'
       + '</tr>';
@@ -553,6 +600,136 @@ function rpRenderDevolucionesCerradas(items) {
       + '<td>' + rpEsc(item.nota || '—') + '</td>'
       + '</tr>';
   }).join('');
+}
+
+function rpRenderRecordatorios(items) {
+  const tbody = document.getElementById('rp-tbody-recordatorios');
+  const badgeHeader = document.getElementById('rp-badge-recordatorios-header');
+  if (!tbody) return;
+  const list = Array.isArray(items) ? items : [];
+  if (badgeHeader) {
+    badgeHeader.textContent = list.length + (list.length === 1 ? ' cliente' : ' clientes');
+  }
+  if (!list.length) {
+    tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-3"><i class="fas fa-check-circle text-success mr-1"></i> No hay clientes con deuda ni recordatorios para este chofer.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = list.map(function (item) {
+    const idCli = parseInt(item.id_cliente || 0, 10) || 0;
+    const nombre = String(item.nombre || 'Cliente').trim();
+    const tel = String(item.telefono || '').trim();
+    const dir = String(item.direccion || '').trim();
+    const saldo = parseFloat(item.saldo || 0) || 0;
+    const fechaAviso = String(item.fecha_aviso || '').trim();
+    const nota = String(item.nota || '').trim();
+    const estadoAviso = String(item.estado_aviso || 'hoy') === 'futuro' ? 'futuro' : 'hoy';
+    const diasAviso = parseInt(item.dias_para_aviso || 0, 10) || 0;
+    const urlWa = String(item.url_wa || '').trim();
+
+    let avisoBadgeHtml = '';
+    if (fechaAviso) {
+      if (estadoAviso === 'futuro') {
+        const parts = fechaAviso.split('-');
+        const fStr = (parts.length === 3) ? (parts[2] + '/' + parts[1]) : fechaAviso;
+        avisoBadgeHtml = '<span class="badge badge-info text-wrap" style="font-size:12px;padding:5px 8px;"><i class="fas fa-calendar-alt"></i> Avisar el ' + rpEsc(fStr) + ' (en ' + diasAviso + (diasAviso === 1 ? ' día' : ' días') + ')</span>';
+      } else {
+        avisoBadgeHtml = '<span class="badge badge-danger text-wrap" style="font-size:12px;padding:5px 8px;"><i class="fas fa-bell"></i> Avisar HOY</span>';
+      }
+    } else {
+      avisoBadgeHtml = '<span class="badge badge-secondary text-wrap" style="font-size:12px;padding:5px 8px;"><i class="fas fa-clock"></i> Sin fecha programada</span>';
+    }
+
+    let contactoHtml = '<span class="text-muted">—</span>';
+    if (tel) {
+      contactoHtml = '<a href="tel:' + rpEsc(tel.replace(/\s+/g, '')) + '" class="text-dark font-weight-bold"><i class="fas fa-phone text-muted mr-1"></i>' + rpEsc(tel) + '</a>';
+    }
+
+    let accionesHtml = '<div class="btn-group btn-group-sm w-100" role="group">';
+    if (urlWa) {
+      accionesHtml += '<a href="' + rpEsc(urlWa) + '" target="_blank" class="btn btn-success" title="Enviar WhatsApp con recordatorio"><i class="fab fa-whatsapp"></i> WA</a>';
+    }
+    accionesHtml += '<button type="button" class="btn btn-info" onclick="rpEditarRecordatorio(' + idCli + ', ' + rpEsc(JSON.stringify(nombre)) + ', ' + rpEsc(JSON.stringify(fechaAviso)) + ', ' + rpEsc(JSON.stringify(nota)) + ')" title="Programar cuándo avisar o editar nota"><i class="fas fa-calendar-alt"></i> Avisar</button>';
+    accionesHtml += '<a href="ctaCte?idCliente=' + idCli + '" target="_blank" class="btn btn-outline-primary" title="Ver cuenta corriente"><i class="fas fa-file-invoice-dollar"></i> Cta</a>';
+    accionesHtml += '</div>';
+
+    return '<tr' + (estadoAviso === 'hoy' && saldo > 0 ? ' class="table-warning"' : '') + '>'
+      + '<td><strong>' + rpEsc(nombre) + '</strong></td>'
+      + '<td>' + contactoHtml + '</td>'
+      + '<td>' + rpEsc(dir || '—') + '</td>'
+      + '<td class="text-right font-weight-bold text-danger">$' + rpEsc(rpFmt(saldo)) + '</td>'
+      + '<td>' + avisoBadgeHtml + '</td>'
+      + '<td>' + (nota ? ('<span class="text-dark"><i class="fas fa-comment-dots text-primary mr-1"></i>' + rpEsc(nota) + '</span>') : '<span class="text-muted font-italic">(Sin nota)</span>') + '</td>'
+      + '<td class="text-center">' + accionesHtml + '</td>'
+      + '</tr>';
+  }).join('');
+}
+
+async function rpEditarRecordatorio(idCliente, nombre, fechaAvisoActual, notaActual) {
+  if (!rpActual) return;
+  const hoy = new Date().toISOString().split('T')[0];
+  const valFecha = fechaAvisoActual || hoy;
+  const valNota = notaActual || '';
+
+  const swalResult = await Swal.fire({
+    title: 'Aviso de deuda · ' + (nombre || 'Cliente'),
+    html:
+      '<div class="text-left">' +
+      '<label class="small font-weight-bold text-muted mb-1">Fecha para avisar o cobrar:</label>' +
+      '<input type="date" id="swal-rec-fecha" class="swal2-input mt-0 mb-2" style="width:100%;box-sizing:border-box;" value="' + rpEsc(valFecha) + '">' +
+      '<div class="d-flex mb-3" style="gap:6px;flex-wrap:wrap;">' +
+        '<button type="button" class="btn btn-xs btn-outline-primary" onclick="document.getElementById(\'swal-rec-fecha\').value=\'' + hoy + '\'"><i class="fas fa-bell"></i> Hoy</button>' +
+        '<button type="button" class="btn btn-xs btn-outline-secondary" onclick="(function(){var d=new Date();d.setDate(d.getDate()+1);document.getElementById(\'swal-rec-fecha\').value=d.toISOString().split(\'T\')[0];})()">Mañana</button>' +
+        '<button type="button" class="btn btn-xs btn-outline-secondary" onclick="(function(){var d=new Date();d.setDate(d.getDate()+3);document.getElementById(\'swal-rec-fecha\').value=d.toISOString().split(\'T\')[0];})()">En 3 días</button>' +
+        '<button type="button" class="btn btn-xs btn-outline-secondary" onclick="(function(){var d=new Date();d.setDate(d.getDate()+7);document.getElementById(\'swal-rec-fecha\').value=d.toISOString().split(\'T\')[0];})()">En 1 semana</button>' +
+      '</div>' +
+      '<label class="small font-weight-bold text-muted mb-1">Compromiso / Nota del chofer o caja:</label>' +
+      '<input type="text" id="swal-rec-nota" class="swal2-input mt-0" style="width:100%;box-sizing:border-box;" placeholder="Ej: pasa a pagar mañana a la tarde" value="' + rpEsc(valNota) + '">' +
+      '</div>',
+    focusConfirm: false,
+    showCancelButton: true,
+    confirmButtonText: '<i class="fas fa-save"></i> Guardar aviso',
+    cancelButtonText: 'Cancelar',
+    showDenyButton: !!fechaAvisoActual,
+    denyButtonText: '<i class="fas fa-trash"></i> Quitar aviso',
+    denyButtonColor: '#dc3545',
+    preConfirm: function () {
+      const f = document.getElementById('swal-rec-fecha').value;
+      const n = document.getElementById('swal-rec-nota').value;
+      if (!f) {
+        Swal.showValidationMessage('Ingresá una fecha válida');
+        return false;
+      }
+      return { fecha: f, nota: n };
+    }
+  });
+
+  if (swalResult.isConfirmed && swalResult.value) {
+    const res = await rpApi('reparto_guardar_recordatorio', {
+      id_cliente: idCliente,
+      id_vehiculo: rpActual.id_vehiculo,
+      fecha_aviso: swalResult.value.fecha,
+      nota: swalResult.value.nota
+    }, 'POST');
+    if (!res.success) {
+      Swal.fire('Error', res.error || 'No se pudo guardar el recordatorio', 'error');
+      return;
+    }
+    await Swal.fire({ icon: 'success', title: 'Recordatorio actualizado', timer: 1200, showConfirmButton: false });
+    const select = document.getElementById('rp-select-rendicion');
+    await rpCargarDetalle(select ? parseInt(select.value || 0, 10) : 0);
+  } else if (swalResult.isDenied) {
+    const resDel = await rpApi('reparto_eliminar_recordatorio', {
+      id_cliente: idCliente,
+      id_vehiculo: rpActual.id_vehiculo
+    }, 'POST');
+    if (!resDel.success) {
+      Swal.fire('Error', resDel.error || 'No se pudo quitar el recordatorio', 'error');
+      return;
+    }
+    await Swal.fire({ icon: 'success', title: 'Aviso quitado', timer: 1200, showConfirmButton: false });
+    const select = document.getElementById('rp-select-rendicion');
+    await rpCargarDetalle(select ? parseInt(select.value || 0, 10) : 0);
+  }
 }
 
 async function rpCerrarDevolucion(idVentaConductor, ventaLabel) {
@@ -735,16 +912,19 @@ async function rpCargarPanel() {
     rpRenderPedidos([]);
     rpRenderDevoluciones([]);
     rpRenderDevolucionesCerradas([]);
+    rpRenderRecordatorios([]);
     return;
   }
   select.innerHTML = rpPanel.map(function (item, index) {
     const vehiculo = String(item.patente || '').trim() || String(item.descripcion || '').trim() || ('Vehiculo #' + item.id_vehiculo);
     const nDev = parseInt(item.devoluciones || 0, 10) || 0;
+    const nRec = parseInt(item.recordatorios || 0, 10) || 0;
     const label = (item.nombre_chofer || 'Chofer') + ' · ' + vehiculo
       + ' · total $' + rpFmt(item.total_rendicion || 0)
       + ' · caja $' + rpFmt(item.total_pendiente || 0)
       + ' · pendientes ' + (item.pedidos_abiertos || 0)
-      + (nDev > 0 ? (' · ' + nDev + ' devolucion' + (nDev === 1 ? '' : 'es')) : '');
+      + (nDev > 0 ? (' · ' + nDev + ' devolucion' + (nDev === 1 ? '' : 'es')) : '')
+      + (nRec > 0 ? (' · ' + nRec + ' recordatorio' + (nRec === 1 ? '' : 's')) : '');
     return '<option value="' + index + '">' + rpEsc(label) + '</option>';
   }).join('');
   rpRenderPanelResumen(rpPanel[0]);
@@ -761,6 +941,7 @@ async function rpCargarDetalle(index) {
     rpRenderPedidos([]);
     rpRenderDevoluciones([]);
     rpRenderDevolucionesCerradas([]);
+    rpRenderRecordatorios([]);
     return;
   }
   const res = await rpApi('reparto_rendicion_detalle', { id_chofer: item.id_chofer, id_vehiculo: item.id_vehiculo });
@@ -779,7 +960,9 @@ async function rpCargarDetalle(index) {
     devoluciones: res.data && res.data.resumen ? res.data.resumen.devoluciones : 0,
     total_devoluciones: res.data && res.data.resumen ? res.data.resumen.total_devoluciones : 0,
     devoluciones_cerradas: res.data && res.data.resumen ? res.data.resumen.devoluciones_cerradas : 0,
-    total_devoluciones_cerradas: res.data && res.data.resumen ? res.data.resumen.total_devoluciones_cerradas : 0
+    total_devoluciones_cerradas: res.data && res.data.resumen ? res.data.resumen.total_devoluciones_cerradas : 0,
+    cant_recordatorios: res.data && res.data.resumen ? res.data.resumen.cant_recordatorios : 0,
+    total_deuda_recordatorios: res.data && res.data.resumen ? res.data.resumen.total_deuda_recordatorios : 0
   });
   rpRenderPanelResumen(rpActual);
   rpRenderSummary(res.data);
@@ -787,6 +970,7 @@ async function rpCargarDetalle(index) {
   rpRenderPedidos(res.data.pedidos_abiertos || []);
   rpRenderDevoluciones(res.data.devoluciones || []);
   rpRenderDevolucionesCerradas(res.data.devoluciones_cerradas || []);
+  rpRenderRecordatorios(res.data.recordatorios_chofer || []);
 }
 
 async function rpMarcarDevolucion(idVentaConductor) {

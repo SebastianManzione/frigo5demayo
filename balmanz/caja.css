@@ -476,17 +476,48 @@
             gap: 6px;
         }
 
+        .btn-apagar-pc-header {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            padding: 6px 14px;
+            background: linear-gradient(135deg, #7f1d1d 0%, #b91c1c 100%);
+            border: 1px solid #ef4444;
+            color: #fee2e2;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 800;
+            cursor: pointer;
+            box-shadow: 0 2px 8px rgba(185, 28, 28, 0.35);
+            transition: all 0.15s ease;
+            white-space: nowrap;
+        }
+
+        .btn-apagar-pc-header:hover {
+            background: #dc2626;
+            color: #ffffff;
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(220, 38, 38, 0.45);
+        }
+
         .app.neo-mode.sin-vendedor .panel-entrada {
             display: grid;
-            grid-template-columns: minmax(0, 1.45fr) minmax(280px, 0.7fr);
-            grid-template-rows: auto 1fr auto;
-            align-content: start;
-            gap: 10px;
+            grid-template-columns: minmax(0, 1.45fr) minmax(260px, 0.85fr);
+            grid-template-rows: auto auto 1fr;
+            align-content: stretch;
+            gap: 8px;
             overflow: hidden;
+            height: 100%;
+            min-height: 0;
+            padding: 8px;
         }
 
         .app.neo-mode.sin-vendedor .contenido {
             grid-template-columns: 1fr;
+            height: 100%;
+            min-height: 0;
+            overflow: hidden;
         }
 
         .app.neo-mode.sin-vendedor .panel-carrito {
@@ -497,25 +528,29 @@
             grid-column: 1;
             grid-row: 1 / span 3;
             display: flex !important;
+            flex-direction: column;
             align-self: stretch;
             min-height: 0;
+            height: 100%;
+            overflow: hidden;
         }
 
         .app.neo-mode.sin-vendedor .neo-espera-left-grid {
             flex: 1 1 auto;
             max-height: none;
-            min-height: 260px;
+            min-height: 0;
+            overflow-y: auto;
         }
 
         .app.neo-mode.sin-vendedor .weight-panel {
             grid-column: 2;
             grid-row: 1;
             margin-bottom: 0;
-            padding: 10px;
+            padding: 6px 8px;
         }
 
         .app.neo-mode.sin-vendedor .weight-display {
-            font-size: clamp(30px, 4.2vh, 44px);
+            font-size: clamp(24px, 3.8vh, 36px);
             letter-spacing: 1px;
         }
 
@@ -534,11 +569,20 @@
             width: 100%;
             max-width: 100%;
             min-width: 0;
+            margin: 0;
             justify-self: stretch;
         }
 
         .app.neo-mode.sin-vendedor .codigo-section .codigo-label {
             text-align: center;
+            font-size: 13px;
+            margin-bottom: 2px;
+        }
+
+        .app.neo-mode.sin-vendedor .codigo-input {
+            height: clamp(36px, 4.8vh, 44px);
+            font-size: clamp(16px, 2.2vh, 20px);
+            padding: 2px 8px;
         }
 
         .app.neo-mode.sin-vendedor .neo-numpad {
@@ -549,12 +593,27 @@
             max-width: 100%;
             min-width: 0;
             justify-self: stretch;
+            align-self: stretch;
+            gap: clamp(4px, 0.6vh, 6px);
+            padding: clamp(4px, 0.6vh, 8px);
+            margin: 0;
+        }
+
+        .app.neo-mode.sin-vendedor .neo-numpad .carrito-keypad-btn {
+            min-height: clamp(34px, 4.8vh, 46px);
+            height: 100%;
+            font-size: clamp(15px, 2.2vh, 18px);
+            padding: 0;
+        }
+
+        .app.neo-mode.sin-vendedor .neo-numpad .carrito-keypad-btn.enter {
+            min-height: clamp(34px, 4.8vh, 46px);
+            height: 100%;
+            font-size: clamp(13px, 1.8vh, 15px);
         }
 
         .app.neo-mode.sin-vendedor .neo-atajos-espera {
-            display: flex;
-            grid-column: 2;
-            grid-row: 3;
+            display: none !important;
         }
 
         /* Panel atajos Neo espera */
@@ -3305,31 +3364,52 @@
             display: none;
         }
 
+        .app.neo-mode.neo-vendedor-activo .panel-carrito > .carrito-items,
+        .app.neo-mode.neo-vendedor-activo .panel-carrito > .carrito-resumen,
+        .app.neo-mode.neo-vendedor-activo .panel-carrito > .action-buttons:not(.action-buttons-neo),
+        .app.neo-mode.neo-vendedor-activo .panel-carrito > .acciones-touch-panel,
+        .app.neo-mode.neo-vendedor-activo .panel-carrito > .atajos-panel {
+            display: none !important;
+        }
+
         .app.neo-mode.neo-vendedor-activo .action-buttons-neo {
             display: grid;
             grid-area: actions;
-            grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
-            gap: 26px;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
             align-self: end;
-            margin-top: 0;
-            padding-top: 10px;
+            margin-top: 6px;
+            padding-top: 0;
+            width: 100%;
+        }
+
+        .app.neo-mode.neo-vendedor-activo .action-buttons-neo .btn-llamar-cliente {
+            grid-column: 1 / -1;
+            min-height: 44px;
+            width: 100%;
         }
 
         .app.neo-mode.neo-vendedor-activo .action-buttons-neo .btn-finalizar {
+            grid-column: 1;
+            min-height: 52px;
+            width: 100%;
             justify-self: stretch;
         }
 
         .app.neo-mode.neo-vendedor-activo .action-buttons-neo .btn-cancelar {
-            justify-self: end;
+            grid-column: 2;
+            min-height: 52px;
             width: 100%;
-            max-width: 220px;
-            padding-inline: 20px;
+            max-width: 100%;
+            padding-inline: 10px;
             border: 2px solid rgba(255, 255, 255, 0.16);
+            justify-self: stretch;
         }
 
         .app.neo-mode.neo-vendedor-activo .action-buttons-neo .btn-volver-vendedores-neo {
             grid-column: 1 / -1;
-            min-height: 50px;
+            min-height: 44px;
+            width: 100%;
             background: linear-gradient(135deg, #334155 0%, #64748b 100%);
             box-shadow: 0 10px 22px rgba(51, 65, 85, 0.2);
         }

@@ -1,4 +1,4 @@
-﻿/**
+/**
  * ingreso_stock.js
  * UI original de ingreso_stock con flujo carrito/lote.
  */
@@ -506,9 +506,25 @@
             setEstadoBalanza('inestable', '⏳ INESTABLE');
         }
 
-        if (estado === 'confirmacion' && productoPendiente && esUnidadKg(productoPendiente) && !puedeEditarPesoActual()) {
+        if (estado === 'confirmacion' && productoPendiente) {
+            const kg = esUnidadKg(productoPendiente);
             const input = document.getElementById('codigoInput');
-            if (input) input.value = formatoPesoInput(pesoActual);
+            const info = document.getElementById('articuloInfo');
+            if (kg && !puedeEditarPesoActual()) {
+                if (input) input.value = formatoPesoInput(pesoActual);
+            } else if (!kg && info) {
+                let extra = '';
+                if (pesoActual > 0.005) {
+                    const cantUn = parseFloat(input ? input.value : 1) || 1;
+                    extra = `<br><span style="color:#38bdf8;font-weight:700;">⚖️ Balanza: ${formatearPeso(pesoActual)} KG (Se registrará ${cantUn} UN con ${formatearPeso(pesoActual)} KG).</span>`;
+                } else {
+                    extra = '<br><span style="color:#94a3b8;">Apoyá la unidad en la balanza para registrar su peso en KG.</span>';
+                }
+                const cbTxt = (productoPendiente.cb && String(productoPendiente.cb).trim() !== '') ? ` | CB/QR: ${escapeHtml(productoPendiente.cb)}` : '';
+                info.innerHTML = `<strong>${escapeHtml(productoPendiente.nombre || 'Producto')}</strong><br>`
+                    + `Código: ${escapeHtml(productoPendiente.codigo || '-')}${cbTxt} | Unidad: UN<br>`
+                    + `ENTER confirma · ESC cancela${extra}`;
+            }
         }
     }
 
@@ -579,12 +595,12 @@
         const label = document.getElementById('codigoLabel');
         const info = document.getElementById('articuloInfo');
 
-        if (label) label.textContent = 'Código Artículo:';
+        if (label) label.textContent = 'Código / Escanear CB / QR:';
         if (input) {
             input.type = 'text';
-            input.placeholder = '001';
+            input.placeholder = 'Código o Escanear CB/QR';
             input.value = '';
-            input.inputMode = 'numeric';
+            input.inputMode = 'text';
             input.readOnly = false;
             input.focus();
         }
@@ -610,13 +626,12 @@
         if (label) label.textContent = kg ? 'Peso (KG):' : 'Cantidad (UN):';
 
         if (input) {
-            // text + coma decimal: type=number rechaza la coma (formato AR)
             input.type = 'text';
             input.removeAttribute('step');
             input.inputMode = kg ? 'decimal' : 'numeric';
             input.placeholder = kg ? '0,000' : '1';
-            input.value = kg ? formatoPesoInput(pesoActual) : '';
-            input.readOnly = !editable;
+            input.value = kg ? formatoPesoInput(pesoActual) : '1';
+            input.readOnly = kg ? !editable : false;
             input.focus();
             input.select();
         }
@@ -625,9 +640,16 @@
             let extra = '';
             if (kg && !editable) {
                 extra = '<br><span style="color:#fbbf24;font-weight:700;">Peso manual bloqueado. Usá botón Peso manual, F6 o ++* con clave admin.</span>';
+            } else if (!kg) {
+                if (pesoActual > 0.005) {
+                    extra = `<br><span style="color:#38bdf8;font-weight:700;">⚖️ Balanza detectada: ${formatearPeso(pesoActual)} KG (Se registrará 1 UN con ${formatearPeso(pesoActual)} KG).</span>`;
+                } else {
+                    extra = '<br><span style="color:#94a3b8;">Apoyá la unidad en la balanza para registrar sus kilos exactos.</span>';
+                }
             }
+            const cbTxt = (producto.cb && String(producto.cb).trim() !== '') ? ` | CB/QR: ${escapeHtml(producto.cb)}` : '';
             info.innerHTML = `<strong>${escapeHtml(producto.nombre || 'Producto')}</strong><br>`
-                + `Código: ${escapeHtml(producto.codigo || '-')} | Unidad: ${kg ? 'KG' : 'UN'}<br>`
+                + `Código: ${escapeHtml(producto.codigo || '-')}${cbTxt} | Unidad: ${kg ? 'KG' : 'UN'}<br>`
                 + `ENTER confirma · ESC cancela${extra}`;
         }
     }
@@ -696,12 +718,14 @@
         const idLote = obtenerIdLote(loteActual);
         const totales = itemsLote.reduce(function (acc, item) {
             const cantidad = parseFloat(item && item.cantidad || 0);
+            const pesoKg = parseFloat(item && (item.peso_kg || item.pesoKg) || 0);
             if (!Number.isFinite(cantidad)) return acc;
             const unidad = obtenerUnidadItemLote(item);
             if (unidad === 'KG') {
                 acc.kg += cantidad;
             } else {
                 acc.un += Math.round(cantidad);
+                if (pesoKg > 0.005) acc.kg += pesoKg;
             }
             return acc;
         }, { kg: 0, un: 0 });
@@ -765,15 +789,28 @@
         let totalUn = 0;
         itemsLote.forEach(function (item) {
             const cantidad = parseFloat(item.cantidad || 0);
-            if (obtenerUnidadItemLote(item) === 'KG') totalKg += cantidad;
-            else totalUn += Math.round(cantidad);
+            const pesoKg = parseFloat(item.peso_kg || item.pesoKg || 0);
+            const esKg = obtenerUnidadItemLote(item) === 'KG';
+            if (esKg) {
+                totalKg += cantidad;
+            } else {
+                totalUn += Math.round(cantidad);
+                if (pesoKg > 0.005) totalKg += pesoKg;
+            }
         });
 
         itemsEl.innerHTML = itemsVista.map(function (item, idxRev) {
             const cantidad = parseFloat(item.cantidad || 0);
+            const pesoKg = parseFloat(item.peso_kg || item.pesoKg || 0);
             const esKg = obtenerUnidadItemLote(item) === 'KG';
-            const unidad = esKg ? 'KG' : 'UN';
-            const cantidadTxt = esKg ? `${formatearPeso(cantidad)} ${unidad}` : `${formatearEntero(cantidad)} ${unidad}`;
+            let cantidadTxt = '';
+            if (esKg) {
+                cantidadTxt = `${formatearPeso(cantidad)} KG`;
+            } else if (pesoKg > 0.005) {
+                cantidadTxt = `${formatearEntero(cantidad)} UN (${formatearPeso(pesoKg)} KG)`;
+            } else {
+                cantidadTxt = `${formatearEntero(cantidad)} UN`;
+            }
             const iconoItem = esKg ? '⚖' : '◫';
             const nro = totalItems - idxRev;
 
@@ -812,9 +849,14 @@
         const lista = Array.isArray(items) ? items.slice() : [];
         const totales = lista.reduce(function (acc, item) {
             const cantidad = parseFloat(item && item.cantidad || 0);
+            const pesoKg = parseFloat(item && (item.peso_kg || item.pesoKg) || 0);
             if (!Number.isFinite(cantidad)) return acc;
-            if (obtenerUnidadItemLote(item) === 'KG') acc.kg += cantidad;
-            else acc.un += Math.round(cantidad);
+            if (obtenerUnidadItemLote(item) === 'KG') {
+                acc.kg += cantidad;
+            } else {
+                acc.un += Math.round(cantidad);
+                if (pesoKg > 0.005) acc.kg += pesoKg;
+            }
             return acc;
         }, { kg: 0, un: 0 });
 
@@ -827,11 +869,15 @@
             total_kg: totales.kg,
             total_un: totales.un,
             items: lista.map(function (item) {
+                const cantidad = parseFloat(item && item.cantidad || 0) || 0;
+                const pesoKg = parseFloat(item && (item.peso_kg || item.pesoKg) || 0);
+                const esKg = obtenerUnidadItemLote(item) === 'KG';
                 return {
                     codigo: String(item && (item.codigoProducto || item.codigo || '') || ''),
                     nombre: String(item && (item.nombreProducto || item.nombre || '') || ''),
-                    cantidad: parseFloat(item && item.cantidad || 0) || 0,
-                    unidad: obtenerUnidadItemLote(item),
+                    cantidad: cantidad,
+                    peso_kg: pesoKg,
+                    unidad: esKg ? 'KG' : 'UN',
                 };
             }),
         };
@@ -1078,7 +1124,7 @@
         }
 
         try {
-            const data = await fetchJsonConTimeout(`api_caja.php?action=buscar&codigo=${encodeURIComponent(c)}&modo=${encodeURIComponent(modoVentaBoot)}`, {}, 7000);
+            const data = await fetchJsonConTimeout(`api_caja.php?action=buscar&codigo=${encodeURIComponent(c)}&modo=${encodeURIComponent(modoVentaBoot)}&incluir_cb=1`, {}, 7000);
             if (!data || !data.success || !data.data) {
                 swalError('Producto no encontrado');
                 return;
@@ -1135,22 +1181,37 @@
             swalError('Cantidad/Peso inválido');
             return;
         }
+
+        // Siempre conservar 3 decimales para permitir pesaje de productos por unidad en KG
+        cantidad = Math.round(cantidad * 1000) / 1000;
         if (productoPendiente && esUnidadKg(productoPendiente)) {
-            cantidad = Math.round(cantidad * 1000) / 1000;
             const gate = puedeConfirmarPesoBalanza(cantidad);
             if (!gate.ok) {
                 swalError(gate.msg);
                 return;
             }
-        } else {
-            cantidad = Math.round(cantidad);
         }
         if (!Number.isFinite(cantidad) || cantidad <= 0) {
             swalError('Cantidad/Peso inválido');
             return;
         }
 
-        const consumeAuthOneShot = Boolean(productoPendiente && esUnidadKg(productoPendiente) && input && !input.readOnly && manualAuth && manualAuth.isEnabled());
+        const esKg = esUnidadKg(productoPendiente);
+        let unidades = 0;
+        let pesoKg = 0;
+        let pesoPorUnidad = 0;
+
+        if (esKg) {
+            unidades = 0;
+            pesoKg = cantidad;
+            pesoPorUnidad = 0;
+        } else {
+            unidades = cantidad;
+            pesoKg = (pesoActual > 0.005) ? (Math.round(pesoActual * 1000) / 1000) : 0;
+            pesoPorUnidad = (pesoKg > 0 && unidades > 0) ? (Math.round((pesoKg / unidades) * 1000) / 1000) : parseFloat(productoPendiente.peso_por_unidad || 0);
+        }
+
+        const consumeAuthOneShot = Boolean(esKg && input && !input.readOnly && manualAuth && manualAuth.isEnabled());
         agregandoItem = true;
 
         try {
@@ -1163,6 +1224,9 @@
                     nombreProducto: String(productoPendiente.nombre || ''),
                     codigoProducto: String(productoPendiente.codigo || ''),
                     cantidad,
+                    unidades,
+                    peso_kg: pesoKg,
+                    peso_por_unidad: pesoPorUnidad,
                     precioCosto: Number(productoPendiente.precio_costo_ingreso || productoPendiente.precioCosto || 0) || 0,
                 })
             }, 7000);
@@ -1182,18 +1246,21 @@
                 idProducto: Number(productoPendiente.idProducto || productoPendiente.id || 0),
                 nombreProducto: String(productoPendiente.nombre || ''),
                 codigoProducto: String(productoPendiente.codigo || ''),
-                unidad: String(productoPendiente.unidad || '').toUpperCase().trim(),
+                unidad: esKg ? 'KG' : 'UN',
                 cantidad: cantidad,
+                unidades: unidades,
+                peso_kg: pesoKg,
+                peso_por_unidad: pesoPorUnidad,
                 precioCosto: Number(productoPendiente.precio_costo_ingreso || productoPendiente.precioCosto || 0) || 0,
             };
             itemsLote.push(itemOptimista);
             renderCarrito();
 
-            if (esUnidadKg(productoPendiente)) {
-                marcarEsperaCeroTrasCarga(cantidad);
+            if (esKg || pesoKg > 0.005) {
+                marcarEsperaCeroTrasCarga(pesoKg > 0.005 ? pesoKg : cantidad);
             }
 
-            swalSuccess(esUnidadKg(productoPendiente)
+            swalSuccess((esKg || pesoKg > 0.005)
                 ? 'Item agregado · Sacá la mercadería (cero) para pesar de nuevo'
                 : 'Item agregado al lote');
             recargarItemsLote();
@@ -1343,7 +1410,15 @@
                     const codigo = escapeHtml(String((item && (item.codigoProducto || item.codigo || '')) || ''));
                     const unidad = String(obtenerUnidadItemLote(item)).toUpperCase();
                     const cant = parseFloat(item && item.cantidad || 0);
-                    const cantTxt = unidad === 'KG' ? formatearPeso(cant) + ' kg' : formatearEntero(cant) + ' un';
+                    const pesoKg = parseFloat(item && (item.peso_kg || item.pesoKg) || 0);
+                    let cantTxt = '';
+                    if (unidad === 'KG') {
+                        cantTxt = formatearPeso(cant) + ' kg';
+                    } else if (pesoKg > 0.005) {
+                        cantTxt = formatearEntero(cant) + ' un (' + formatearPeso(pesoKg) + ' kg)';
+                    } else {
+                        cantTxt = formatearEntero(cant) + ' un';
+                    }
                     const nro = totalItems - idxRev;
                     const idItem = Number(item && item.idItem || 0);
                     const idLote = Number(item && item.idLote || 0);
@@ -1360,7 +1435,13 @@
         if (!sinItems) {
             const totales = itemsLote.reduce(function (acc, item) {
                 const c = parseFloat(item && item.cantidad || 0);
-                if (obtenerUnidadItemLote(item) === 'KG') acc.kg += c; else acc.un += Math.round(c);
+                const pesoKg = parseFloat(item && (item.peso_kg || item.pesoKg) || 0);
+                if (obtenerUnidadItemLote(item) === 'KG') {
+                    acc.kg += c;
+                } else {
+                    acc.un += Math.round(c);
+                    if (pesoKg > 0.005) acc.kg += pesoKg;
+                }
                 return acc;
             }, { kg: 0, un: 0 });
             if (cantEl) cantEl.textContent = String(itemsLote.length);
@@ -1735,10 +1816,14 @@
             return;
         }
 
-        if (e.key !== 'Enter') return;
+        const input = document.getElementById('codigoInput');
+        if (input && document.activeElement !== input && !e.ctrlKey && !e.altKey && !e.metaKey && e.key && e.key.length === 1 && neoModalTipo !== 'productos') {
+            input.focus();
+        }
+
+        if (e.key !== 'Enter' && e.key !== 'Tab') return;
 
         e.preventDefault();
-        const input = document.getElementById('codigoInput');
         if (!input) return;
         ejecutarEnterActual();
     }

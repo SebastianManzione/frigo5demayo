@@ -1,0 +1,13 @@
+{
+  "servidor_url": "http://192.168.0.99/frigo5demayo/api_servidor.php",
+  "id_balanza": "99",
+  "nombre_balanza": "Balanza Recepción Plataforma",
+  "puerto_com": "COM3",
+  "baudrate": 9600,
+  "protocolo": "SYSTEL_NEXA",
+  "data_bits": 8,
+  "parity": "None",
+  "stop_bits": "One",
+  "peso_divisor": 10.0,
+  "intervalo_envio_ms": 100
+}

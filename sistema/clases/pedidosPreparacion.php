@@ -916,6 +916,106 @@ function pedidosPrepCancelar(PDO $pdo, int $idPedidoPrep): array
     return ['idPedidoPrep' => $idPedidoPrep, 'estado' => 'cancelado'];
 }
 
+function pedidosPrepEliminar(PDO $pdo, int $idPedidoPrep): array
+{
+    pedidosPrepAsegurarEstadoCancelado($pdo);
+    if ($idPedidoPrep <= 0) {
+        throw new InvalidArgumentException('ID de pedido inválido');
+    }
+
+    $chk = $pdo->prepare("SELECT estado FROM pedidos_preparacion WHERE idPedidoPrep = ? LIMIT 1");
+    $chk->execute([$idPedidoPrep]);
+    $row = $chk->fetch(PDO::FETCH_ASSOC);
+    if (!$row) {
+        throw new RuntimeException('Pedido no encontrado');
+    }
+    if ($row['estado'] === 'vendido') {
+        throw new RuntimeException('El pedido ya fue vendido y no puede eliminarse');
+    }
+
+    $pdo->beginTransaction();
+    try {
+        if (pedidosPrepTieneColumnaVentaPrep($pdo)) {
+            $stV = $pdo->prepare("SELECT venta_id, estado_cobro FROM balmanz_ventas WHERE id_pedido_prep = ?");
+            $stV->execute([$idPedidoPrep]);
+            $ventas = $stV->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($ventas as $v) {
+                if ($v['estado_cobro'] !== 'pagado') {
+                    $vid = $v['venta_id'];
+                    $pdo->prepare("DELETE FROM balmanz_venta_pagos WHERE venta_id = ?")->execute([$vid]);
+                    $pdo->prepare("DELETE FROM balmanz_ventas_detalles WHERE venta_id = ?")->execute([$vid]);
+                    try {
+                        $pdo->prepare("DELETE FROM balmanz_venta_cambios WHERE venta_id = ?")->execute([$vid]);
+                    } catch (Throwable $e) {}
+                    $pdo->prepare("DELETE FROM balmanz_ventas WHERE venta_id = ?")->execute([$vid]);
+                }
+            }
+        }
+
+        $pdo->prepare("DELETE FROM pedidos_preparacion_detalle WHERE idPedidoPrep = ?")->execute([$idPedidoPrep]);
+        $pdo->prepare("DELETE FROM pedidos_preparacion WHERE idPedidoPrep = ?")->execute([$idPedidoPrep]);
+
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+
+    return ['idPedidoPrep' => $idPedidoPrep, 'eliminado' => true];
+}
+
+function pedidosPrepPurgarCancelados(PDO $pdo): array
+{
+    pedidosPrepAsegurarEstadoCancelado($pdo);
+
+    $pdo->beginTransaction();
+    try {
+        $stP = $pdo->query("SELECT idPedidoPrep FROM pedidos_preparacion WHERE estado = 'cancelado'");
+        $pedidosCancelados = $stP->fetchAll(PDO::FETCH_COLUMN);
+
+        $borradosPedidos = 0;
+        if (!empty($pedidosCancelados)) {
+            $inQueryP = implode(',', array_fill(0, count($pedidosCancelados), '?'));
+            $pdo->prepare("DELETE FROM pedidos_preparacion_detalle WHERE idPedidoPrep IN ($inQueryP)")->execute($pedidosCancelados);
+            $delP = $pdo->prepare("DELETE FROM pedidos_preparacion WHERE estado = 'cancelado'");
+            $delP->execute();
+            $borradosPedidos = $delP->rowCount();
+        }
+
+        $stV = $pdo->query("SELECT venta_id FROM balmanz_ventas WHERE estado_cobro = 'cancelado'");
+        $ventasCanceladas = $stV->fetchAll(PDO::FETCH_COLUMN);
+
+        $borradosVentas = 0;
+        if (!empty($ventasCanceladas)) {
+            $inQueryV = implode(',', array_fill(0, count($ventasCanceladas), '?'));
+            $pdo->prepare("DELETE FROM balmanz_venta_pagos WHERE venta_id IN ($inQueryV)")->execute($ventasCanceladas);
+            $pdo->prepare("DELETE FROM balmanz_ventas_detalles WHERE venta_id IN ($inQueryV)")->execute($ventasCanceladas);
+            try {
+                $pdo->prepare("DELETE FROM balmanz_venta_cambios WHERE venta_id IN ($inQueryV)")->execute($ventasCanceladas);
+            } catch (Throwable $e) {}
+            $delV = $pdo->prepare("DELETE FROM balmanz_ventas WHERE estado_cobro = 'cancelado'");
+            $delV->execute();
+            $borradosVentas = $delV->rowCount();
+        }
+
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+
+    return [
+        'borrados_pedidos' => $borradosPedidos,
+        'borrados_ventas' => $borradosVentas,
+        'total_borrados' => ($borradosPedidos + $borradosVentas),
+        'message' => "Se eliminaron $borradosPedidos pedidos y $borradosVentas ventas canceladas correctamente."
+    ];
+}
+
 function pedidosPrepReactivar(PDO $pdo, int $idPedidoPrep): array
 {
     throw new RuntimeException('Remontar pedidos cancelados está deshabilitado');
@@ -1078,6 +1178,16 @@ function pedidosPrepRecotizarDetallePorCantidad(PDO $pdo, int $idPedidoPrep): vo
         WHERE idDetalle = ? AND idPedidoPrep = ?
     ");
 
+    $cantidadesPorProducto = [];
+    foreach ($rows as $row) {
+        $idP = (int)($row['idProducto'] ?? 0);
+        $cant = round((float)($row['cantidad'] ?? 0), 3);
+        $stIt = strtolower(trim((string)($row['estadoItem'] ?? 'pendiente')));
+        if ($idP > 0 && $stIt !== 'sin_stock' && $cant > 0) {
+            $cantidadesPorProducto[$idP] = ($cantidadesPorProducto[$idP] ?? 0.0) + $cant;
+        }
+    }
+
     foreach ($rows as $row) {
         $idDetalle = (int)($row['idDetalle'] ?? 0);
         $idProducto = (int)($row['idProducto'] ?? 0);
@@ -1089,7 +1199,8 @@ function pedidosPrepRecotizarDetallePorCantidad(PDO $pdo, int $idPedidoPrep): vo
 
         $precio = (float)($row['precio'] ?? 0);
         if ($idProducto > 0) {
-            $precioResuelto = pedidosPrepResolverPrecioUnitario($pdo, $idProducto, $cantidad, $tipoPrecio, $idCliente);
+            $cantTotalProd = (float)($cantidadesPorProducto[$idProducto] ?? $cantidad);
+            $precioResuelto = pedidosPrepResolverPrecioUnitario($pdo, $idProducto, $cantTotalProd, $tipoPrecio, $idCliente);
             if ($precioResuelto > 0) {
                 $precio = $precioResuelto;
             }
@@ -1300,8 +1411,10 @@ function pedidosPrepPrecioTramoAplicable(array $producto, float $cantidad): ?flo
         return ((float)$b['desde']) <=> ((float)$a['desde']);
     });
     foreach ($tramos as $tramo) {
-        if ((float)$tramo['desde'] > 0 && (float)$tramo['precio'] > 0 && $cantidad >= (float)$tramo['desde']) {
-            return (float)$tramo['precio'];
+        $desde = (float)$tramo['desde'];
+        $precio = (float)$tramo['precio'];
+        if ($desde > 0 && $precio > 0 && ($cantidad >= ($desde - 0.0005))) {
+            return $precio;
         }
     }
     return null;
@@ -1353,13 +1466,6 @@ function pedidosPrepResolverPrecioUnitario(PDO $pdo, int $idProducto, float $can
         $precioTramo = pedidosPrepPrecioTramoAplicable($prod, $cantidad);
         if ($precioTramo !== null) {
             return (float)$precioTramo;
-        }
-        if ($tipoPrecio === 'mayorista') {
-            $precio = (float)($prod['precioMayorista'] ?? 0);
-            if ($precio <= 0) {
-                $precio = (float)($prod['precio'] ?? 0);
-            }
-            return $precio;
         }
         return (float)($prod['precio'] ?? 0);
     };
@@ -1421,7 +1527,11 @@ function pedidosPrepActualizarCantidad(PDO $pdo, int $idPedidoPrep, int $idDetal
 
     $precio = (float)($item['precio'] ?? 0);
     if ($idProducto > 0) {
-        $precioResuelto = pedidosPrepResolverPrecioUnitario($pdo, $idProducto, $cantidad, $tipoPrecio, $idCliente);
+        $stSum = $pdo->prepare("SELECT COALESCE(SUM(cantidad), 0) FROM pedidos_preparacion_detalle WHERE idPedidoPrep = ? AND idProducto = ? AND idDetalle <> ? AND COALESCE(estadoItem, 'pendiente') <> 'sin_stock'");
+        $stSum->execute([$idPedidoPrep, $idProducto, $idDetalle]);
+        $cantOtros = (float)$stSum->fetchColumn();
+        $cantTotalProd = round($cantidad + $cantOtros, 3);
+        $precioResuelto = pedidosPrepResolverPrecioUnitario($pdo, $idProducto, $cantTotalProd, $tipoPrecio, $idCliente);
         if ($precioResuelto > 0) {
             $precio = $precioResuelto;
         }
@@ -1441,6 +1551,12 @@ function pedidosPrepActualizarCantidad(PDO $pdo, int $idPedidoPrep, int $idDetal
         } else {
             $updDet = $pdo->prepare("UPDATE pedidos_preparacion_detalle SET cantidad = ?, precio = ?, subtotal = ?, estadoItem = 'confirmado' WHERE idDetalle = ? AND idPedidoPrep = ?");
             $updDet->execute([$cantidad, $precio, $subtotal, $idDetalle, $idPedidoPrep]);
+        }
+
+        // Si hay otras líneas del mismo producto en este pedido, actualizar su precio unitario al nuevo tramo
+        if ($idProducto > 0 && $precio > 0) {
+            $updOtras = $pdo->prepare("UPDATE pedidos_preparacion_detalle SET precio = ?, subtotal = ROUND(? * cantidad, 2) WHERE idPedidoPrep = ? AND idProducto = ? AND idDetalle <> ? AND COALESCE(estadoItem, 'pendiente') <> 'sin_stock'");
+            $updOtras->execute([$precio, $precio, $idPedidoPrep, $idProducto, $idDetalle]);
         }
 
         $totalPedido = pedidosPrepRecalcularTotalPedido($pdo, $idPedidoPrep);
@@ -1524,18 +1640,56 @@ function pedidosPrepNormalizarCodigoScan(string $codigoRaw): string
 
 function pedidosPrepBuscarPorCodigo(PDO $pdo, string $codigoRaw): ?array
 {
-    $codigo = pedidosPrepNormalizarCodigoScan($codigoRaw);
-    if ($codigo === '') {
+    $rawTrim = trim($codigoRaw);
+    if ($rawTrim === '') {
         return null;
     }
 
-    $stmt = $pdo->prepare("
+    $codigo = pedidosPrepNormalizarCodigoScan($rawTrim);
+
+    // Extraer posible ID numérico de pedido (ej: "466", "#466", "PED-466", "P466", "466G")
+    $idNum = 0;
+    if (preg_match('/^(?:PED|P|#)?[-\s_]?(\d+)[A-Z]?$/i', $rawTrim, $m)) {
+        $idNum = (int)$m[1];
+    } elseif (ctype_digit($codigo)) {
+        $idNum = (int)$codigo;
+    }
+
+    // Buscamos coincidencia:
+    // 1) Por codPedido exacto o normalizado
+    // 2) Por idPedidoPrep si hay candidato numérico
+    // Ordenamos priorizando pedidos activos (preparado -> en prep/pendiente -> listo/vendido -> entregado)
+    $sql = "
         SELECT idPedidoPrep, codPedido, nombreCliente, estado, total, tipoPrecio
         FROM pedidos_preparacion
-        WHERE codPedido = ?
+        WHERE codPedido = :cod
+           OR codPedido = :raw
+    ";
+    $params = [
+        ':cod' => $codigo,
+        ':raw' => strtoupper($rawTrim),
+    ];
+
+    if ($idNum > 0) {
+        $sql .= " OR idPedidoPrep = :idNum ";
+        $params[':idNum'] = $idNum;
+    }
+
+    $sql .= "
+        ORDER BY 
+            CASE 
+                WHEN estado = 'preparado' THEN 1
+                WHEN estado IN ('en_preparacion', 'pendiente') THEN 2
+                WHEN estado IN ('listo_para_entregar', 'vendido') THEN 3
+                WHEN estado = 'entregado' THEN 4
+                ELSE 5
+            END ASC,
+            idPedidoPrep DESC
         LIMIT 1
-    ");
-    $stmt->execute([$codigo]);
+    ";
+
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
     $pedido = $stmt->fetch(PDO::FETCH_ASSOC);
     if (!$pedido) {
         return null;
@@ -1604,6 +1758,7 @@ function pedidosPrepDetalleCotizadoDesdeFilas(array $detalleRows): array
         $detalle[] = [
             'idDetalle' => $idDetalle > 0 ? $idDetalle : null,
             'idProducto' => $idProductoDet > 0 ? $idProductoDet : null,
+            'codProd' => !empty($d['codProd']) ? (string)$d['codProd'] : null,
             'nombre' => (string)($d['nombre'] ?? 'Producto'),
             'cantidad' => $cantidadDet,
             'precio' => $precio,
@@ -1624,11 +1779,14 @@ function pedidosPrepSincronizarBalmanzVentaPdo(PDO $pdo, string $ventaId, int $i
     }
 
     $stmtDet = $pdo->prepare("
-        SELECT idProducto, nombre, cantidad, precio, subtotal, COALESCE(estadoItem, 'pendiente') AS estadoItem
-        FROM pedidos_preparacion_detalle
-        WHERE idPedidoPrep = ?
-          AND COALESCE(estadoItem, 'pendiente') <> 'sin_stock'
-        ORDER BY idDetalle ASC
+        SELECT d.idProducto, d.nombre, d.cantidad, d.precio, d.subtotal,
+               COALESCE(d.estadoItem, 'pendiente') AS estadoItem,
+               COALESCE(p.codProd, d.idProducto) AS codProd
+        FROM pedidos_preparacion_detalle d
+        LEFT JOIN productos p ON p.idProducto = d.idProducto
+        WHERE d.idPedidoPrep = ?
+          AND COALESCE(d.estadoItem, 'pendiente') <> 'sin_stock'
+        ORDER BY d.idDetalle ASC
     ");
     $stmtDet->execute([$idPedidoPrep]);
     $filas = $stmtDet->fetchAll(PDO::FETCH_ASSOC);
@@ -1648,14 +1806,15 @@ function pedidosPrepSincronizarBalmanzVentaPdo(PDO $pdo, string $ventaId, int $i
         $pdo->prepare("DELETE FROM balmanz_ventas_detalles WHERE venta_id = ?")->execute([$ventaId]);
 
         $stmtDd = $pdo->prepare("INSERT INTO balmanz_ventas_detalles
-            (venta_id, id_vendedor, codigo_vendedor, codigo_producto, nombre, precio, cantidad, subtotal, vendedor)
-            VALUES (:vid, :idv, :codv, :codp, :nom, :precio, :cant, :sub, :vend)");
+            (venta_id, id_vendedor, codigo_vendedor, codigo_producto, id_producto, nombre, precio, cantidad, subtotal, vendedor)
+            VALUES (:vid, :idv, :codv, :codp, :idp, :nom, :precio, :cant, :sub, :vend)");
         foreach ($detalle as $item) {
             $stmtDd->execute([
                 ':vid' => $ventaId,
                 ':idv' => $idCajero,
                 ':codv' => (string)$idCajero,
-                ':codp' => !empty($item['idProducto']) ? (string)$item['idProducto'] : '0',
+                ':codp' => !empty($item['codProd']) ? (string)$item['codProd'] : (!empty($item['idProducto']) ? (string)$item['idProducto'] : '0'),
+                ':idp' => !empty($item['idProducto']) ? (int)$item['idProducto'] : null,
                 ':nom' => $item['nombre'],
                 ':precio' => (float)$item['precio'],
                 ':cant' => (float)$item['cantidad'],
@@ -1709,11 +1868,14 @@ function pedidosPrepSincronizarBalmanzVentaMysqli(mysqli $conn, string $ventaId,
 
     $ventaIdSafe = $conn->real_escape_string($ventaId);
     $resDet = $conn->query("
-        SELECT idProducto, nombre, cantidad, precio, subtotal, COALESCE(estadoItem, 'pendiente') AS estadoItem
-        FROM pedidos_preparacion_detalle
-        WHERE idPedidoPrep = $idPedidoPrep
-          AND COALESCE(estadoItem, 'pendiente') <> 'sin_stock'
-        ORDER BY idDetalle ASC
+        SELECT d.idProducto, d.nombre, d.cantidad, d.precio, d.subtotal,
+               COALESCE(d.estadoItem, 'pendiente') AS estadoItem,
+               COALESCE(p.codProd, d.idProducto) AS codProd
+        FROM pedidos_preparacion_detalle d
+        LEFT JOIN productos p ON p.idProducto = d.idProducto
+        WHERE d.idPedidoPrep = $idPedidoPrep
+          AND COALESCE(d.estadoItem, 'pendiente') <> 'sin_stock'
+        ORDER BY d.idDetalle ASC
     ");
     if (!$resDet) {
         return ['success' => false, 'error' => 'No se pudo leer el detalle del pedido'];
@@ -1745,15 +1907,17 @@ function pedidosPrepSincronizarBalmanzVentaMysqli(mysqli $conn, string $ventaId,
         }
 
         foreach ($detalle as $item) {
-            $codp = !empty($item['idProducto']) ? (string)(int)$item['idProducto'] : '0';
+            $idp = !empty($item['idProducto']) ? (int)$item['idProducto'] : 0;
+            $codp = !empty($item['codProd']) ? (string)$item['codProd'] : ($idp > 0 ? (string)$idp : '0');
             $nom = $conn->real_escape_string((string)($item['nombre'] ?? 'Producto'));
             $precioSql = number_format((float)($item['precio'] ?? 0), 2, '.', '');
             $cantItemSql = number_format((float)($item['cantidad'] ?? 0), 3, '.', '');
             $subSql = number_format((float)($item['subtotal'] ?? 0), 2, '.', '');
             $codpSafe = $conn->real_escape_string($codp);
+            $idpSql = $idp > 0 ? (string)$idp : 'NULL';
             $okIns = $conn->query("INSERT INTO balmanz_ventas_detalles
-                (venta_id, id_vendedor, codigo_vendedor, codigo_producto, nombre, precio, cantidad, subtotal, vendedor)
-                VALUES ('$ventaIdSafe', $idCajero, '$idCajero', '$codpSafe', '$nom', $precioSql, $cantItemSql, $subSql, '$nombreCajeroSafe')");
+                (venta_id, id_vendedor, codigo_vendedor, codigo_producto, id_producto, nombre, precio, cantidad, subtotal, vendedor)
+                VALUES ('$ventaIdSafe', $idCajero, '$idCajero', '$codpSafe', $idpSql, '$nom', $precioSql, $cantItemSql, $subSql, '$nombreCajeroSafe')");
             if (!$okIns) {
                 throw new RuntimeException('No se pudo insertar detalle de venta');
             }

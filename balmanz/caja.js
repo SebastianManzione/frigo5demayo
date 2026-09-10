@@ -649,13 +649,20 @@
         const total       = Number(data && data.total ? data.total : 0);
         const modo        = String(data && data.modo_venta ? data.modo_venta : '').trim() || 'MINORISTA';
         const vendedor    = String(data && data.vendedor_cierre ? data.vendedor_cierre : '').trim();
-        const itemsRaw    = Array.isArray(data && data.items) ? data.items : [];
         const itemsTicket = itemsRaw.map(function (item) {
+            let un = String(item && (item.unidad || item.simbolo || item.unidad_simbolo || '') || '').trim().toUpperCase();
+            const idU = Number(item && (item.idUnidad || item.id_unidad || 0));
+            if (idU === 1 || un === 'UN' || un === 'U' || un === 'UND' || un === 'UNIDAD' || un === 'UNIDADES') {
+                un = 'UN';
+            } else if (idU === 2 || un === 'KG' || un === 'KGS' || un === 'KILO' || un === 'KILOS') {
+                un = 'KG';
+            }
             return {
                 codigo: String(item && (item.codigo || item.codigo_producto || '') || ''),
+                idProducto: Number(item && (item.idProducto || item.id_producto || 0)),
                 nombre: String(item && (item.nombre || item.descripcion || '') || ''),
                 cantidad: numeroSeguro(item && item.cantidad),
-                unidad: String(item && item.unidad ? item.unidad : 'KG').toUpperCase(),
+                unidad: un,
                 precio_unitario: numeroSeguro(item && (item.precio || item.precio_unitario || 0)),
                 subtotal: numeroSeguro(item && item.subtotal),
             };
@@ -3595,8 +3602,9 @@
     }
 
     function esProductoUnidad(producto) {
-        const unidad = String(producto?.unidad || '').trim().toUpperCase();
-        return unidad === 'UN' || unidad === 'U' || unidad === 'UND' || unidad === 'UNIDAD';
+        const unidad = String(producto?.unidad || producto?.simbolo || producto?.unidad_simbolo || '').trim().toUpperCase();
+        const idUnidad = Number(producto?.idUnidad || producto?.id_unidad || 0);
+        return idUnidad === 1 || unidad === 'UN' || unidad === 'U' || unidad === 'UND' || unidad === 'UNIDAD' || unidad === 'UNIDADES';
     }
 
     async function confirmarCantidadUnidad(valor) {
@@ -3640,7 +3648,7 @@
 
             const consultas = balanzasAConsultar.map(async (n) => {
                 try {
-                    const response = await fetch(`api_caja.php?action=peso&balanza=${n}&_=${Date.now()}`, { cache: 'no-store' });
+                    const response = await fetch(`api_caja.php?action=peso&balanza=${n}&no_remote_fallback=1&_=${Date.now()}`, { cache: 'no-store' });
                     const data = await response.json();
                     if (data && data.success && data.data) {
                         return { balanza: n, data: data.data };
@@ -3673,10 +3681,7 @@
             });
             actualizarMiniPesos(pesosPorBalanza);
 
-            const dataActiva = pesosPorBalanza[balanzaNumero]
-                || (resultados.find((r) => r.data && r.data.estable)?.data)
-                || (resultados.find((r) => r.data)?.data)
-                || null;
+            const dataActiva = pesosPorBalanza[balanzaNumero] || null;
 
             if (dataActiva) {
                 const peso = dataActiva.peso_neto_kg;
@@ -3897,7 +3902,7 @@
             } else if (ultimoPesoLeido && (ahora - ultimoPesoTimestamp) < 5000) {
                 data = { success: true, data: ultimoPesoLeido };
             } else {
-                data = await fetchJsonConTimeout(`api_caja.php?action=peso&balanza=${balanzaNumero}`, {}, 1200);
+                data = await fetchJsonConTimeout(`api_caja.php?action=peso&balanza=${balanzaNumero}&no_remote_fallback=1`, {}, 1200);
             }
             
             if (!data || !data.success || !data.data) {
@@ -3922,9 +3927,14 @@
                 nombreProducto: articuloEnConfirmacion && articuloEnConfirmacion.nombre ? articuloEnConfirmacion.nombre : ''
             });
             
-            // Resetear confirmación
+            // Resetear confirmación y caché de peso anterior para evitar arrastre
             inModoConfirmacion = false;
             codigoEnConfirmacion = null;
+            articuloEnConfirmacion = null;
+            ultimoPesoEstableLeido = null;
+            ultimoPesoEstableTimestamp = 0;
+            ultimoPesoLeido = null;
+            ultimoPesoTimestamp = 0;
             renderBotonConfirmarPesoTouch();
         } catch (e) {
             swalError('Error al leer balanza');

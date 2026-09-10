@@ -39,6 +39,10 @@ $data=['idProducto'=>$idProducto,
        'unidades'=>$peso
       ];
 $resu3=insertarOActualizar($data, 'producto_stock_impresion');
+
+// Incrementar stock general en productos
+consultar([':peso' => (float)$peso, ':id' => (int)$idProducto], "UPDATE productos SET stock = COALESCE(stock, 0) + :peso WHERE idProducto = :id");
+
   alertar("Stock del Producto guardado correctamente con el nro: ".$resu1. 
   '<br>Detalle: '.$peso.'-'.$producto['nombre'], "success");
 

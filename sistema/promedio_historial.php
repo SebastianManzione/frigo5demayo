@@ -1,14 +1,18 @@
 <?php  include('includes.php');
 
-// Obtener lista de snapshots
-$historial = consultarNodata("SELECT idPromedioCabecera, fecha, kg_media, precio_kg_media, precio_total_media, porcentaje_total, idUsuario, aplicado_a_cortes FROM promedio_cabecera ORDER BY fecha DESC");
+// Obtener lista de snapshots con tipo y producto origen
+$historial = consultarNodata("SELECT pc.*, tp.nombre as tipoNombre, p.nombre as origenNombre 
+  FROM promedio_cabecera pc 
+  LEFT JOIN tipo_promedio tp ON tp.idTipoPromedio = pc.idTipoPromedio 
+  LEFT JOIN productos p ON p.idProducto = pc.idProductoOrigen 
+  ORDER BY pc.fecha DESC");
 ?>
   <div class="content-wrapper">
     <div class="content-header">
       <div class="container-fluid">
         <div class="row mb-2">
           <div class="col-sm-6">
-            <h1 class="m-0">Historial de Promedios</h1>
+            <h1 class="m-0">Historial de Promedios y Despostes</h1>
           </div>
           <div class="col-sm-6">
             <ol class="breadcrumb float-sm-right">
@@ -26,7 +30,7 @@ $historial = consultarNodata("SELECT idPromedioCabecera, fecha, kg_media, precio
           <div class="col-12">
             <div class="card">
               <div class="card-header d-flex justify-content-between align-items-center">
-                <h3 class="card-title">Snapshots guardados</h3>
+                <h3 class="card-title">Snapshots y despostes registrados</h3>
                 <div>
                   <a href="promedio.php" class="btn btn-sm btn-primary"><i class="fas fa-sliders-h mr-1"></i>Ir a Promedios</a>
                 </div>
@@ -37,12 +41,12 @@ $historial = consultarNodata("SELECT idPromedioCabecera, fecha, kg_media, precio
                     <tr>
                       <th>#</th>
                       <th>Fecha</th>
-                      <th>KG media</th>
+                      <th>Tipo</th>
+                      <th>Origen / Materia Prima</th>
+                      <th>KG Origen / Media</th>
                       <th>Precio/KG</th>
-                      <th>Precio total media</th>
                       <th>% total</th>
-                      <th>Usuario</th>
-                      <th>Aplicado</th>
+                      <th>Stock Aplicado</th>
                       <th>Acciones</th>
                     </tr>
                   </thead>
@@ -51,22 +55,29 @@ $historial = consultarNodata("SELECT idPromedioCabecera, fecha, kg_media, precio
                     <tr>
                       <td><?= (int)$row['idPromedioCabecera'] ?></td>
                       <td><?= htmlspecialchars($row['fecha']) ?></td>
-                      <td><?= number_format((float)$row['kg_media'], 2, '.', ',') ?> KG</td>
-                      <td>$<?= number_format((float)$row['precio_kg_media'], 2, '.', ',') ?></td>
-                      <td>$<?= number_format((float)$row['precio_total_media'], 2, '.', ',') ?></td>
-                      <td><?= number_format((float)$row['porcentaje_total'], 2, '.', ',') ?>%</td>
-                      <td><?= htmlspecialchars((string)$row['idUsuario']) ?></td>
+                      <td><span class="badge badge-info"><?= htmlspecialchars($row['tipoNombre'] ?? 'General') ?></span></td>
                       <td>
-                        <?php if ((int)$row['aplicado_a_cortes'] === 1): ?>
-                          <span class="badge badge-success">Sí</span>
+                        <?php if (!empty($row['origenNombre'])): ?>
+                          <strong><?= htmlspecialchars($row['origenNombre']) ?></strong>
                         <?php else: ?>
-                          <span class="badge badge-secondary">No</span>
+                          <span class="text-muted">-</span>
+                        <?php endif; ?>
+                      </td>
+                      <td>
+                        <?= number_format((float)($row['kg_origen_descontado'] ?? $row['kg_media']), 3, ',', '.') ?> kg
+                      </td>
+                      <td>$<?= number_format((float)$row['precio_kg_media'], 2, ',', '.') ?></td>
+                      <td><?= number_format((float)$row['porcentaje_total'], 2, ',', '.') ?>%</td>
+                      <td>
+                        <?php if ((int)($row['stock_aplicado'] ?? 0) === 1): ?>
+                          <span class="badge badge-success"><i class="fas fa-check mr-1"></i>Ingresado</span>
+                        <?php else: ?>
+                          <span class="badge badge-secondary">Snapshot</span>
                         <?php endif; ?>
                       </td>
                       <td class="text-nowrap">
-                        <a href="promedio_historial_ver.php?id=<?= (int)$row['idPromedioCabecera'] ?>" class="btn btn-xs btn-info"><i class="fas fa-search"></i></a>
-                        <a href="promedio_exportar.php?id=<?= (int)$row['idPromedioCabecera'] ?>" class="btn btn-xs btn-secondary"><i class="fas fa-file-csv"></i></a>
-                        <a href="promedio_aplicar.php?id=<?= (int)$row['idPromedioCabecera'] ?>" class="btn btn-xs btn-warning" onclick="return confirm('¿Aplicar estos valores a cortes?');"><i class="fas fa-check"></i></a>
+                        <a href="promedio_historial_ver.php?id=<?= (int)$row['idPromedioCabecera'] ?>" class="btn btn-xs btn-info" title="Ver detalle"><i class="fas fa-search"></i></a>
+                        <a href="promedio_exportar.php?id=<?= (int)$row['idPromedioCabecera'] ?>" class="btn btn-xs btn-secondary" title="Exportar"><i class="fas fa-file-csv"></i></a>
                       </td>
                     </tr>
                   <?php endforeach; ?>

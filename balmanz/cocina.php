@@ -28,11 +28,9 @@ $balanza2HabilitadaBoot = (int)(defined('BALMANZ_BALANZA_2_HABILITADA') ? BALMAN
 
 $balanzaSecundariaDisponibleBoot = $balanza2HabilitadaBoot && defined('BALMANZ_PUERTO_SECUNDARIO') && trim((string)BALMANZ_PUERTO_SECUNDARIO) !== '';
 
-$balanza2CacheBoot = $balanza2HabilitadaBoot && is_file(__DIR__ . '/tmp_peso_cache_b2.json');
 
 
-
-if ($balanza2HabilitadaBoot && ($balanzaSecundariaDisponibleBoot || $balanza2CacheBoot)) {
+if ($balanza2HabilitadaBoot) {
 
     $balanzasDisponiblesBoot = [1, 2];
 

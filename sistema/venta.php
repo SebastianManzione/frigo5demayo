@@ -39,6 +39,9 @@ $venta = $venta[0];
 $idVenta = (int)$venta['idVenta'];
 $codVenta = (string)($venta['codVenta'] ?? '');
 $metaBalmanz = getVentaBalmanzMetaByCod($codVenta);
+$vendedoresMapa = obtenerMapaVendedoresBalmanz();
+$atencion = resolverVendedorCajeroDisplay($venta, $metaBalmanz, $vendedoresMapa);
+$numeroTicket = (int)($metaBalmanz['numero_venta'] ?? 0);
 $esVentaBalmanz = !empty($metaBalmanz['es_balmanz']);
 $origenVisual = ventaOrigenVisual((string)($venta['origen'] ?? ''), $metaBalmanz, $codVenta);
 $esPedidoPrep = ($origenVisual['key'] === 'pedido');
@@ -232,11 +235,38 @@ $vueltoVenta = round((float)($venta['vuelto'] ?? 0), 2);
                 <div class="d-flex align-items-center" style="gap:12px;">
                   <img src="img/logo.png" alt="Logo" style="height:48px;width:auto;object-fit:contain;">
                   <div>
-                    <h3 class="card-title mb-1" style="font-weight:600;">Venta #<?=htmlspecialchars($codVenta)?> <span class="badge <?=$claseEstado?>"><?=$estadoVentaNombre?></span> <span class="badge <?=$claseCobro?>"><?=$textoCobro?></span><?php if($esPedidoPrep){ ?> <span class="badge badge-primary"><i class="fas fa-clipboard-list"></i> Pedido</span><?php if($codPedidoMostrar !== ''){ ?> <span class="badge badge-light"><?=htmlspecialchars($codPedidoMostrar)?></span><?php } ?><?php } elseif($esVentaBalmanz){ ?> <span class="badge <?=$origenVisual['badge']?>"><i class="fas <?=$origenVisual['icon']?>"></i> <?=htmlspecialchars($origenVisual['label'])?></span><?php } ?></h3>
-                    <small style="color:#666;">Venta: <?=$fechaMostrar?><?php if ($cobro['cobrado_at'] !== '') { ?> · Cobro: <?=$cobro['cobrado_at']?><?php if ($cobro['cajero'] !== '') { ?> por <?=htmlspecialchars($cobro['cajero'])?><?php } ?><?php } ?></small>
+                    <h3 class="card-title mb-1" style="font-weight:600;">
+                      <?php if ($numeroTicket > 0): ?>
+                        <span class="badge badge-primary font-weight-bold mr-1" style="font-size:1.1rem;"><i class="fas fa-receipt mr-1"></i>Ticket #<?= $numeroTicket ?></span>
+                      <?php endif; ?>
+                      Venta #<?= htmlspecialchars((string)$idVenta) ?> <small class="text-muted">(<?= htmlspecialchars($codVenta) ?>)</small>
+                      <span class="badge <?= $claseEstado ?>"><?= $estadoVentaNombre ?></span>
+                      <span class="badge <?= $claseCobro ?>"><?= $textoCobro ?></span>
+                      <?php if($esPedidoPrep){ ?>
+                        <span class="badge badge-primary"><i class="fas fa-clipboard-list"></i> Pedido</span>
+                        <?php if($codPedidoMostrar !== ''){ ?>
+                          <span class="badge badge-light"><?= htmlspecialchars($codPedidoMostrar) ?></span>
+                        <?php } ?>
+                      <?php } elseif($esVentaBalmanz){ ?>
+                        <span class="badge <?= $origenVisual['badge'] ?>"><i class="fas <?= $origenVisual['icon'] ?>"></i> <?= htmlspecialchars($origenVisual['label']) ?></span>
+                      <?php } ?>
+                    </h3>
+                    <small style="color:#666;">
+                      Venta: <?= $fechaMostrar ?>
+                      <?php if (!empty($atencion['vendedor'])): ?>
+                        · Atendió: <strong><?= htmlspecialchars($atencion['vendedor']) ?></strong>
+                      <?php endif; ?>
+                      <?php if ($cobro['cobrado_at'] !== '' || !empty($atencion['cajero'])): ?>
+                        · Cobro: <?= $cobro['cobrado_at'] ?: $fechaMostrar ?>
+                        <?php if (!empty($atencion['cajero'])): ?>
+                          por <strong><?= htmlspecialchars($atencion['cajero']) ?></strong>
+                        <?php endif; ?>
+                      <?php endif; ?>
+                    </small>
                   </div>
                 </div>
                 <div class="text-right no-print">
+                  <a class="btn btn-sm btn-info mr-1" href="venta_ticket.php?idVenta=<?= $idVenta ?>" target="_blank"><i class="fas fa-receipt"></i> Ticket Térmico</a>
                   <button type="button" class="btn btn-sm btn-primary" onclick="printJS('venta-print-area')"><i class="fas fa-print"></i> Imprimir</button>
                   <a class="btn btn-sm btn-secondary" href="ventas"><i class="fas fa-arrow-left"></i> Volver</a>
                 </div>
@@ -277,13 +307,19 @@ $vueltoVenta = round((float)($venta['vuelto'] ?? 0), 2);
                   <div class="col-md-4 mb-3">
                     <div class="border rounded p-2" style="background:#f8f9fa;">
                       <strong>Código Venta:</strong> <?=htmlspecialchars($codVenta)?><br>
-                      <strong>ID Interno:</strong> <?=$venta['idVenta']?><br>
+                      <strong>ID Interno:</strong> #<?=$venta['idVenta']?><br>
+                      <?php if ($numeroTicket > 0): ?>
+                        <strong>N° Ticket Balmanz:</strong> <span class="badge badge-primary font-weight-bold">#<?= $numeroTicket ?></span><br>
+                      <?php endif; ?>
                       <strong>Origen:</strong> <span class="badge <?=$origenVisual['badge']?>"><i class="fas <?=$origenVisual['icon']?>"></i> <?=htmlspecialchars($origenVentaTexto)?></span><br>
                       <?php if($esPedidoPrep && $codPedidoMostrar !== ''){ ?>
                         <strong>Pedido:</strong> <?=htmlspecialchars($codPedidoMostrar)?><br>
                       <?php } ?>
-                      <?php if ($cobro['vendedor'] !== '') { ?>
-                        <strong>Vendedor:</strong> <?=htmlspecialchars($cobro['vendedor'])?><br>
+                      <?php if (!empty($atencion['vendedor'])) { ?>
+                        <strong>Vendedor / Atendió:</strong> <?=htmlspecialchars($atencion['vendedor'])?><br>
+                      <?php } ?>
+                      <?php if (!empty($atencion['cajero'])) { ?>
+                        <strong>Cajero / Cobro:</strong> <?=htmlspecialchars($atencion['cajero'])?><br>
                       <?php } ?>
                     </div>
                   </div>
@@ -471,14 +507,20 @@ $vueltoVenta = round((float)($venta['vuelto'] ?? 0), 2);
                           $totalVenta += $value['totalLinea'];
                           $codProd = rellenarConCeros($value['codProd'], 4);
                           $codSubProd = rellenarConCeros($value['codSubProd'], 4);
-                          $unidad = (is_array($producto) && isset($producto['idUnidad'])) ? getUnidad($producto['idUnidad']) : null;
-                          $simbolo_unidad = (is_array($unidad) && count($unidad) > 0 && isset($unidad[0]['simbolo'])) ? $unidad[0]['simbolo'] : '';
+                          $idUnidad = (is_array($producto) && isset($producto['idUnidad'])) ? (int)$producto['idUnidad'] : 0;
+                          $unidad = ($idUnidad > 0) ? getUnidad($idUnidad) : null;
+                          $simbolo_unidad = (is_array($unidad) && count($unidad) > 0 && isset($unidad[0]['simbolo'])) ? strtoupper(trim($unidad[0]['simbolo'])) : '';
+                          if ($simbolo_unidad === '') {
+                            $simbolo_unidad = ($idUnidad === 1) ? 'UN' : 'KG';
+                          }
+                          $esUnidad = ($idUnidad === 1 || $simbolo_unidad === 'UN' || $simbolo_unidad === 'U');
                           if (isset($value['idProductoStock']) && is_numeric($value['idProductoStock']) && $value['idProductoStock'] > 0) {
                             $stock = getProductoStock($value['idProductoStock']);
-                            $cantidad = (is_array($stock) && count($stock) > 0 && isset($stock[0]['unidades'])) ? $stock[0]['unidades'] : 0;
+                            $cantidad = (is_array($stock) && count($stock) > 0 && isset($stock[0]['unidades'])) ? (float)$stock[0]['unidades'] : 0;
                           } else {
-                            $cantidad = $value['cantidad'];
+                            $cantidad = (float)$value['cantidad'];
                           }
+                          $cantTxt = $esUnidad ? (((int)round($cantidad) == $cantidad) ? (int)$cantidad : number_format($cantidad, 2, ',', '.')) : number_format($cantidad, 3, ',', '.');
                           
                           // Obtener tipo de fraccionamiento
                           $tipoFraccionamiento = '';
@@ -493,9 +535,9 @@ $vueltoVenta = round((float)($venta['vuelto'] ?? 0), 2);
                           <td><?=$codProd?>-<?=$codSubProd?></td>
                           <td><?=$value['nombre']?> - <?=$value['detalle']?></td>
                           <td><?=$tipoFraccionamiento ?: '-'?></td>
-                          <td><?=$cantidad?> <?=$simbolo_unidad?></td>
-                          <td>$<?=number_format($value['precio'],2)?></td>
-                          <td>$<?=number_format($value['totalLinea'],2)?></td>
+                          <td><?=$cantTxt?> <?=$simbolo_unidad?></td>
+                          <td>$<?=number_format($value['precio'], 2, ',', '.')?></td>
+                          <td>$<?=number_format($value['totalLinea'], 2, ',', '.')?></td>
                           <td>
                             <?php if(isset($value['idProductoStock']) && $value['idProductoStock']>0){
                               $productoStock = getProductoStock($value['idProductoStock']);

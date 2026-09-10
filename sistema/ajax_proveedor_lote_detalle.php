@@ -47,24 +47,40 @@ try {
     $idUbicacion = (int)($lote['idUbicacion'] ?? 0);
     $ubicacion = $idUbicacion > 0 ? getUbicacionStock($idUbicacion) : null;
 
-    $stmtIngresos = $pdo->prepare("SELECT sim.idIngresoStock, sim.cantidad, sim.precioCosto, sim.fechaAlta,
-                                           COALESCE(sim.detalle, '') AS detalle,
-                                           COALESCE(p.nombre, CONCAT('Producto #', sim.idProducto)) AS producto,
-                                           COALESCE(p.codProd, '') AS codigo,
-                                           COALESCE(u.nombre, '') AS usuario,
-                                           COALESCE(su.nombre, '') AS ubicacion
-                                    FROM stock_ingresos_mercaderia sim
-                                    LEFT JOIN productos p ON p.idProducto = sim.idProducto
-                                    LEFT JOIN usuario u ON u.idUsuario = sim.idUsuario
-                                    LEFT JOIN stock_ubicaciones su ON su.idUbicacion = sim.idUbicacion
-                                    WHERE sim.idProveedor = :idProveedor
-                                      AND sim.detalle = :detalleLote
-                                    ORDER BY sim.idIngresoStock ASC");
-    $stmtIngresos->execute([
-        ':idProveedor' => $idProveedor,
-        ':detalleLote' => 'Lote #' . $idLote,
-    ]);
-    $ingresos = $stmtIngresos->fetchAll(PDO::FETCH_ASSOC);
+    $totalKgBalanza = 0.0;
+    $totalKgPago = 0.0;
+    $totalKgStock = 0.0;
+
+    $itemsFormateados = array_map(static function ($item) use (&$totalKgBalanza, &$totalKgPago, &$totalKgStock) {
+        $cantBalanza = round((float)($item['cantidadBalanza'] ?? $item['cantidad'] ?? 0), 3);
+        $cantPago = round((float)($item['cantidadPago'] ?? $item['cantidadCorreccion'] ?? $item['cantidad'] ?? 0), 3);
+        $cantStock = round((float)($item['cantidadStock'] ?? $cantPago), 3);
+        $precio = round((float)($item['precioCostoResuelto'] ?? $item['precioCosto'] ?? 0), 2);
+        $subtotal = round((float)($item['subtotalCosto'] ?? ($cantPago * $precio)), 2);
+
+        $totalKgBalanza += $cantBalanza;
+        $totalKgPago += $cantPago;
+        $totalKgStock += $cantStock;
+
+        return [
+            'idItem' => (int)($item['idItem'] ?? 0),
+            'idProducto' => (int)($item['idProducto'] ?? 0),
+            'codigoProducto' => (string)($item['codigoProducto'] ?? ''),
+            'nombreProducto' => (string)($item['nombreProducto'] ?? ''),
+            'cantidad' => $cantPago,             // Cantidad liquidada al proveedor (Remito / Corregida)
+            'cantidadPago' => $cantPago,         // Cantidad pago explícita
+            'cantidadBalanza' => $cantBalanza,   // Cantidad física balanza
+            'cantidadStock' => $cantStock,       // Cantidad ingresada a stock
+            'esPagoMerma' => !empty($item['esPagoMerma']),
+            'es_manual' => !empty($item['es_manual']) || (strtolower(trim((string)($item['origen_peso'] ?? ''))) === 'manual') ? 1 : 0,
+            'origen_peso' => !empty($item['origen_peso']) ? (string)$item['origen_peso'] : (!empty($item['es_manual']) ? 'manual' : 'balanza'),
+            'precioCosto' => $precio,
+            'subtotalCosto' => $subtotal,
+            'fecha' => (string)($item['timestamp'] ?? ''),
+            'usuario' => (string)($item['usuario'] ?? ''),
+            'ubicacion' => (string)($item['ubicacion'] ?? ''),
+        ];
+    }, $items);
 
     echo json_encode([
         'ok' => true,
@@ -76,41 +92,23 @@ try {
             'idLote' => (int)$lote['idLote'],
             'estado' => (string)($lote['estado'] ?? ''),
             'fuente_sistema' => (string)($lote['fuente_sistema'] ?? ''),
+            'pc_id' => (string)($lote['pc_id'] ?? ''),
             'observacion' => (string)($lote['observacion'] ?? ''),
             'fechaAlta' => (string)($lote['fechaAlta'] ?? ''),
             'fechaCierre' => (string)($lote['fechaCierre'] ?? ''),
             'fechaProcesado' => (string)($lote['fechaProcesado'] ?? ''),
-            'ubicacion' => $ubicacion ? (string)($ubicacion['nombre'] ?? '') : '',
+            'ubicacion' => $ubicacion ? (string)($ubicacion['nombre'] ?? '') : (string)($lote['nombreUbicacion'] ?? ''),
         ],
         'totales' => [
-            'cantidadTotal' => round((float)($totales['cantidadTotal'] ?? 0), 3),
+            'cantidadTotal' => round((float)$totalKgPago, 3),
+            'cantidadPagoTotal' => round((float)$totalKgPago, 3),
+            'cantidadBalanzaTotal' => round((float)$totalKgBalanza, 3),
+            'cantidadStockTotal' => round((float)$totalKgStock, 3),
             'totalCosto' => round((float)($totales['totalCosto'] ?? 0), 2),
             'cantidadItems' => (int)($totales['cantidadItems'] ?? count($items)),
         ],
-        'items' => array_map(static function ($item) {
-            return [
-                'idItem' => (int)($item['idItem'] ?? 0),
-                'idProducto' => (int)($item['idProducto'] ?? 0),
-                'codigoProducto' => (string)($item['codigoProducto'] ?? ''),
-                'nombreProducto' => (string)($item['nombreProducto'] ?? ''),
-                'cantidad' => round((float)($item['cantidad'] ?? 0), 3),
-                'precioCosto' => round((float)($item['precioCostoResuelto'] ?? 0), 2),
-                'subtotalCosto' => round((float)($item['subtotalCosto'] ?? 0), 2),
-            ];
-        }, $items),
-        'ingresos' => array_map(static function ($ingreso) {
-            return [
-                'idIngresoStock' => (int)($ingreso['idIngresoStock'] ?? 0),
-                'producto' => (string)($ingreso['producto'] ?? ''),
-                'codigo' => (string)($ingreso['codigo'] ?? ''),
-                'cantidad' => round((float)($ingreso['cantidad'] ?? 0), 3),
-                'precioCosto' => round((float)($ingreso['precioCosto'] ?? 0), 2),
-                'fechaAlta' => (string)($ingreso['fechaAlta'] ?? ''),
-                'usuario' => (string)($ingreso['usuario'] ?? ''),
-                'ubicacion' => (string)($ingreso['ubicacion'] ?? ''),
-                'detalle' => (string)($ingreso['detalle'] ?? ''),
-            ];
-        }, $ingresos),
+        'items' => $itemsFormateados,
+        'ingresos' => $itemsFormateados,
     ]);
 } catch (Throwable $e) {
     http_response_code(500);

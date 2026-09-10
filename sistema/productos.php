@@ -104,6 +104,9 @@ if ($resu) {
                 <a class="btn btn-warning" href="productos_precios"> 
                   <i class="fas fa-tags"></i> Precios masivos
                 </a>
+                <a class="btn btn-dark" href="historial_precios"> 
+                  <i class="fas fa-history"></i> Historial Precios
+                </a>
                 <a class="btn btn-info" href="stock_general"> 
                   <i class="fas fa-warehouse"></i> Ver Stock
                 </a>
@@ -116,7 +119,7 @@ if ($resu) {
                 <tr>
                   <th style="width: 50px;">Foto</th>                    <th style="width: 110px;">Codigo</th>                  <th>Nombre</th>
                   <th>Detalle</th>
-                  <th class="col-precio">Precio $</th>
+                  <th class="col-precio">Precio Minorista</th>
                   <th class="col-precio-costo">Precio costo</th>
                   <th style="width: 80px;">Stock</th>
                   <th style="width: 70px;">Activo</th>
@@ -860,6 +863,15 @@ jQuery.fn.DataTable.ext.type.search.string = function ( data ) {
   } );
 
 
+
+  function updatePrecioMinoristaProducto(idProducto, precio){
+    var parametros = { updatePrecioMinorista: idProducto, precio: precio };
+    jQuery.post("./ctrl/ctrl_productos.php", parametros, function(data){
+      if (String(data) === '1') {
+        Swal.fire('Actualizado', 'Precio minorista (tienda online) actualizado', 'success');
+      }
+    });
+  }
 
   function updatePrecioProducto(idProducto, precioMayorista){
 

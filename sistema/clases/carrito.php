@@ -60,16 +60,7 @@ function obtenerPrecioBaseMayoristaProducto($producto){
 
   global $config;
 
-  $precioBase = (float)($producto['precioMayorista'] ?? 0);
-  if ($precioBase <= 0) {
-    $precioBase = (float)($producto['precio'] ?? 0);
-  }
-
-  $precioUsdMayorista = (float)($producto['precioUsdMayorista'] ?? 0);
-  $cambioUsd = (float)($config['cambioUsd'] ?? 0);
-  if ($precioUsdMayorista > 0 && $cambioUsd > 0) {
-    $precioBase = $precioUsdMayorista * $cambioUsd;
-  }
+  $precioBase = (float)($producto['precio'] ?? 0);
 
   return (float)$precioBase;
 }

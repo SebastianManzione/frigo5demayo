@@ -1,4 +1,10 @@
-<?php include('includes.php');
+<?php
+if (!headers_sent()) {
+  header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+  header('Pragma: no-cache');
+  header('Expires: 0');
+}
+include('includes.php');
 
 $tvIdRaw = strtolower(trim((string)($_GET['tv_id'] ?? '')));
 $tvId = preg_match('/^[a-z0-9_-]{1,60}$/', $tvIdRaw) ? $tvIdRaw : '';
@@ -241,54 +247,93 @@ html[data-tema="claro"] {
   let ultimoEventoGlobal = 0;
   let ultimoEventoPorVent = {};
   let audioCtx = null;
+  let pollIntervalId = null;
+  let _isPollingEstado = false;
 
   function apiUrl(action) {
     const qs = new URLSearchParams({ action });
     return `${API}?${qs.toString()}`;
   }
 
-  function ensureAudio() {
-    if (!audioCtx) {
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      if (Ctx) audioCtx = new Ctx();
-    }
-    if (audioCtx && audioCtx.state === 'suspended') {
-      audioCtx.resume().catch(() => {});
+  function getAudioContext() {
+    try {
+      if (!audioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (Ctx) audioCtx = new Ctx();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+      return (audioCtx && audioCtx.state === 'running') ? audioCtx : null;
+    } catch (e) {
+      return null;
     }
   }
 
+  function initAudioUnlock() {
+    const unlock = () => {
+      try {
+        if (!audioCtx) {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (Ctx) audioCtx = new Ctx();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+      } catch (e) {}
+    };
+    ['touchstart', 'click', 'keydown'].forEach((evt) => {
+      document.addEventListener(evt, unlock, { once: true, passive: true });
+    });
+  }
+  initAudioUnlock();
+
   function playCallSound() {
     if (!sonidoActivo) return;
-    ensureAudio();
-    if (!audioCtx) return;
+    try {
+      const ctx = getAudioContext();
+      if (!ctx) return;
 
-    const now = audioCtx.currentTime;
-    const notes = [880, 1108.73, 1318.51];
-    notes.forEach((freq, idx) => {
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      const osc2 = audioCtx.createOscillator();
-      const gain2 = audioCtx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = freq;
-      osc2.type = 'triangle';
-      osc2.frequency.value = freq;
-      const t0 = now + idx * 0.16;
-      gain.gain.setValueAtTime(0.0001, t0);
-      gain.gain.exponentialRampToValueAtTime(0.85, t0 + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.38);
-      gain2.gain.setValueAtTime(0.0001, t0);
-      gain2.gain.exponentialRampToValueAtTime(0.45, t0 + 0.02);
-      gain2.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.38);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc2.connect(gain2);
-      gain2.connect(audioCtx.destination);
-      osc.start(t0);
-      osc.stop(t0 + 0.4);
-      osc2.start(t0);
-      osc2.stop(t0 + 0.4);
-    });
+      const now = ctx.currentTime;
+      const notes = [880, 1108.73, 1318.51];
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const osc2 = ctx.createOscillator();
+        const gain2 = ctx.createGain();
+        const t0 = now + idx * 0.16;
+
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, t0);
+        osc2.type = 'triangle';
+        osc2.frequency.setValueAtTime(freq, t0);
+
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.exponentialRampToValueAtTime(0.85, t0 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.38);
+
+        gain2.gain.setValueAtTime(0.0001, t0);
+        gain2.gain.exponentialRampToValueAtTime(0.45, t0 + 0.02);
+        gain2.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.38);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc2.connect(gain2);
+        gain2.connect(ctx.destination);
+
+        osc.onended = () => {
+          try { osc.disconnect(); gain.disconnect(); } catch (e) {}
+        };
+        osc2.onended = () => {
+          try { osc2.disconnect(); gain2.disconnect(); } catch (e) {}
+        };
+
+        osc.start(t0);
+        osc.stop(t0 + 0.4);
+        osc2.start(t0);
+        osc2.stop(t0 + 0.4);
+      });
+    } catch (e) {}
   }
 
   function renderEstado(data) {
@@ -298,15 +343,28 @@ html[data-tema="claro"] {
     const settings = data.settings || {};
     const ventanillas = Array.isArray(data.ventanillas) ? data.ventanillas : [];
 
-    refreshMs = Math.max(1000, parseInt(settings.turnero_refresh_ms || 2500, 10) || 2500);
+    const nextRefresh = Math.max(1000, parseInt(settings.turnero_refresh_ms || 2500, 10) || 2500);
+    if (nextRefresh !== refreshMs) {
+      refreshMs = nextRefresh;
+      if (pollIntervalId) {
+        clearInterval(pollIntervalId);
+        pollIntervalId = setInterval(() => {
+          if (document.visibilityState === 'visible') cargarEstado();
+        }, refreshMs);
+      }
+    }
+
     sonidoActivo = !!settings.turnero_sonido_activo;
 
     if (settings.nombre_negocio) {
-      document.getElementById('turneroTitulo').textContent = settings.nombre_negocio;
+      const tituloEl = document.getElementById('turneroTitulo');
+      if (tituloEl) tituloEl.textContent = settings.nombre_negocio;
     }
 
-    document.getElementById('turneroRolloNombre').textContent = cfg.nombre_rollo || 'Rollo actual';
-    document.getElementById('turneroRolloRango').textContent = `${cfg.numero_desde || 1} — ${cfg.numero_hasta || 99}`;
+    const rolloEl = document.getElementById('turneroRolloNombre');
+    if (rolloEl) rolloEl.textContent = cfg.nombre_rollo || 'Rollo actual';
+    const rangoEl = document.getElementById('turneroRolloRango');
+    if (rangoEl) rangoEl.textContent = `${cfg.numero_desde || 1} — ${cfg.numero_hasta || 99}`;
 
     const eventoGlobal = parseInt(cfg.evento_global_id || 0, 10) || 0;
     let ultimoTexto = 'Esperando llamados...';
@@ -319,7 +377,7 @@ html[data-tema="claro"] {
 
       const label = card.querySelector('.turnero-card-label');
       const numEl = card.querySelector('.turnero-card-num');
-        if (label) label.textContent = v.nombre || ('Balanza ' + vent);
+      if (label) label.textContent = v.nombre || ('Balanza ' + vent);
 
       const turno = v.turno_actual;
       if (turno === null || turno === undefined || turno === '') {
@@ -347,26 +405,30 @@ html[data-tema="claro"] {
     }
     ultimoEventoGlobal = eventoGlobal;
 
-    document.getElementById('turneroUltimo').innerHTML = ultimoTexto;
-    document.getElementById('turneroSync').textContent = 'Actualizado ' + new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const ultEl = document.getElementById('turneroUltimo');
+    if (ultEl) ultEl.innerHTML = ultimoTexto;
+    const syncEl = document.getElementById('turneroSync');
+    if (syncEl) syncEl.textContent = 'Actualizado ' + new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   }
 
   async function cargarEstado() {
+    if (_isPollingEstado) return;
+    _isPollingEstado = true;
     try {
       const res = await fetch(apiUrl('turnero_estado'), { cache: 'no-store' });
       const json = await res.json();
       if (!json.success) throw new Error(json.error || 'Error de API');
       renderEstado(json.data);
     } catch (e) {
-      document.getElementById('turneroSync').textContent = 'Sin conexión — reintentando...';
+      const syncEl = document.getElementById('turneroSync');
+      if (syncEl) syncEl.textContent = 'Sin conexión — reintentando...';
+    } finally {
+      _isPollingEstado = false;
     }
   }
 
-  document.addEventListener('click', ensureAudio, { once: true });
-  document.addEventListener('keydown', ensureAudio, { once: true });
-
   cargarEstado();
-  setInterval(() => {
+  pollIntervalId = setInterval(() => {
     if (document.visibilityState === 'visible') cargarEstado();
   }, refreshMs);
 

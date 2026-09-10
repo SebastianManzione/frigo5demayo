@@ -187,6 +187,29 @@ $hayFiltrosExtra = ($filtroEstado !== 'todos' || $filtroOrigen !== '' || $filtro
     <section class="content">
       <div class="container-fluid">
 
+        <!-- Pestañas de navegación ARCA -->
+        <div class="row mb-3 no-print">
+          <div class="col-12">
+            <ul class="nav nav-pills">
+              <li class="nav-item">
+                <a class="nav-link active font-weight-bold" href="facturas_arca">
+                  <i class="fas fa-file-invoice mr-1"></i> Facturas ARCA
+                </a>
+              </li>
+              <li class="nav-item">
+                <a class="nav-link" href="iva_ventas">
+                  <i class="fas fa-book mr-1"></i> IVA Ventas
+                </a>
+              </li>
+              <li class="nav-item">
+                <a class="nav-link" href="config_arca">
+                  <i class="fas fa-sliders-h mr-1"></i> Configuración ARCA
+                </a>
+              </li>
+            </ul>
+          </div>
+        </div>
+
         <div class="row">
           <div class="col-lg-3 col-6">
             <a href="<?= arca_h($linkEstado('pendiente')) ?>" class="text-decoration-none">

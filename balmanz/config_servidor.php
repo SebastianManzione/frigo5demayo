@@ -7,65 +7,15 @@
 
 const BALMANZ_CONFIG_FILE = __DIR__ . '/config_servidor.local.json';
 
-function balmanzNormalizarModoVentaConfig(string $modo): string
-{
-    $modo = strtolower(trim($modo));
-    if (in_array($modo, ['preparacion_pedidos', 'preparacion', 'cocina'], true)) {
-        return 'preparacion_pedidos';
-    }
-    if ($modo === 'mayorista') {
-        return 'mayorista';
-    }
-    return 'minorista';
-}
-
-function balmanzEsModoPreparacionPedidos(?string $modo = null): bool
-{
-    if ($modo === null) {
-        $modo = defined('BALMANZ_MODO_VENTA_PREDETERMINADO') ? (string)BALMANZ_MODO_VENTA_PREDETERMINADO : 'minorista';
-    }
-    return balmanzNormalizarModoVentaConfig($modo) === 'preparacion_pedidos';
-}
-
-function balmanzRutaAppPrincipal(): string
-{
-    return balmanzEsModoPreparacionPedidos() ? 'cocina.php' : 'caja.php';
-}
-
-function balmanzNormalizarPesoManualModo($modo, $legacyDefault = 0): string
-{
-    $valor = strtolower(trim((string)$modo));
-    if (in_array($valor, ['deshabilitado', 'con_clave', 'siempre'], true)) {
-        return $valor;
-    }
-    if (in_array((string)$legacyDefault, ['1', 'true', 'on', 'si', 'yes'], true)) {
-        return 'siempre';
-    }
-    return 'con_clave';
-}
-
-function balmanzPesoManualModoDesdeConfig(?array $config = null): string
-{
-    if ($config === null) {
-        $config = balmanzCargarConfig();
-    }
-    if (!empty($config['peso_manual_modo'])) {
-        return balmanzNormalizarPesoManualModo($config['peso_manual_modo'], $config['peso_manual_default'] ?? 0);
-    }
-    return balmanzNormalizarPesoManualModo('', $config['peso_manual_default'] ?? 0);
-}
-
 function balmanzConfigDefaults(): array
 {
     return [
-        'servidor_url' => 'http://manzftp.ddns.net/frigo5demayo/api_servidor.php',
+        'servidor_url' => 'http://192.168.192.49/frigo5demayo/api_servidor.php',
         'pc_id' => gethostname(),
         'servidor_timeout' => 4,
         'balanza_numero' => 1,
         'modo_venta_predeterminado' => 'minorista',
         'modo_interfaz' => 'neo',
-        'peso_manual_modo' => 'con_clave',
-        'clave_supervisor_ingreso' => '1234',
         'peso_manual_default' => 0,
         'productos_acceso_directo_minorista' => [],
         'productos_acceso_directo_mayorista' => [],
@@ -73,9 +23,14 @@ function balmanzConfigDefaults(): array
         'balanza_tipo' => 'cuora_max',
         'balanza_puerto' => 'COM3',
         'balanza_puerto_secundario' => '',
-        'balanza_2_habilitada' => 0,
         'balanza_baudrate' => 115200,
         'balanza_protocolo' => 'CUORA_MAX_V6.2',
+        'balanza_baudrate_secundario' => 9600,
+        'balanza_data_bits_b2' => 8,
+        'balanza_parity_b2' => 'none',
+        'balanza_stop_bits_b2' => '1',
+        'balanza_protocolo_b2' => 'SYSTEL_NEXA',
+        'balanza_peso_divisor_b2' => '10',
         'peso_cache_ttl_ms' => 80,
         'display_puerto' => 'COM1',
         'display_baudrate' => 2400,
@@ -91,8 +46,38 @@ function balmanzConfigDefaults(): array
         'display_ms_cierre' => 2800,
         'display_tv_id' => 'tvsecundaria',
         'printer_ticket_nombre' => '',
-        'printer_ticket_ancho' => 80,
+        'printer_ticket_ancho' => '58',
+        'printer_ticket_margen' => 0,
+        'printer_ticket_cortar' => 1,
     ];
+}
+
+function balmanzListarImpresorasWindows(): array
+{
+    $ps = <<<'PS'
+$printers = Get-CimInstance Win32_Printer -ErrorAction SilentlyContinue | Select-Object Name, Default, PortName
+if ($printers) {
+    $printers | ConvertTo-Json -Compress
+}
+PS;
+    $tmpPs = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'balmanz_list_printers_' . uniqid() . '.ps1';
+    @file_put_contents($tmpPs, $ps);
+    $cmd = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File ' . escapeshellarg($tmpPs) . ' 2>NUL';
+    $out = trim((string)@shell_exec($cmd));
+    @unlink($tmpPs);
+
+    if ($out === '') {
+        return [];
+    }
+
+    $decoded = json_decode($out, true);
+    if (!is_array($decoded)) {
+        return [];
+    }
+    if (isset($decoded['Name'])) {
+        $decoded = [$decoded];
+    }
+    return $decoded;
 }
 
 function balmanzTiposBalanza(): array
@@ -105,18 +90,18 @@ function balmanzTiposBalanza(): array
             'protocol' => 'CUORA_MAX_V6.2',
             'enabled' => true,
         ],
-        'systel_chroma' => [
-            'label' => 'Systel Chroma',
-            'class' => 'BalanzaSystelChroma',
-            'file' => __DIR__ . '/BalanzaSystelChroma.php',
-            'protocol' => 'SYSTEL_CHROMA',
-            'enabled' => true,
-        ],
         'systel_nexa' => [
             'label' => 'Systel Nexa',
             'class' => 'BalanzaSystelNexa',
             'file' => __DIR__ . '/BalanzaSystelNexa.php',
             'protocol' => 'SYSTEL_NEXA',
+            'enabled' => true,
+        ],
+        'systel_chroma' => [
+            'label' => 'Systel Chroma',
+            'class' => 'BalanzaSystelChroma',
+            'file' => __DIR__ . '/BalanzaSystelChroma.php',
+            'protocol' => 'SYSTEL_CHROMA',
             'enabled' => true,
         ],
         'generic_serial' => [
@@ -149,6 +134,13 @@ function balmanzNormalizarConfig(array $input): array
     $url = trim((string)($input['servidor_url'] ?? $defaults['servidor_url']));
     if ($url === '') {
         $url = $defaults['servidor_url'];
+    } elseif (!preg_match('~^https?://~i', $url)) {
+        $url = 'http://' . $url;
+    }
+
+    $pcId = trim((string)($input['pc_id'] ?? $defaults['pc_id']));
+    if ($pcId === '') {
+        $pcId = $defaults['pc_id'];
     }
 
     $puerto = strtoupper(trim((string)($input['balanza_puerto'] ?? $defaults['balanza_puerto'])));
@@ -161,15 +153,39 @@ function balmanzNormalizarConfig(array $input): array
         $puertoSecundario = '';
     }
 
-    $balanza2Habilitada = $input['balanza_2_habilitada'] ?? $defaults['balanza_2_habilitada'];
-    $balanza2Habilitada = in_array((string)$balanza2Habilitada, ['1', 'true', 'on', 'si', 'yes'], true) ? 1 : 0;
-
     $baudrate = (int)($input['balanza_baudrate'] ?? $defaults['balanza_baudrate']);
     if ($baudrate <= 0) {
         $baudrate = (int)$defaults['balanza_baudrate'];
     }
-    if (in_array($tipo, ['systel_chroma', 'systel_nexa'], true) && $baudrate === 115200) {
-        $baudrate = 9600;
+
+    $baudrateSecundario = (int)($input['balanza_baudrate_secundario'] ?? $defaults['balanza_baudrate_secundario']);
+    if ($baudrateSecundario <= 0) {
+        $baudrateSecundario = (int)$defaults['balanza_baudrate_secundario'];
+    }
+
+    $dataBitsB2 = (int)($input['balanza_data_bits_b2'] ?? $defaults['balanza_data_bits_b2']);
+    if ($dataBitsB2 !== 7 && $dataBitsB2 !== 8) {
+        $dataBitsB2 = (int)$defaults['balanza_data_bits_b2'];
+    }
+
+    $parityB2 = strtolower(trim((string)($input['balanza_parity_b2'] ?? $defaults['balanza_parity_b2'])));
+    if (!in_array($parityB2, ['none', 'even', 'odd', 'n', 'e', 'o'], true)) {
+        $parityB2 = (string)$defaults['balanza_parity_b2'];
+    }
+
+    $stopBitsB2 = trim((string)($input['balanza_stop_bits_b2'] ?? $defaults['balanza_stop_bits_b2']));
+    if (!in_array($stopBitsB2, ['1', '1.5', '2'], true)) {
+        $stopBitsB2 = (string)$defaults['balanza_stop_bits_b2'];
+    }
+
+    $protocoloB2 = strtoupper(trim((string)($input['balanza_protocolo_b2'] ?? $defaults['balanza_protocolo_b2'])));
+    if ($protocoloB2 === '') {
+        $protocoloB2 = (string)$defaults['balanza_protocolo_b2'];
+    }
+
+    $pesoDivisorB2 = trim((string)($input['balanza_peso_divisor_b2'] ?? $defaults['balanza_peso_divisor_b2']));
+    if ($pesoDivisorB2 === '') {
+        $pesoDivisorB2 = (string)$defaults['balanza_peso_divisor_b2'];
     }
 
     $timeout = (int)($input['servidor_timeout'] ?? $defaults['servidor_timeout']);
@@ -185,7 +201,10 @@ function balmanzNormalizarConfig(array $input): array
         $balanzaNumero = 99;
     }
 
-    $modoVenta = balmanzNormalizarModoVentaConfig((string)($input['modo_venta_predeterminado'] ?? $defaults['modo_venta_predeterminado']));
+    $modoVenta = strtolower(trim((string)($input['modo_venta_predeterminado'] ?? $defaults['modo_venta_predeterminado'])));
+    if ($modoVenta !== 'mayorista') {
+        $modoVenta = 'minorista';
+    }
 
     $modoInterfaz = strtolower(trim((string)($input['modo_interfaz'] ?? $defaults['modo_interfaz'])));
     if ($modoInterfaz === 'touch') {
@@ -195,20 +214,8 @@ function balmanzNormalizarConfig(array $input): array
         $modoInterfaz = 'teclado';
     }
 
-    $pesoManualModo = balmanzNormalizarPesoManualModo(
-        $input['peso_manual_modo'] ?? ($input['peso_manual_default'] ?? $defaults['peso_manual_modo'] ?? ''),
-        $input['peso_manual_default'] ?? $defaults['peso_manual_default']
-    );
-    $pesoManualDefault = $pesoManualModo === 'siempre' ? 1 : 0;
-
-    $claveSupervisorIngreso = trim((string)($input['clave_supervisor_ingreso'] ?? $defaults['clave_supervisor_ingreso'] ?? ''));
-    $claveSupervisorIngreso = preg_replace('/\D+/', '', $claveSupervisorIngreso);
-    if ($claveSupervisorIngreso === '') {
-        $claveSupervisorIngreso = preg_replace('/\D+/', '', (string)$defaults['clave_supervisor_ingreso']);
-    }
-    if (mb_strlen($claveSupervisorIngreso, 'UTF-8') > 32) {
-        $claveSupervisorIngreso = mb_substr($claveSupervisorIngreso, 0, 32, 'UTF-8');
-    }
+    $pesoManualDefault = $input['peso_manual_default'] ?? $defaults['peso_manual_default'];
+    $pesoManualDefault = in_array((string)$pesoManualDefault, ['1', 'true', 'on', 'si', 'yes'], true) ? 1 : 0;
 
     $ttl = (int)($input['peso_cache_ttl_ms'] ?? $defaults['peso_cache_ttl_ms']);
     if ($ttl < 0) {
@@ -293,9 +300,17 @@ function balmanzNormalizarConfig(array $input): array
         $printerTicketNombre = mb_substr($printerTicketNombre, 0, 100, 'UTF-8');
     }
 
-    $printerTicketAncho = (int)($input['printer_ticket_ancho'] ?? $defaults['printer_ticket_ancho']);
-    if (!in_array($printerTicketAncho, [58, 80], true)) {
-        $printerTicketAncho = (int)$defaults['printer_ticket_ancho'];
+    $printerTicketAncho = trim((string)($input['printer_ticket_ancho'] ?? $defaults['printer_ticket_ancho'] ?? '58'));
+    if ($printerTicketAncho !== '80') {
+        $printerTicketAncho = '58';
+    }
+
+    $printerTicketCortar = (int)($input['printer_ticket_cortar'] ?? $defaults['printer_ticket_cortar'] ?? 1);
+    $printerTicketCortar = $printerTicketCortar === 0 ? 0 : 1;
+
+    $printerTicketMargen = (int)($input['printer_ticket_margen'] ?? $defaults['printer_ticket_margen'] ?? 14);
+    if ($printerTicketMargen < 0 || $printerTicketMargen > 30) {
+        $printerTicketMargen = 14;
     }
 
     $legacyAccesos = $input['productos_acceso_directo'] ?? [];
@@ -316,13 +331,11 @@ function balmanzNormalizarConfig(array $input): array
 
     return [
         'servidor_url' => $url,
-        'pc_id' => trim((string)($input['pc_id'] ?? $defaults['pc_id'])) ?: $defaults['pc_id'],
+        'pc_id' => $pcId,
         'servidor_timeout' => $timeout,
         'balanza_numero' => $balanzaNumero,
         'modo_venta_predeterminado' => $modoVenta,
         'modo_interfaz' => $modoInterfaz,
-        'peso_manual_modo' => $pesoManualModo,
-        'clave_supervisor_ingreso' => $claveSupervisorIngreso,
         'peso_manual_default' => $pesoManualDefault,
         'productos_acceso_directo_minorista' => $accesosMinorista,
         'productos_acceso_directo_mayorista' => $accesosMayorista,
@@ -330,9 +343,14 @@ function balmanzNormalizarConfig(array $input): array
         'balanza_tipo' => $tipo,
         'balanza_puerto' => $puerto,
         'balanza_puerto_secundario' => $puertoSecundario,
-        'balanza_2_habilitada' => $balanza2Habilitada,
         'balanza_baudrate' => $baudrate,
-        'balanza_protocolo' => $tipos[$tipo]['protocol'],
+        'balanza_protocolo' => $tipos[$tipo]['protocol'] ?? 'CUORA_MAX_V6.2',
+        'balanza_baudrate_secundario' => $baudrateSecundario,
+        'balanza_data_bits_b2' => $dataBitsB2,
+        'balanza_parity_b2' => $parityB2,
+        'balanza_stop_bits_b2' => $stopBitsB2,
+        'balanza_protocolo_b2' => $protocoloB2,
+        'balanza_peso_divisor_b2' => $pesoDivisorB2,
         'peso_cache_ttl_ms' => $ttl,
         'display_puerto' => $displayPuerto,
         'display_baudrate' => $displayBaudrate,
@@ -349,6 +367,8 @@ function balmanzNormalizarConfig(array $input): array
         'display_tv_id' => $displayTvId,
         'printer_ticket_nombre' => $printerTicketNombre,
         'printer_ticket_ancho' => $printerTicketAncho,
+        'printer_ticket_margen' => $printerTicketMargen,
+        'printer_ticket_cortar' => $printerTicketCortar,
     ];
 }
 
@@ -404,14 +424,41 @@ function balmanzCargarConfig(): array
 
 function balmanzGuardarConfig(array $input): array
 {
-    $config = balmanzNormalizarConfig($input);
+    $configActual = balmanzCargarConfig();
+    $config = balmanzNormalizarConfig(array_merge($configActual, $input));
     $json = json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     if ($json === false) {
         throw new RuntimeException('No se pudo serializar la configuracion.');
     }
 
-    if (@file_put_contents(BALMANZ_CONFIG_FILE, $json . PHP_EOL) === false) {
-        throw new RuntimeException('No se pudo guardar ' . basename(BALMANZ_CONFIG_FILE) . '.');
+    $targetFile = BALMANZ_CONFIG_FILE;
+    $targetDir = dirname($targetFile);
+    if (!is_dir($targetDir)) {
+        @mkdir($targetDir, 0777, true);
+    }
+    if (file_exists($targetFile) && !is_writable($targetFile)) {
+        @chmod($targetFile, 0666);
+    }
+
+    $tmpFile = $targetFile . '.' . uniqid('cfg_', true) . '.tmp';
+    $saved = false;
+    if (@file_put_contents($tmpFile, $json . PHP_EOL, LOCK_EX) !== false) {
+        if (@rename($tmpFile, $targetFile)) {
+            $saved = true;
+        } else {
+            @unlink($tmpFile);
+        }
+    }
+
+    if (!$saved) {
+        if (@file_put_contents($targetFile, $json . PHP_EOL, LOCK_EX) === false) {
+            clearstatcache(true, $targetFile);
+            if (@file_put_contents($targetFile, $json . PHP_EOL) === false) {
+                $err = error_get_last();
+                $msg = $err ? (' (' . $err['message'] . ')') : '';
+                throw new RuntimeException('No se pudo guardar ' . basename($targetFile) . $msg . '. Revisá permisos de escritura.');
+            }
+        }
     }
 
     return $config;
@@ -536,13 +583,18 @@ balmanzDefinirConstante('SERVIDOR_TIMEOUT', $balmanzConfig['servidor_timeout']);
 balmanzDefinirConstante('BALMANZ_BALANZA_NUMERO', $balmanzConfig['balanza_numero']);
 balmanzDefinirConstante('BALMANZ_MODO_VENTA_PREDETERMINADO', $balmanzConfig['modo_venta_predeterminado']);
 balmanzDefinirConstante('BALMANZ_MODO_INTERFAZ', $balmanzConfig['modo_interfaz']);
-balmanzDefinirConstante('BALMANZ_PESO_MANUAL_MODO', balmanzPesoManualModoDesdeConfig($balmanzConfig));
 balmanzDefinirConstante('BALMANZ_PESO_MANUAL_DEFAULT', (int)($balmanzConfig['peso_manual_default'] ?? 0));
-balmanzDefinirConstante('BALMANZ_CLAVE_SUPERVISOR_INGRESO', (string)($balmanzConfig['clave_supervisor_ingreso'] ?? '1234'));
 balmanzDefinirConstante('BALMANZ_TIPO', $balmanzConfig['balanza_tipo']);
 balmanzDefinirConstante('BALMANZ_PUERTO', $balmanzConfig['balanza_puerto']);
-balmanzDefinirConstante('BALMANZ_PUERTO_SECUNDARIO', $balmanzConfig['balanza_puerto_secundario'] ?? '');
-balmanzDefinirConstante('BALMANZ_BALANZA_2_HABILITADA', (int)($balmanzConfig['balanza_2_habilitada'] ?? 0));
+$puertoSecundario = trim((string)($balmanzConfig['balanza_puerto_secundario'] ?? ''));
+balmanzDefinirConstante('BALMANZ_PUERTO_SECUNDARIO', $puertoSecundario);
+balmanzDefinirConstante('BALMANZ_BALANZA_2_HABILITADA', $puertoSecundario !== '' ? 1 : 0);
+balmanzDefinirConstante('BALMANZ_BAUDRATE_SECUNDARIO', (int)($balmanzConfig['balanza_baudrate_secundario'] ?? 9600));
+balmanzDefinirConstante('BALMANZ_DATA_BITS_B2', (int)($balmanzConfig['balanza_data_bits_b2'] ?? 8));
+balmanzDefinirConstante('BALMANZ_PARITY_B2', (string)($balmanzConfig['balanza_parity_b2'] ?? 'none'));
+balmanzDefinirConstante('BALMANZ_STOP_BITS_B2', (string)($balmanzConfig['balanza_stop_bits_b2'] ?? '1'));
+balmanzDefinirConstante('BALMANZ_PROTOCOLO_B2', (string)($balmanzConfig['balanza_protocolo_b2'] ?? 'SYSTEL_NEXA'));
+balmanzDefinirConstante('BALMANZ_PESO_DIVISOR_B2', (string)($balmanzConfig['balanza_peso_divisor_b2'] ?? '10'));
 balmanzDefinirConstante('BALMANZ_BAUDRATE', $balmanzConfig['balanza_baudrate']);
 balmanzDefinirConstante('BALMANZ_PROTOCOLO', $balmanzConfig['balanza_protocolo']);
 balmanzDefinirConstante('BALMANZ_PESO_CACHE_TTL_MS', $balmanzConfig['peso_cache_ttl_ms']);
@@ -560,27 +612,83 @@ balmanzDefinirConstante('BALMANZ_DISPLAY_MS_PRODUCTO', (int)($balmanzConfig['dis
 balmanzDefinirConstante('BALMANZ_DISPLAY_MS_CIERRE', (int)($balmanzConfig['display_ms_cierre'] ?? 2800));
 balmanzDefinirConstante('BALMANZ_DISPLAY_TV_ID', (string)($balmanzConfig['display_tv_id'] ?? 'tvsecundaria'));
 balmanzDefinirConstante('BALMANZ_PRINTER_TICKET', (string)($balmanzConfig['printer_ticket_nombre'] ?? ''));
-balmanzDefinirConstante('BALMANZ_PRINTER_TICKET_ANCHO', (int)($balmanzConfig['printer_ticket_ancho'] ?? 80));
+balmanzDefinirConstante('BALMANZ_PRINTER_TICKET_ANCHO', (string)($balmanzConfig['printer_ticket_ancho'] ?? '58'));
+balmanzDefinirConstante('BALMANZ_PRINTER_TICKET_MARGEN', (int)($balmanzConfig['printer_ticket_margen'] ?? 14));
+balmanzDefinirConstante('BALMANZ_PRINTER_TICKET_CORTAR', (int)($balmanzConfig['printer_ticket_cortar'] ?? 1));
+
+function balmanzEsModoPreparacionPedidos(): bool
+{
+    $pcId = defined('PC_ID') ? strtolower(trim((string)PC_ID)) : '';
+    if ($pcId === 'pedidos1' || $pcId === 'cocina' || $pcId === 'preparacion') {
+        return true;
+    }
+    if (isset($_SESSION['balmanz_modo_preparacion'])) {
+        return (bool)$_SESSION['balmanz_modo_preparacion'];
+    }
+    return false;
+}
 
 function balmanzEsAccesoDirecto(): bool
 {
     $script = $_SERVER['SCRIPT_FILENAME'] ?? '';
-    return $script !== '' && realpath($script) === __FILE__;
+    if ($script === '') {
+        return false;
+    }
+    $norm1 = strtolower(str_replace('\\', '/', realpath($script) ?: $script));
+    $norm2 = strtolower(str_replace('\\', '/', realpath(__FILE__) ?: __FILE__));
+    if ($norm1 === $norm2) {
+        return true;
+    }
+    return basename($norm1) === basename($norm2) && basename($norm1) === 'config_servidor.php';
 }
 
 if (balmanzEsAccesoDirecto()) {
     $mensaje = '';
     $tipoMensaje = 'ok';
+    $isAjax = (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest')
+        || (isset($_GET['ajax']) && $_GET['ajax'] == '1')
+        || (isset($_SERVER['HTTP_ACCEPT']) && strpos($_SERVER['HTTP_ACCEPT'], 'application/json') !== false)
+        || (isset($_SERVER['CONTENT_TYPE']) && strpos($_SERVER['CONTENT_TYPE'], 'application/json') !== false);
 
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+        $inputData = $_POST;
+        if (empty($inputData)) {
+            $rawBody = file_get_contents('php://input');
+            if (!empty($rawBody)) {
+                $jsonBody = json_decode($rawBody, true);
+                if (is_array($jsonBody)) {
+                    $inputData = $jsonBody;
+                }
+            }
+        }
+
         try {
-            $balmanzConfig = balmanzGuardarConfig($_POST);
-            $mensaje = 'Configuracion guardada correctamente.';
+            $balmanzConfig = balmanzGuardarConfig($inputData);
+            if ($isAjax) {
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode([
+                    'success' => true,
+                    'message' => 'Configuración guardada correctamente.',
+                    'config' => $balmanzConfig
+                ], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+            $mensaje = 'Configuración guardada correctamente.';
+            $tipoMensaje = 'ok';
         } catch (Throwable $e) {
+            if ($isAjax) {
+                http_response_code(500);
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode([
+                    'success' => false,
+                    'error' => $e->getMessage()
+                ], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
             http_response_code(500);
             $mensaje = $e->getMessage();
             $tipoMensaje = 'error';
-            $balmanzConfig = balmanzNormalizarConfig($_POST);
+            $balmanzConfig = balmanzNormalizarConfig($inputData);
         }
     }
 
@@ -759,8 +867,10 @@ if (balmanzEsAccesoDirecto()) {
             cursor: pointer;
             background: linear-gradient(135deg, var(--brand-start) 0%, var(--brand-end) 100%);
             box-shadow: 0 18px 30px rgba(0, 0, 0, 0.28);
+            transition: all 0.2s ease;
         }
-        .btn:hover { filter: brightness(1.03); }
+        .btn:hover { filter: brightness(1.05); transform: translateY(-1px); }
+        .btn:disabled { opacity: 0.6; cursor: not-allowed; }
         .btn-secundario {
             border: 1px solid rgba(201, 162, 39, 0.28);
             border-radius: 999px;
@@ -770,7 +880,9 @@ if (balmanzEsAccesoDirecto()) {
             color: #f4ead0;
             cursor: pointer;
             background: #151515;
+            transition: all 0.2s ease;
         }
+        .btn-secundario:hover { filter: brightness(1.1); transform: translateY(-1px); }
         .stack {
             display: grid;
             gap: 14px;
@@ -810,44 +922,6 @@ if (balmanzEsAccesoDirecto()) {
             color: #c5b58a;
             line-height: 1.5;
         }
-        .clave-touch-wrap {
-            display: flex;
-            flex-direction: column;
-            gap: 10px;
-            padding: 14px;
-            border: 1px solid var(--line);
-            border-radius: 16px;
-            background: rgba(0, 0, 0, 0.18);
-        }
-        .clave-touch-display {
-            font-size: 30px;
-            font-weight: 900;
-            text-align: center;
-            padding: 12px;
-            border-radius: 12px;
-            border: 1px solid var(--line);
-            background: #0f0f0f;
-            letter-spacing: .22em;
-            min-height: 52px;
-        }
-        .clave-touch-grid {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 8px;
-        }
-        .clave-touch-key {
-            min-height: 52px;
-            border: 1px solid var(--line);
-            border-radius: 12px;
-            background: linear-gradient(180deg, #2a2a2a 0%, #191919 100%);
-            color: #f6edd1;
-            font-size: 22px;
-            font-weight: 800;
-            cursor: pointer;
-            touch-action: manipulation;
-        }
-        .clave-touch-key.danger { background: #3a1e1e; color: #ffb4b4; }
-        .clave-touch-key.alt { background: #243142; }
         .debug-wrap {
             margin-top: 20px;
             border-top: 1px dashed rgba(201, 162, 39, 0.25);
@@ -925,30 +999,33 @@ if (balmanzEsAccesoDirecto()) {
         <div class="grid">
             <section class="card">
                 <h2>Parametros activos</h2>
-                <?php if ($mensaje !== ''): ?>
-                    <div class="notice <?= $tipoMensaje === 'error' ? 'error' : 'ok' ?>"><?= htmlspecialchars($mensaje, ENT_QUOTES, 'UTF-8') ?></div>
-                <?php endif; ?>
-                <form method="post">
+                <div id="noticeBox" class="notice <?= $tipoMensaje === 'error' ? 'error' : 'ok' ?>" style="<?= $mensaje !== '' ? '' : 'display:none;' ?>">
+                    <?= htmlspecialchars($mensaje, ENT_QUOTES, 'UTF-8') ?>
+                </div>
+
+                <form method="post" id="formConfigServidor" onsubmit="guardarConfigForm(event)">
                     <div class="form-grid">
                         <div class="section-divider"><span class="line"></span><span class="title">Servidor</span><span class="line"></span></div>
                         <div class="field full">
                             <label for="servidor_url">URL del servidor</label>
-                            <input type="url" id="servidor_url" name="servidor_url" value="<?= htmlspecialchars($balmanzConfig['servidor_url'], ENT_QUOTES, 'UTF-8') ?>" placeholder="http://localhost/frigo5demayo/api_servidor.php" required>
+                            <input type="text" id="servidor_url" name="servidor_url" value="<?= htmlspecialchars($balmanzConfig['servidor_url'], ENT_QUOTES, 'UTF-8') ?>" placeholder="http://192.168.192.49/frigo5demayo/api_servidor.php" required>
                         </div>
                         <div class="field">
                             <label for="servidor_timeout">Timeout servidor</label>
                             <input type="number" id="servidor_timeout" name="servidor_timeout" value="<?= (int)$balmanzConfig['servidor_timeout'] ?>" min="1" step="1" required>
                         </div>
+                        <div class="field">
+                            <label for="pc_id">Nombre / ID de esta PC</label>
+                            <input type="text" id="pc_id" name="pc_id" value="<?= htmlspecialchars($balmanzConfig['pc_id'] ?? '', ENT_QUOTES, 'UTF-8') ?>" placeholder="pedidos1" required>
+                        </div>
 
                         <div class="section-divider"><span class="line"></span><span class="title">Caja</span><span class="line"></span></div>
                         <div class="field">
-                            <label for="modo_venta_predeterminado">Modo de venta / terminal</label>
+                            <label for="modo_venta_predeterminado">Modo de venta</label>
                             <select id="modo_venta_predeterminado" name="modo_venta_predeterminado">
-                                <option value="minorista" <?= ($balmanzConfig['modo_venta_predeterminado'] ?? 'minorista') === 'minorista' ? 'selected' : '' ?>>Caja — Minorista</option>
-                                <option value="mayorista" <?= ($balmanzConfig['modo_venta_predeterminado'] ?? 'minorista') === 'mayorista' ? 'selected' : '' ?>>Caja — Mayorista</option>
-                                <option value="preparacion_pedidos" <?= ($balmanzConfig['modo_venta_predeterminado'] ?? '') === 'preparacion_pedidos' ? 'selected' : '' ?>>Preparación de pedidos (cocina)</option>
+                                <option value="minorista" <?= ($balmanzConfig['modo_venta_predeterminado'] ?? 'minorista') === 'minorista' ? 'selected' : '' ?>>Minorista</option>
+                                <option value="mayorista" <?= ($balmanzConfig['modo_venta_predeterminado'] ?? 'minorista') === 'mayorista' ? 'selected' : '' ?>>Mayorista</option>
                             </select>
-                            <small class="muted">En cocina abre <code>cocina.php</code> al iniciar kiosco o <code>index.php</code>.</small>
                         </div>
                         <div class="field">
                             <label for="modo_interfaz">Modo interfaz caja</label>
@@ -957,40 +1034,18 @@ if (balmanzEsAccesoDirecto()) {
                                 <option value="neo" <?= ($balmanzConfig['modo_interfaz'] ?? 'teclado') === 'neo' ? 'selected' : '' ?>>Neo</option>
                             </select>
                         </div>
-                        <?php $pesoManualModoActual = balmanzPesoManualModoDesdeConfig($balmanzConfig); ?>
                         <div class="field">
-                            <label for="peso_manual_modo">Peso manual</label>
-                            <select id="peso_manual_modo" name="peso_manual_modo">
-                                <option value="deshabilitado" <?= $pesoManualModoActual === 'deshabilitado' ? 'selected' : '' ?>>Deshabilitado (solo balanza)</option>
-                                <option value="con_clave" <?= $pesoManualModoActual === 'con_clave' ? 'selected' : '' ?>>Con clave supervisor</option>
-                                <option value="siempre" <?= $pesoManualModoActual === 'siempre' ? 'selected' : '' ?>>Siempre habilitado</option>
+                            <label for="peso_manual_default">Peso manual por defecto</label>
+                            <select id="peso_manual_default" name="peso_manual_default">
+                                <option value="0" <?= ((int)($balmanzConfig['peso_manual_default'] ?? 0)) === 0 ? 'selected' : '' ?>>OFF</option>
+                                <option value="1" <?= ((int)($balmanzConfig['peso_manual_default'] ?? 0)) === 1 ? 'selected' : '' ?>>ON</option>
                             </select>
-                            <small class="muted">Igual que cambiar minorista/mayorista: con clave pide la clave de abajo.</small>
-                        </div>
-                        <div class="field full">
-                            <label for="clave_supervisor_ingreso">Clave supervisor (numérica)</label>
-                            <input type="hidden" id="clave_supervisor_ingreso" name="clave_supervisor_ingreso" value="<?= htmlspecialchars((string)($balmanzConfig['clave_supervisor_ingreso'] ?? '1234'), ENT_QUOTES, 'UTF-8') ?>">
-                            <div class="clave-touch-wrap">
-                                <div class="clave-touch-display" id="claveSupervisorDisplay" aria-live="polite">••••</div>
-                                <div class="clave-touch-grid" id="claveSupervisorPad">
-                                    <button type="button" class="clave-touch-key" data-k="7">7</button>
-                                    <button type="button" class="clave-touch-key" data-k="8">8</button>
-                                    <button type="button" class="clave-touch-key" data-k="9">9</button>
-                                    <button type="button" class="clave-touch-key" data-k="4">4</button>
-                                    <button type="button" class="clave-touch-key" data-k="5">5</button>
-                                    <button type="button" class="clave-touch-key" data-k="6">6</button>
-                                    <button type="button" class="clave-touch-key" data-k="1">1</button>
-                                    <button type="button" class="clave-touch-key" data-k="2">2</button>
-                                    <button type="button" class="clave-touch-key" data-k="3">3</button>
-                                    <button type="button" class="clave-touch-key alt" data-k="clear">C</button>
-                                    <button type="button" class="clave-touch-key" data-k="0">0</button>
-                                    <button type="button" class="clave-touch-key danger" data-k="back">⌫</button>
-                                </div>
-                            </div>
-                            <small class="muted">Solo números. Usada para peso manual, cambio minorista/mayorista e ingreso de stock.</small>
                         </div>
 
                         <div class="section-divider"><span class="line"></span><span class="title">Balanza</span><span class="line"></span></div>
+                        <div class="field full" style="margin-bottom:12px;">
+                            <a href="diagnostico_balanza.php" style="display:inline-flex;align-items:center;gap:8px;padding:10px 18px;background:#0284c7;color:#fff;text-decoration:none;font-weight:800;border-radius:8px;font-size:14px;box-shadow:0 2px 4px rgba(0,0,0,0.2);">⚖️ Abrir Panel de Diagnóstico y Escáner Serial de Balanzas</a>
+                        </div>
                         <div class="field">
                             <label for="balanza_tipo">Tipo de balanza</label>
                             <select id="balanza_tipo" name="balanza_tipo">
@@ -1008,13 +1063,6 @@ if (balmanzEsAccesoDirecto()) {
                             <input type="text" id="balanza_puerto_secundario" name="balanza_puerto_secundario" value="<?= htmlspecialchars($balmanzConfig['balanza_puerto_secundario'] ?? '', ENT_QUOTES, 'UTF-8') ?>" placeholder="COM5">
                         </div>
                         <div class="field">
-                            <label for="balanza_2_habilitada">Balanza 2 habilitada</label>
-                            <select id="balanza_2_habilitada" name="balanza_2_habilitada">
-                                <option value="1" <?= ((int)($balmanzConfig['balanza_2_habilitada'] ?? 0)) === 1 ? 'selected' : '' ?>>ON</option>
-                                <option value="0" <?= ((int)($balmanzConfig['balanza_2_habilitada'] ?? 0)) === 0 ? 'selected' : '' ?>>OFF</option>
-                            </select>
-                        </div>
-                        <div class="field">
                             <label for="balanza_baudrate">Baudios</label>
                             <input type="number" id="balanza_baudrate" name="balanza_baudrate" value="<?= (int)$balmanzConfig['balanza_baudrate'] ?>" min="1200" step="1" required>
                         </div>
@@ -1026,20 +1074,75 @@ if (balmanzEsAccesoDirecto()) {
                         <div class="section-divider"><span class="line"></span><span class="title">Performance</span><span class="line"></span></div>
                         <div class="field">
                             <label for="peso_cache_ttl_ms">Cache peso (ms)</label>
-                            <input type="number" id="peso_cache_ttl_ms" name="peso_cache_ttl_ms" value="<?= (int)$balmanzConfig['peso_cache_ttl_ms'] ?>" min="0" step="100" required>
+                            <input type="number" id="peso_cache_ttl_ms" name="peso_cache_ttl_ms" value="<?= (int)$balmanzConfig['peso_cache_ttl_ms'] ?>" min="0" step="1" required>
                         </div>
 
-                        <div class="section-divider"><span class="line"></span><span class="title">Impresora ticket (local USB)</span><span class="line"></span></div>
+                        <div class="section-divider"><span class="line"></span><span class="title">Impresora ticket (local USB / ESC-POS)</span><span class="line"></span></div>
+                        <?php
+                        $impresorasDetectadas = balmanzListarImpresorasWindows();
+                        $printerActual = trim((string)($balmanzConfig['printer_ticket_nombre'] ?? ''));
+                        $anchoActual = (string)($balmanzConfig['printer_ticket_ancho'] ?? '58');
+                        $margenActual = (int)($balmanzConfig['printer_ticket_margen'] ?? 14);
+                        $cortarActual = (int)($balmanzConfig['printer_ticket_cortar'] ?? 1);
+                        ?>
                         <div class="field">
-                            <label for="printer_ticket_nombre">Nombre windows de la impresora</label>
-                            <input type="text" id="printer_ticket_nombre" name="printer_ticket_nombre" value="<?= htmlspecialchars($balmanzConfig['printer_ticket_nombre'] ?? '', ENT_QUOTES, 'UTF-8') ?>" placeholder="POS-58 (dejar vacío para impresora predeterminada)">
+                            <label for="printer_ticket_select">Elegir impresora instalada en Windows</label>
+                            <select id="printer_ticket_select" onchange="seleccionarImpresoraDetectada(this.value)">
+                                <option value="" <?= $printerActual === '' ? 'selected' : '' ?>>-- Deshabilitada (No imprimir) --</option>
+                                <?php foreach ($impresorasDetectadas as $p): ?>
+                                    <?php
+                                    $pName = trim((string)($p['Name'] ?? ''));
+                                    if ($pName === '') continue;
+                                    $isDef = !empty($p['Default']);
+                                    $isSel = strcasecmp($printerActual, $pName) === 0;
+                                    ?>
+                                    <option value="<?= htmlspecialchars($pName, ENT_QUOTES, 'UTF-8') ?>" <?= $isSel ? 'selected' : '' ?>>
+                                        <?= htmlspecialchars($pName, ENT_QUOTES, 'UTF-8') ?><?= $isDef ? ' ⭐ (Predeterminada Windows)' : '' ?>
+                                    </option>
+                                <?php endforeach; ?>
+                                <option value="__manual__" <?= ($printerActual !== '' && !in_array(strtolower($printerActual), array_map('strtolower', array_column($impresorasDetectadas, 'Name')), true)) ? 'selected' : '' ?>>-- Otra / Escribir nombre manual --</option>
+                            </select>
                         </div>
                         <div class="field">
-                            <label for="printer_ticket_ancho">Ancho de papel térmico</label>
+                            <label for="printer_ticket_nombre">Nombre exacto Windows de la impresora</label>
+                            <input type="text" id="printer_ticket_nombre" name="printer_ticket_nombre" list="lista_impresoras_sugeridas" value="<?= htmlspecialchars($printerActual, ENT_QUOTES, 'UTF-8') ?>" placeholder="Ej: POS-58 (vacío para desactivar)">
+                            <datalist id="lista_impresoras_sugeridas">
+                                <?php foreach ($impresorasDetectadas as $p): ?>
+                                    <option value="<?= htmlspecialchars($p['Name'] ?? '', ENT_QUOTES, 'UTF-8') ?>"></option>
+                                <?php endforeach; ?>
+                            </datalist>
+                        </div>
+                        <div class="field">
+                            <label for="printer_ticket_ancho">Formato / Ancho de papel</label>
                             <select id="printer_ticket_ancho" name="printer_ticket_ancho">
-                                <option value="58" <?= (int)($balmanzConfig['printer_ticket_ancho'] ?? 80) === 58 ? 'selected' : '' ?>>58 mm (32 caracteres)</option>
-                                <option value="80" <?= (int)($balmanzConfig['printer_ticket_ancho'] ?? 80) === 80 ? 'selected' : '' ?>>80 mm (48 caracteres)</option>
+                                <option value="58" <?= $anchoActual === '58' ? 'selected' : '' ?>>58 mm (32 columnas - Impresoras chicas / POS-58)</option>
+                                <option value="80" <?= $anchoActual === '80' ? 'selected' : '' ?>>80 mm (42-48 columnas - Impresoras estándar / POS-80)</option>
                             </select>
+                        </div>
+                        <div class="field">
+                            <label for="printer_ticket_margen">Margen izquierdo / Desplazamiento</label>
+                            <select id="printer_ticket_margen" name="printer_ticket_margen">
+                                <option value="0" <?= $margenActual === 0 ? 'selected' : '' ?>>0 espacios (Sin margen)</option>
+                                <option value="4" <?= $margenActual === 4 ? 'selected' : '' ?>>4 espacios</option>
+                                <option value="8" <?= $margenActual === 8 ? 'selected' : '' ?>>8 espacios</option>
+                                <option value="10" <?= $margenActual === 10 ? 'selected' : '' ?>>10 espacios</option>
+                                <option value="12" <?= $margenActual === 12 ? 'selected' : '' ?>>12 espacios</option>
+                                <option value="14" <?= $margenActual === 14 ? 'selected' : '' ?>>14 espacios (⭐ Recomendado)</option>
+                                <option value="16" <?= $margenActual === 16 ? 'selected' : '' ?>>16 espacios (⭐ Si 14 aún roza a la izquierda)</option>
+                                <option value="18" <?= $margenActual === 18 ? 'selected' : '' ?>>18 espacios</option>
+                                <option value="20" <?= $margenActual === 20 ? 'selected' : '' ?>>20 espacios</option>
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label for="printer_ticket_cortar">Corte automático de papel (Autocut)</label>
+                            <select id="printer_ticket_cortar" name="printer_ticket_cortar">
+                                <option value="1" <?= $cortarActual === 1 ? 'selected' : '' ?>>SI (Enviar comando de corte ESC/POS)</option>
+                                <option value="0" <?= $cortarActual === 0 ? 'selected' : '' ?>>NO (Sin guillotina / corte manual)</option>
+                            </select>
+                        </div>
+                        <div class="field full" style="display:flex;align-items:center;gap:12px;margin-top:6px;flex-wrap:wrap;">
+                            <button type="button" class="btn-secundario" style="background:#1e3a8a;border-color:#3b82f6;color:#fff;cursor:pointer;padding:8px 16px;font-weight:800;" onclick="probarImpresionTicketConfig()">🖨 Probar impresión de ticket (Test)</button>
+                            <span id="test_impresion_resultado" style="font-size:13px;font-weight:700;"></span>
                         </div>
                         <div class="section-divider"><span class="line"></span><span class="title">Display 8 chars (COM)</span><span class="line"></span></div>
                         <div class="field">
@@ -1087,11 +1190,11 @@ if (balmanzEsAccesoDirecto()) {
                         </div>
                         <div class="field">
                             <label for="display_ms_producto">Display · Tiempo producto (ms)</label>
-                            <input type="number" id="display_ms_producto" name="display_ms_producto" value="<?= (int)($balmanzConfig['display_ms_producto'] ?? 1400) ?>" min="200" max="10000" step="100" required>
+                            <input type="number" id="display_ms_producto" name="display_ms_producto" value="<?= (int)($balmanzConfig['display_ms_producto'] ?? 1400) ?>" min="200" max="10000" step="1" required>
                         </div>
                         <div class="field">
                             <label for="display_ms_cierre">Display · Tiempo cierre (ms)</label>
-                            <input type="number" id="display_ms_cierre" name="display_ms_cierre" value="<?= (int)($balmanzConfig['display_ms_cierre'] ?? 2800) ?>" min="300" max="15000" step="100" required>
+                            <input type="number" id="display_ms_cierre" name="display_ms_cierre" value="<?= (int)($balmanzConfig['display_ms_cierre'] ?? 2800) ?>" min="300" max="15000" step="1" required>
                         </div>
                         <div class="field full">
                             <label for="display_texto_bienvenida">Display · Texto bienvenida</label>
@@ -1101,7 +1204,7 @@ if (balmanzEsAccesoDirecto()) {
                         <div class="section-divider"><span class="line"></span><span class="title">Display cliente (TV ofertas)</span><span class="line"></span></div>
                         <div class="field">
                             <label for="display_tv_id">Display cliente · TV ID ofertas</label>
-                            <input type="text" id="display_tv_id" name="display_tv_id" value="<?= htmlspecialchars((string)($balmanzConfig['display_tv_id'] ?? 'tvsecundaria'), ENT_QUOTES, 'UTF-8') ?>" maxlength="60" placeholder="tvsecundaria" pattern="[a-zA-Z0-9_-]{1,60}">
+                            <input type="text" id="display_tv_id" name="display_tv_id" value="<?= htmlspecialchars((string)($balmanzConfig['display_tv_id'] ?? 'tvsecundaria'), ENT_QUOTES, 'UTF-8') ?>" maxlength="60" placeholder="tvsecundaria">
                         </div>
                         <div class="field">
                             <label for="display_texto_gracias">Display · Texto gracias</label>
@@ -1129,7 +1232,7 @@ if (balmanzEsAccesoDirecto()) {
 
                     <div class="actions">
                         <div class="meta">Se guarda en <?= htmlspecialchars(basename(BALMANZ_CONFIG_FILE), ENT_QUOTES, 'UTF-8') ?> y luego toda la app usa esos valores.</div>
-                        <button class="btn" type="submit">Guardar configuracion</button>
+                        <button class="btn" id="btnGuardarConfig" type="submit">Guardar configuracion</button>
                     </div>
                 </form>
 
@@ -1150,7 +1253,7 @@ if (balmanzEsAccesoDirecto()) {
                         </div>
                         <div class="field">
                             <label for="debug_timeout_ms">Timeout (ms)</label>
-                            <input type="number" id="debug_timeout_ms" value="1200" min="100" max="5000" step="100">
+                            <input type="number" id="debug_timeout_ms" value="1200" min="100" max="5000" step="1">
                         </div>
                     </div>
                     <div class="field full">
@@ -1168,51 +1271,39 @@ if (balmanzEsAccesoDirecto()) {
             <aside class="stack">
                 <section class="card stat">
                     <small>PC</small>
-                    <strong><?= htmlspecialchars(PC_ID, ENT_QUOTES, 'UTF-8') ?></strong>
+                    <strong id="statPcId"><?= htmlspecialchars(PC_ID, ENT_QUOTES, 'UTF-8') ?></strong>
                 </section>
                 <section class="card stat">
                     <small>Balanza activa</small>
-                    <strong>#<?= (int)BALMANZ_BALANZA_NUMERO ?></strong>
+                    <strong id="statBalanzaNumero">#<?= (int)BALMANZ_BALANZA_NUMERO ?></strong>
                 </section>
                 <section class="card stat">
                     <small>Modelo activo</small>
-                    <strong><?= htmlspecialchars($tipos[$balmanzConfig['balanza_tipo']]['label'] ?? $balmanzConfig['balanza_tipo'], ENT_QUOTES, 'UTF-8') ?></strong>
-                </section>
-                <section class="card stat">
-                    <small>Balanza 2</small>
-                    <strong><?= ((int)BALMANZ_BALANZA_2_HABILITADA) === 1 ? 'ON' : 'OFF' ?> · <?= htmlspecialchars((string)BALMANZ_PUERTO_SECUNDARIO, ENT_QUOTES, 'UTF-8') ?: '-' ?></strong>
+                    <strong id="statBalanzaModelo"><?= htmlspecialchars($tipos[$balmanzConfig['balanza_tipo']]['label'] ?? $balmanzConfig['balanza_tipo'], ENT_QUOTES, 'UTF-8') ?></strong>
                 </section>
                 <section class="card stat">
                     <small>Protocolo resuelto</small>
-                    <strong><?= htmlspecialchars(BALMANZ_PROTOCOLO, ENT_QUOTES, 'UTF-8') ?></strong>
+                    <strong id="statBalanzaProtocolo"><?= htmlspecialchars(BALMANZ_PROTOCOLO, ENT_QUOTES, 'UTF-8') ?></strong>
                 </section>
                 <section class="card stat">
-                    <small>Modo de venta / terminal</small>
-                    <strong><?= htmlspecialchars(strtoupper(str_replace('_', ' ', BALMANZ_MODO_VENTA_PREDETERMINADO)), ENT_QUOTES, 'UTF-8') ?></strong>
+                    <small>Modo de venta activo</small>
+                    <strong id="statModoVenta"><?= htmlspecialchars(strtoupper(BALMANZ_MODO_VENTA_PREDETERMINADO), ENT_QUOTES, 'UTF-8') ?></strong>
                 </section>
                 <section class="card stat">
                     <small>Modo interfaz caja</small>
-                    <strong><?= htmlspecialchars(strtoupper(BALMANZ_MODO_INTERFAZ), ENT_QUOTES, 'UTF-8') ?></strong>
+                    <strong id="statModoInterfaz"><?= htmlspecialchars(strtoupper(BALMANZ_MODO_INTERFAZ), ENT_QUOTES, 'UTF-8') ?></strong>
                 </section>
                 <section class="card stat">
-                    <small>Peso manual</small>
-                    <strong><?= htmlspecialchars(strtoupper(str_replace('_', ' ', BALMANZ_PESO_MANUAL_MODO)), ENT_QUOTES, 'UTF-8') ?></strong>
-                </section>
-                <section class="card stat">
-                    <small>Clave supervisor</small>
-                    <strong><?= BALMANZ_CLAVE_SUPERVISOR_INGRESO !== '' ? 'Configurada' : 'Sin clave' ?></strong>
-                </section>
-                <section class="card stat">
-                    <small>Impresora ticket</small>
-                    <strong><?= htmlspecialchars((string)(BALMANZ_PRINTER_TICKET !== '' ? BALMANZ_PRINTER_TICKET : 'Predeterminada'), ENT_QUOTES, 'UTF-8') ?> · <?= (int)BALMANZ_PRINTER_TICKET_ANCHO ?> mm</strong>
+                    <small>Peso manual por defecto</small>
+                    <strong id="statPesoManual"><?= ((int)BALMANZ_PESO_MANUAL_DEFAULT) === 1 ? 'ON' : 'OFF' ?></strong>
                 </section>
                 <section class="card stat">
                     <small>Display 8 chars</small>
-                    <strong><?= ((int)BALMANZ_DISPLAY_HABILITADO) === 1 ? 'ON' : 'OFF' ?> · <?= htmlspecialchars((string)BALMANZ_DISPLAY_PUERTO, ENT_QUOTES, 'UTF-8') ?> · <?= (int)BALMANZ_DISPLAY_BAUD ?></strong>
+                    <strong id="statDisplay"><?= ((int)BALMANZ_DISPLAY_HABILITADO) === 1 ? 'ON' : 'OFF' ?> · <?= htmlspecialchars((string)BALMANZ_DISPLAY_PUERTO, ENT_QUOTES, 'UTF-8') ?> · <?= (int)BALMANZ_DISPLAY_BAUD ?></strong>
                 </section>
                 <section class="card stat">
                     <small>Atajos minorista / mayorista</small>
-                    <strong><?= (int)count((array)($balmanzConfig['productos_acceso_directo_minorista'] ?? $balmanzConfig['productos_acceso_directo'] ?? [])) ?> / <?= (int)count((array)($balmanzConfig['productos_acceso_directo_mayorista'] ?? $balmanzConfig['productos_acceso_directo'] ?? [])) ?></strong>
+                    <strong id="statAtajos"><?= (int)count((array)($balmanzConfig['productos_acceso_directo_minorista'] ?? $balmanzConfig['productos_acceso_directo'] ?? [])) ?> / <?= (int)count((array)($balmanzConfig['productos_acceso_directo_mayorista'] ?? $balmanzConfig['productos_acceso_directo'] ?? [])) ?></strong>
                 </section>
                 <section class="card">
                     <div class="badge">Actualizaciones</div>
@@ -1226,7 +1317,7 @@ if (balmanzEsAccesoDirecto()) {
                 <section class="card">
                     <div class="badge">Estado actual</div>
                     <p class="muted" style="margin: 12px 0 0;">
-                        Hoy estan implementados <strong>Cuora Max</strong> y <strong>Systel Chroma</strong>. Los otros tipos siguen figurando solo como preparacion de configuracion.
+                        Modelos soportados: <strong>Cuora Max</strong>, <strong>Systel Nexa</strong>, <strong>Systel Chroma</strong>.
                     </p>
                 </section>
             </aside>
@@ -1234,40 +1325,6 @@ if (balmanzEsAccesoDirecto()) {
     </div>
     <script>
         var balmanzUpdaterToken = '';
-
-        (function initClaveSupervisorTouch() {
-            var hidden = document.getElementById('clave_supervisor_ingreso');
-            var display = document.getElementById('claveSupervisorDisplay');
-            var pad = document.getElementById('claveSupervisorPad');
-            if (!hidden || !display || !pad) return;
-
-            function maskClave(valor) {
-                var len = String(valor || '').length;
-                if (!len) return '—';
-                return Array(len + 1).join('•');
-            }
-
-            function renderClave() {
-                display.textContent = maskClave(hidden.value);
-            }
-
-            pad.addEventListener('click', function (ev) {
-                var btn = ev.target.closest('[data-k]');
-                if (!btn) return;
-                var key = String(btn.getAttribute('data-k') || '');
-                var valor = String(hidden.value || '');
-                if (key === 'back') {
-                    hidden.value = valor.slice(0, -1);
-                } else if (key === 'clear') {
-                    hidden.value = '';
-                } else if (/^\d$/.test(key) && valor.length < 12) {
-                    hidden.value = valor + key;
-                }
-                renderClave();
-            });
-
-            renderClave();
-        })();
 
         function mostrarAtajosModo(modo) {
             var esMayorista = modo === 'mayorista';
@@ -1280,6 +1337,92 @@ if (balmanzEsAccesoDirecto()) {
             if (grupoMayorista) grupoMayorista.classList.toggle('activo', esMayorista);
             if (btnMinorista) btnMinorista.classList.toggle('activo', !esMayorista);
             if (btnMayorista) btnMayorista.classList.toggle('activo', esMayorista);
+        }
+
+        async function guardarConfigForm(e) {
+            e.preventDefault();
+            var form = document.getElementById('formConfigServidor');
+            var btn = document.getElementById('btnGuardarConfig');
+            var noticeBox = document.getElementById('noticeBox');
+
+            var inputUrl = document.getElementById('servidor_url');
+            if (inputUrl && inputUrl.value.trim() !== '') {
+                var u = inputUrl.value.trim();
+                if (!/^https?:\/\//i.test(u)) {
+                    inputUrl.value = 'http://' + u;
+                }
+            }
+
+            var originalBtnText = btn ? btn.textContent : 'Guardar configuracion';
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = 'Guardando...';
+            }
+
+            var formData = new FormData(form);
+            try {
+                var res = await fetch('config_servidor.php?ajax=1', {
+                    method: 'POST',
+                    body: formData
+                });
+                var data = await res.json();
+                if (data && data.success) {
+                    if (noticeBox) {
+                        noticeBox.className = 'notice ok';
+                        noticeBox.textContent = data.message || 'Configuración guardada correctamente.';
+                        noticeBox.style.display = 'block';
+                        noticeBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }
+                    if (btn) {
+                        btn.textContent = '✓ Guardado!';
+                        setTimeout(function() {
+                            btn.disabled = false;
+                            btn.textContent = originalBtnText;
+                        }, 2000);
+                    }
+
+                    // Actualizar stats laterales en vivo
+                    if (data.config) {
+                        var cfg = data.config;
+                        var statPc = document.getElementById('statPcId');
+                        var statNum = document.getElementById('statBalanzaNumero');
+                        var statMod = document.getElementById('statBalanzaModelo');
+                        var statProt = document.getElementById('statBalanzaProtocolo');
+                        var statModo = document.getElementById('statModoVenta');
+                        var statInt = document.getElementById('statModoInterfaz');
+                        var statMan = document.getElementById('statPesoManual');
+                        var statDisp = document.getElementById('statDisplay');
+                        var statAtaj = document.getElementById('statAtajos');
+
+                        if (statPc) statPc.textContent = cfg.pc_id || '';
+                        if (statNum) statNum.textContent = '#' + (cfg.balanza_numero || '1');
+                        if (statMod) statMod.textContent = cfg.balanza_tipo || '';
+                        if (statProt) statProt.textContent = cfg.balanza_protocolo || '';
+                        if (statModo) statModo.textContent = String(cfg.modo_venta_predeterminado || '').toUpperCase();
+                        if (statInt) statInt.textContent = String(cfg.modo_interfaz || '').toUpperCase();
+                        if (statMan) statMan.textContent = cfg.peso_manual_default ? 'ON' : 'OFF';
+                        if (statDisp) statDisp.textContent = (cfg.display_habilitado ? 'ON' : 'OFF') + ' · ' + (cfg.display_puerto || '') + ' · ' + (cfg.display_baudrate || '');
+                        if (statAtaj) {
+                            var cantMin = (cfg.productos_acceso_directo_minorista || []).length;
+                            var cantMay = (cfg.productos_acceso_directo_mayorista || []).length;
+                            statAtaj.textContent = cantMin + ' / ' + cantMay;
+                        }
+                    }
+                } else {
+                    throw new Error((data && data.error) ? data.error : 'Error desconocido al guardar');
+                }
+            } catch (err) {
+                if (noticeBox) {
+                    noticeBox.className = 'notice error';
+                    noticeBox.textContent = 'Error al guardar: ' + (err.message || String(err));
+                    noticeBox.style.display = 'block';
+                    noticeBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+                if (btn) {
+                    btn.disabled = false;
+                    btn.textContent = originalBtnText;
+                }
+            }
         }
 
         function logUpdater(texto) {
@@ -1432,6 +1575,81 @@ if (balmanzEsAccesoDirecto()) {
             try {
                 document.execCommand('copy');
             } catch (e) {}
+        }
+
+        function seleccionarImpresoraDetectada(val) {
+            var input = document.getElementById('printer_ticket_nombre');
+            if (!input) return;
+            if (val === '__manual__') {
+                input.focus();
+                return;
+            }
+            input.value = val;
+            var anchoSelect = document.getElementById('printer_ticket_ancho');
+            if (anchoSelect) {
+                if (/58/i.test(val)) {
+                    anchoSelect.value = '58';
+                } else if (/80/i.test(val)) {
+                    anchoSelect.value = '80';
+                }
+            }
+        }
+
+        async function probarImpresionTicketConfig() {
+            var resultadoSpan = document.getElementById('test_impresion_resultado');
+            var printerInput = document.getElementById('printer_ticket_nombre');
+            var anchoSelect = document.getElementById('printer_ticket_ancho');
+            var margenSelect = document.getElementById('printer_ticket_margen');
+            var cortarSelect = document.getElementById('printer_ticket_cortar');
+
+            var printerNombre = (printerInput ? printerInput.value : '').trim();
+            var ancho = (anchoSelect ? anchoSelect.value : '58');
+            var margen = parseInt(margenSelect ? margenSelect.value : '3', 10);
+            var cortar = (cortarSelect ? (cortarSelect.value === '1') : true);
+
+            if (!printerNombre) {
+                if (resultadoSpan) {
+                    resultadoSpan.style.color = '#ef4444';
+                    resultadoSpan.textContent = '⚠️ Primero seleccioná o escribí el nombre de la impresora.';
+                }
+                return;
+            }
+
+            if (resultadoSpan) {
+                resultadoSpan.style.color = '#d4af37';
+                resultadoSpan.textContent = 'Enviando ticket de prueba a "' + printerNombre + '" (' + ancho + 'mm, margen: ' + margen + ' esp)...';
+            }
+
+            try {
+                var response = await fetch('api_caja.php?action=probar_impresora', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        printer_nombre: printerNombre,
+                        ancho: parseInt(ancho, 10),
+                        margen: margen,
+                        cortar: cortar
+                    })
+                });
+
+                var data = await response.json();
+                if (data && data.success) {
+                    if (resultadoSpan) {
+                        resultadoSpan.style.color = '#22c55e';
+                        resultadoSpan.textContent = '✓ Ticket de prueba enviado exitosamente a "' + printerNombre + '" (' + ancho + 'mm).';
+                    }
+                } else {
+                    if (resultadoSpan) {
+                        resultadoSpan.style.color = '#ef4444';
+                        resultadoSpan.textContent = '✗ Error: ' + ((data && data.error) ? data.error : 'Fallo de impresión');
+                    }
+                }
+            } catch (e) {
+                if (resultadoSpan) {
+                    resultadoSpan.style.color = '#ef4444';
+                    resultadoSpan.textContent = '✗ No se pudo comunicar con api_caja.php: ' + (e && e.message ? e.message : String(e));
+                }
+            }
         }
 
         cargarInfoUpdater();

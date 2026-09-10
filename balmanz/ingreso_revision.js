@@ -132,9 +132,18 @@
             // Items
             const tbody = document.getElementById('irItemsBody');
             tbody.innerHTML = items.map((item, idx) => {
-                const esKg = parseFloat(item.cantidad) !== Math.round(parseFloat(item.cantidad));
+                const unidad = (item.unidad || 'KG').toUpperCase().trim();
+                const esKg = (unidad === 'KG');
+                const pesoKg = parseFloat(item.peso_kg || 0);
                 const cls  = esKg ? 'ir-qty-kg' : 'ir-qty-un';
-                const cantFmt = esKg ? fmt3(item.cantidad) + ' KG' : Math.round(item.cantidad) + ' UN';
+                let cantFmt = '';
+                if (esKg) {
+                    cantFmt = fmt3(item.cantidad) + ' KG';
+                } else if (pesoKg > 0.005) {
+                    cantFmt = fmt3(item.cantidad) + ' UN (' + fmt3(pesoKg) + ' KG)';
+                } else {
+                    cantFmt = fmt3(item.cantidad) + ' ' + unidad;
+                }
                 const precio = item.precioCosto ? '$' + fmt2(item.precioCosto) : '—';
                 return `<tr>
                     <td>${idx+1}</td>

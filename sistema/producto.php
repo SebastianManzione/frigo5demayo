@@ -95,8 +95,9 @@ $consul=consultar($data, 'delete from producto_fraccionamiento where idProductoF
 
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['nombre'])&& isset($_POST['precio'])){
-
-
+    if (function_exists('asegurarColumnaPagoMerma')) {
+      asegurarColumnaPagoMerma();
+    }
     $idProducto=$_POST['idProducto'];
     $producto=getProducto($idProducto);
     if (($producto)== null) {
@@ -113,10 +114,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['nombre'])&& isset($_PO
 
     $precio=$_POST['precio'];
    
-    $stock=0;
-    if (isset($_POST['stock'])) {
-  $stock=$_POST['stock'];
-}
+    $stock = 0.0;
+    if (isset($_POST['stock']) && $_POST['stock'] !== '') {
+      $stock = round((float)$_POST['stock'], 3);
+    }
     $destacado=0;
 if (isset($_POST['destacado'])) {
   $destacado=$_POST['destacado'];
@@ -183,13 +184,28 @@ if (isset($_POST['alicuota_iva'])) {
 }
     $activo=0;
 
-setProductoDestacado($destacado, $idProducto);
+$cb = isset($_POST['cb']) ? trim((string)$_POST['cb']) : '';
+$pesoPorUnidad = isset($_POST['peso_por_unidad']) ? round(max(0, (float)$_POST['peso_por_unidad']), 3) : 0.0;
 
-$data=['nombre'=>$nombre, 'descripcionCorta'=>$descripcionCorta, 'descripcion'=>$descripcion, 'activo'=>$activo, 'precio'=>$precio, 'stock'=>$stock, 'stockPieza'=>$stockPieza, 'detalle'=>$_POST['detalle'], 'codProd'=>$_POST['codProd'], 'activo'=>$prodActivo,'idUnidad'=>$_POST['idUnidad'],'tienda'=>$tienda,'stockPieza'=>$stockPieza,'precio'=>$precio, 'precioAnterior'=>$_POST['precioAnterior'], 'precioMayorista'=>$precioMayorista, 'precioCosto'=>$precioCosto, 'diasConsumirPreferentemente'=>$_POST['diasConsumirPreferentemente'], 'diasVencimiento'=>$_POST['diasVencimiento'], 'unidadesMayorista1'=>$unidadesMayorista1, 'precioMayorista1'=>$precioMayorista1, 'unidadesMayorista2'=>$unidadesMayorista2, 'precioMayorista2'=>$precioMayorista2, 'unidadesMayorista3'=>$unidadesMayorista3, 'precioMayorista3'=>$precioMayorista3, 'precioOferta'=>$precioOferta, 'alicuota_iva'=>$alicuota_iva];
+if (function_exists('registrarCambioPrecio')) {
+  registrarCambioPrecio($idProducto, [
+    'precio'          => $precio,
+    'precioMayorista' => $precioMayorista,
+    'precioCosto'     => $precioCosto,
+    'precioOferta'    => $precioOferta,
+  ], 'Ficha de Producto (Formulario)');
+}
+
+$pagoMermaPeso = 0;
+if (isset($_POST['pago_merma_peso'])) {
+  $pagoMermaPeso = (int)$_POST['pago_merma_peso'];
+}
+
+$data=['nombre'=>$nombre, 'descripcionCorta'=>$descripcionCorta, 'descripcion'=>$descripcion, 'activo'=>$activo, 'precio'=>$precio, 'stock'=>$stock, 'stockPieza'=>$stockPieza, 'pago_merma_peso'=>$pagoMermaPeso, 'detalle'=>$_POST['detalle'], 'codProd'=>$_POST['codProd'], 'cb'=>$cb, 'peso_por_unidad'=>$pesoPorUnidad, 'activo'=>$prodActivo,'idUnidad'=>$_POST['idUnidad'],'tienda'=>$tienda,'stockPieza'=>$stockPieza,'precio'=>$precio, 'precioAnterior'=>$_POST['precioAnterior'], 'precioMayorista'=>$precioMayorista, 'precioCosto'=>$precioCosto, 'diasConsumirPreferentemente'=>$_POST['diasConsumirPreferentemente'], 'diasVencimiento'=>$_POST['diasVencimiento'], 'unidadesMayorista1'=>$unidadesMayorista1, 'precioMayorista1'=>$precioMayorista1, 'unidadesMayorista2'=>$unidadesMayorista2, 'precioMayorista2'=>$precioMayorista2, 'unidadesMayorista3'=>$unidadesMayorista3, 'precioMayorista3'=>$precioMayorista3, 'precioOferta'=>$precioOferta, 'alicuota_iva'=>$alicuota_iva];
 $resu=insertarOActualizar($data, 'productos', 'idProducto', $idProducto);
 
 
-    if ($resu) {
+    if ($resu !== false) {
         alertar("Producto actualizado con exito", "success");
     }
     $producto=getProducto($idProducto);
@@ -299,12 +315,12 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['idProducto'])){
             <label for="">Nombre producto </label>        
               <input class="form-control" type="text" name="nombre" value="<?=$producto['nombre'];?>">
             
-              <label for="">Detalle </label>
+             <label for="">Detalle </label>
                 <p> <input class="form-control" type="text" value="<?=$producto['detalle']?>" name="detalle"></p>
 
              <p> <input class="form-control" type="hidden" value="<?=$producto['descripcionCorta']?>" name="descripcionCorta"></p> 
 
-          
+           
                    <p>
            <?php 
    $checked="";
@@ -328,22 +344,81 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['idProducto'])){
          
   <input type="hidden" name="idProducto" value="<?=$producto['idProducto']?>">
 
-           <?php 
-   $checked="";
-             if ($producto['tienda']==1) {
-        $checked="checked";
-             } ?>
-             <label for="">Tienda</label>
-<input class="" type="checkbox" value="1" name="tienda" <?=$checked?>>
-          
-             <?php 
-   $checked="";
-             if ($producto['stockPieza']==1) {
-        $checked="checked";
-             } ?>
-             <label for="">Stock X Pieza</label>
-<input class="" type="checkbox" value="1" name="stockPieza" <?=$checked?>>
-             </p>
+            <?php 
+              $checkedTienda = ($producto['tienda']==1) ? "checked" : "";
+              $checkedPieza = ($producto['stockPieza']==1) ? "checked" : "";
+              $checkedMerma = (!empty($producto['pago_merma_peso']) && (int)$producto['pago_merma_peso']==1) ? "checked" : "";
+            ?>
+              <label for="">Tienda</label>
+              <input class="" type="checkbox" value="1" name="tienda" <?=$checkedTienda?>>
+           
+              <label for="" class="ml-3">Stock X Pieza</label>
+              <input class="" type="checkbox" value="1" name="stockPieza" <?=$checkedPieza?>>
+              </p>
+
+              <!-- Modo de pago por merma de peso y almacenamiento de stock -->
+              <div class="card card-outline card-danger mb-3 shadow-sm">
+                <div class="card-body p-3 bg-light d-flex align-items-center justify-content-between">
+                  <div>
+                    <h6 class="font-weight-bold text-dark mb-1">
+                      <i class="fas fa-balance-scale text-danger"></i> Modo de pago por merma de peso y almacenamiento de stock
+                    </h6>
+                    <small class="text-muted d-block">
+                      Al procesar lotes de ingreso en cajero: almacena en stock los <strong>Kg de Balanza</strong> (físicos reales) y liquida al proveedor los <strong>Kg Pago / Remito</strong> reconociendo la merma pactada.
+                    </small>
+                  </div>
+                  <div class="custom-control custom-switch ml-3" style="font-size:16px;">
+                    <input type="checkbox" class="custom-control-input" id="switchPagoMerma" name="pago_merma_peso" value="1" <?=$checkedMerma?>>
+                    <label class="custom-control-label font-weight-bold text-danger" for="switchPagoMerma">Activar</label>
+                  </div>
+                </div>
+              </div>
+
+             <!-- Identificación y Unidad de Medida -->
+             <div class="card card-outline card-primary mb-3 shadow-sm">
+               <div class="card-header py-2 bg-light">
+                 <h6 class="card-title font-weight-bold m-0 text-dark"><i class="fas fa-barcode text-primary"></i> Identificación y Unidad de Medida</h6>
+               </div>
+               <div class="card-body p-3" style="background:#fdfdfd;">
+                 <div class="row">
+                   <div class="col-md-6 mb-3">
+                     <label for="cb"><i class="fas fa-barcode"></i> / <i class="fas fa-qrcode"></i> Código de Barras / QR</label>
+                     <div class="input-group">
+                       <div class="input-group-prepend"><span class="input-group-text"><i class="fas fa-barcode"></i></span></div>
+                       <input type="text" name="cb" id="cb" class="form-control font-weight-bold" placeholder="Escanear o escribir CB/QR" value="<?= htmlspecialchars((string)($producto['cb'] ?? ''), ENT_QUOTES, 'UTF-8') ?>" autocomplete="off">
+                     </div>
+                     <small class="form-text text-muted">Para lectores de código de barras o QR.</small>
+                   </div>
+                   <div class="col-md-6 mb-3">
+                     <label for="codProd"><i class="fas fa-hashtag"></i> Código Balanza / PLU</label>
+                     <input type="number" name="codProd" id="codProd" class="form-control font-weight-bold" placeholder="Código de balanza" value="<?=$producto['codProd']?>">
+                     <small class="form-text text-muted">Código numérico para balanzas y puestos.</small>
+                   </div>
+                 </div>
+                 <div class="row">
+                   <div class="col-md-6 mb-2">
+                     <label for="idUnidad"><i class="fas fa-balance-scale"></i> Unidad de medida principal</label>
+                     <select name="idUnidad" id="idUnidad" class="form-control font-weight-bold">
+                       <?php 
+                       $unidades=get('unidades');
+                       foreach ($unidades as $key => $value) {
+                         $selected = ($value['idUnidad'] == $producto['idUnidad']) ? "selected" : "";
+                         echo '<option value="'.$value['idUnidad'].'" '.$selected.'>'.$value['nombre'].' ('.$value['simbolo'].')</option>';
+                       } ?>
+                     </select>
+                     <small class="form-text text-muted">Unidad de venta principal (Unidad o Kilogramo).</small>
+                   </div>
+                   <div class="col-md-6 mb-2">
+                     <label for="peso_por_unidad"><i class="fas fa-weight-hanging text-success"></i> Peso aprox. por unidad (KG)</label>
+                     <div class="input-group">
+                       <input type="number" step="0.001" min="0" name="peso_por_unidad" id="peso_por_unidad" class="form-control font-weight-bold text-success" value="<?= number_format((float)($producto['peso_por_unidad'] ?? 0), 3, '.', '') ?>" placeholder="0.000">
+                       <div class="input-group-append"><span class="input-group-text font-weight-bold bg-success text-white">KG / UN</span></div>
+                     </div>
+                     <small class="form-text text-muted">Si va por unidad: cuántos kg pesa 1 unidad (ej: 1 pollo = 2.2 kg, 1 caja = 20 kg).</small>
+                   </div>
+                 </div>
+               </div>
+             </div>>
 
 
              <div class="border rounded p-3 mb-3" style="background:#fcfcfc;">
@@ -434,41 +509,19 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['idProducto'])){
                <small class="form-text text-muted mb-2">Se guarda en el producto para facturación y cambios futuros. Por ahora no afecta el cálculo de precios.</small>
               </div>
              
-<div class="row">
-  <div class="col"><label>Cod Prod</label><input type="number" name="codProd" class="form-control" value="<?=$producto['codProd']?>"></div>
-
-</div>
-<div class="row">
-  <div class="col"><label>Unidad</label>
-  <select name="idUnidad" id="">
-  <?= 
- $unidades=get('unidades');
- foreach ($unidades as $key => $value) {
-  $selected="";
-  if ($value['idUnidad']==$producto['idUnidad']) {
-    $selected="selected";
-  }
-  echo '<option value="'.$value['idUnidad'].'" '.$selected.'>'.$value['nombre'].'</option>';
-?>
-
-<?php
- }  ?>
-
-  </select>
-
-</div>
-
-</div>
-
 
 <?php 
 if ($producto['stockPieza']!=1) {
   $stockPieza=1;
   ?>
   
- <div class="row">
-  <label>Stock</label>
-  <input class="form-control" type="number" name="stock" step="1" value="<?=$producto['stock']?>">
+ <div class="mb-3">
+  <label for="stock"><i class="fas fa-cubes"></i> Stock actual</label>
+  <div class="input-group">
+    <input class="form-control font-weight-bold" type="number" step="0.001" name="stock" id="stock" value="<?= number_format((float)($producto['stock'] ?? 0), 3, '.', '') ?>" placeholder="0.000">
+    <div class="input-group-append"><span class="input-group-text font-weight-bold">KG / UN</span></div>
+  </div>
+  <small class="form-text text-muted">Stock actual disponible. Admite números decimales para productos por KG y números negativos si se vende sin stock.</small>
 </div> 
   <?php
 }

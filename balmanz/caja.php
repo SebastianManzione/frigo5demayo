@@ -21,13 +21,13 @@ $balanzaNumeroBoot = (int)(defined('BALMANZ_BALANZA_NUMERO') ? BALMANZ_BALANZA_N
 if ($balanzaNumeroBoot < 1) {
     $balanzaNumeroBoot = 1;
 }
-$balanza2HabilitadaBoot = (int)(defined('BALMANZ_BALANZA_2_HABILITADA') ? BALMANZ_BALANZA_2_HABILITADA : 0) === 1;
-$balanzaSecundariaDisponibleBoot = $balanza2HabilitadaBoot && defined('BALMANZ_PUERTO_SECUNDARIO') && trim((string)BALMANZ_PUERTO_SECUNDARIO) !== '';
-$balanza2CacheBoot = $balanza2HabilitadaBoot && is_file(__DIR__ . '/tmp_peso_cache_b2.json');
+$balanzaSecundariaDisponibleBoot = defined('BALMANZ_PUERTO_SECUNDARIO') && trim((string)BALMANZ_PUERTO_SECUNDARIO) !== '';
+$balanza2HabilitadaBoot = ((int)(defined('BALMANZ_BALANZA_2_HABILITADA') ? BALMANZ_BALANZA_2_HABILITADA : 0) === 1) || $balanzaSecundariaDisponibleBoot;
+$balanza2CacheBoot = is_file(__DIR__ . '/tmp_peso_cache_b2.json');
 
 // Dual hardware (B1+B2) solo si está habilitada la balanza 2.
 // Si no, esta terminal usa únicamente su balanza_numero (ej. 3).
-if ($balanza2HabilitadaBoot && ($balanzaSecundariaDisponibleBoot || $balanza2CacheBoot)) {
+if ($balanza2HabilitadaBoot || $balanzaSecundariaDisponibleBoot || $balanza2CacheBoot) {
     $balanzasDisponiblesBoot = [1, 2];
     if ($balanzaNumeroBoot !== 1 && $balanzaNumeroBoot !== 2) {
         $balanzaNumeroBoot = 1;
@@ -152,8 +152,9 @@ $headerClassesBoot = 'header sin-vendedor';
                 <div class="vendedor-actual" id="vendedorActualInfo">Esperando vendedor</div>
                 <button type="button" class="btn-volver-vendedor" id="btnVolverVendedor" onclick="limpiarVendedorActivo()">← Vendedor</button>
                 <button type="button" class="modo-venta-badge" id="modoVentaBadge" title="Cambiar modo de venta (requiere clave admin)"><?= htmlspecialchars($modoBadgeBoot, ENT_QUOTES, 'UTF-8') ?></button>
-                    <button type="button" class="modo-venta-badge" style="cursor:pointer;background:rgba(30,58,138,0.30);border-color:rgba(99,159,255,0.35);" title="Ingresar mercadería (requiere clave admin)" onclick="irAIngresoStockDesdeNavbar()">📦 Ingreso stock</button>
-                    <button type="button" class="producto-touch-quick-btn" id="btnBuscarProductoTouch" onclick="abrirBuscadorProductoTouch()">Buscar producto</button>
+                <button type="button" class="modo-venta-badge" style="cursor:pointer;background:rgba(30,58,138,0.30);border-color:rgba(99,159,255,0.35);" title="Ingresar mercadería (requiere clave admin)" onclick="irAIngresoStockDesdeNavbar()">📦 Ingreso stock</button>
+                <button type="button" class="producto-touch-quick-btn" id="btnBuscarProductoTouch" onclick="abrirBuscadorProductoTouch()">Buscar producto</button>
+                <button type="button" class="btn-apagar-pc-header" id="btnApagarPcHeader" onclick="solicitarApagadoPc()" title="Apagar la PC (requiere clave admin)">🔌 Apagar PC</button>
                 <div class="header-clock" id="headerClock">--/--/---- --:--:--</div>
             </div>
         </div>
@@ -175,9 +176,6 @@ $headerClassesBoot = 'header sin-vendedor';
                 <div class="neo-espera-left-head">Seleccioná vendedor</div>
                 <div class="neo-espera-left-sub">Modo Neo activo · toque para abrir caja</div>
                 <div class="neo-espera-left-grid" id="neoEsperaVendedoresGrid"></div>
-                <div style="display:flex;justify-content:flex-end;margin:8px 0 10px;">
-                    <button type="button" onclick="solicitarApagadoPc()" style="border:1px solid #7f1d1d;background:#3f1d1d;color:#fecaca;border-radius:8px;padding:7px 12px;font-size:12px;font-weight:700;cursor:pointer;">Apagar PC</button>
-                </div>
                 <div class="neo-atajos-espera" id="neoAtajosEspera">
                     <div class="neo-atajos-espera-titulo">⌨️ Atajos disponibles</div>
                     <div class="neo-atajo-row">

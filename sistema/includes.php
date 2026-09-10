@@ -249,10 +249,21 @@ require($_GLOBALS['path']."/sistema/inc/header.php");
 	}
 		$marcas=getMarcas();
 
+if (!function_exists('fmtSaldoClientePantalla')) {
+    function fmtSaldoClientePantalla($saldo): string
+    {
+        $n = round((float)$saldo, 2);
+        if ($n < -0.009) {
+            return '-$' . number_format(abs($n), 2, ',', '.');
+        }
+        return '$' . number_format(abs($n), 2, ',', '.');
+    }
+}
+
 if (!function_exists('fmtSaldoProveedorPantalla')) {
     /**
-     * Nos deben (positivo): $X sin signo.
-     * Le debemos (negativo): -$X.
+     * Deuda / le debemos (negativo): -$X, se pinta en rojo.
+     * Nos deben / a favor (positivo): $X, se pinta en verde.
      */
     function fmtSaldoProveedorPantalla($saldo): string
     {
@@ -261,6 +272,36 @@ if (!function_exists('fmtSaldoProveedorPantalla')) {
             return '-$' . number_format(abs($n), 2, ',', '.');
         }
         return '$' . number_format(abs($n), 2, ',', '.');
+    }
+}
+
+if (!function_exists('fmtSaldoProveedorHtml')) {
+    function fmtSaldoProveedorHtml($saldo): string
+    {
+        $n = round((float)$saldo, 2);
+        if ($n < -0.009) {
+            $clase = 'text-danger font-weight-bold';
+        } elseif ($n > 0.009) {
+            $clase = 'text-success font-weight-bold';
+        } else {
+            $clase = 'text-muted';
+        }
+        return '<span class="' . $clase . '">' . htmlspecialchars(fmtSaldoProveedorPantalla($n), ENT_QUOTES, 'UTF-8') . '</span>';
+    }
+}
+
+if (!function_exists('fmtSaldoCtaCteHtml')) {
+    function fmtSaldoCtaCteHtml($saldo): string
+    {
+        $n = round((float)$saldo, 2);
+        if ($n > 0.009) {
+            $clase = 'text-danger font-weight-bold';
+        } elseif ($n < -0.009) {
+            $clase = 'text-success font-weight-bold';
+        } else {
+            $clase = 'text-muted';
+        }
+        return '<span class="' . $clase . '">' . htmlspecialchars(fmtSaldoClientePantalla($n), ENT_QUOTES, 'UTF-8') . '</span>';
     }
 }
 

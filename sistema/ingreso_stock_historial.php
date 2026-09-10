@@ -244,8 +244,10 @@ $totalProveedores = count($proveedoresUniq);
                           $fechaAlta    = $ing['fechaAlta'] ?? '';
                           $fechaTs      = $fechaAlta ? strtotime($fechaAlta) : 0;
                           $fechaFmt     = $fechaTs ? date('d/m/Y H:i', $fechaTs) : '—';
-                          $fuente = $ing['fuente_sistema'] ?? null;
-                          if ($fuente === 'minorista') {
+                          $fuente = strtolower(trim((string)($ing['fuente_sistema'] ?? '')));
+                          if ($fuente === 'tablet' || $fuente === 'balmanz_tablet') {
+                              $badgeFuente = '<span class="badge badge-info" style="background:#0284c7;color:#fff;"><i class="fas fa-tablet-alt mr-1"></i>Tablet</span>';
+                          } elseif ($fuente === 'minorista') {
                               $badgeFuente = '<span class="badge badge-success">Minorista</span>';
                           } elseif ($fuente === 'mayorista') {
                               $badgeFuente = '<span class="badge" style="background:#6366f1;color:#fff;">Mayorista</span>';

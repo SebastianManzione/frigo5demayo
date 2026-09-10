@@ -24,7 +24,7 @@ if($producto['idUnidad']==1){
 $data=['idProducto'=>$idProducto,
        'unidades'=>$peso
       ];
-$consulta="UPDATE productos SET stock = stock + :unidades WHERE idProducto=:idProducto";
+$consulta="UPDATE productos SET stock = COALESCE(stock, 0) + :unidades WHERE idProducto=:idProducto";
 $resu1=consultar($data, $consulta);
 echo "Producto: ".$producto['nombre']."<br>";
 echo "Unidades: ".$peso."<br>";
@@ -42,6 +42,7 @@ $data=['idProducto'=>$idProducto,
       ];
 
 $idProductoStock=insertarOActualizar($data, 'producto_stock');
+consultar([':unidades' => (float)$peso, ':idProducto' => (int)$idProducto], "UPDATE productos SET stock = COALESCE(stock, 0) + :unidades WHERE idProducto = :idProducto");
 echo "Producto: ".$producto['nombre']."<br>";
 echo "Peso: ".$peso."<br>";
 }

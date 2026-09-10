@@ -38,6 +38,8 @@ if (!$puedeVerTodosCajeros) {
 $errores = [];
 $metodoInfo = null;
 $operaciones = [];
+$movimientosMetodo = [];
+$metodosPagoFiltro = [];
 $resumenTurnos = [];
 $detalleEsCajaActual = false;
 $totales = [
@@ -66,18 +68,33 @@ if ($codigoMetodoFiltro === '') {
 
 if ($pdoCaja && empty($errores)) {
   try {
+    $metodosPagoFiltro = $pdoCaja->query("SELECT codigo, nombre
+                                          FROM balmanz_metodos_pago
+                                          WHERE activo = 1
+                                          ORDER BY orden_visual ASC, nombre ASC")->fetchAll() ?: [];
+
     $stmtMetodo = $pdoCaja->prepare("SELECT codigo, nombre
                                      FROM balmanz_metodos_pago
-                                     WHERE codigo = :codigo
+                                     WHERE LOWER(TRIM(codigo)) = :codigo
                                      LIMIT 1");
     $stmtMetodo->execute([':codigo' => $codigoMetodoFiltro]);
     $metodoInfo = $stmtMetodo->fetch();
 
-    $aliasFiltro = cajaAliasCodigoMetodo($codigoMetodoFiltro, (string)($metodoInfo['nombre'] ?? ''));
+    $codigosFiltro = cajaCodigosExactosDeFiltro($codigoMetodoFiltro, (string)($metodoInfo['nombre'] ?? ''));
     $idCajeroConsulta = $idCajeroFiltro > 0 ? $idCajeroFiltro : (!$puedeVerTodosCajeros ? $idUsuarioActual : 0);
     $turnoAbiertoMetodo = $idCajeroConsulta > 0 ? cajaTurnoAbiertoDeCajeroPdo($pdoCaja, $idCajeroConsulta) : null;
     $detalleEsCajaActual = ($vistaReporte === 'actual' && is_array($turnoAbiertoMetodo));
     $sqlTipoTurno = sqlCondicionTipoTurno('t', $detalleEsCajaActual ? 'cajero' : $tipoTurnoFiltro);
+    $estadoAplicadoSql = cajaSqlEqTexto('vp.estado', "'aplicado'");
+    $codigoPagoExpr = 'LOWER(TRIM(' . cajaSqlCoalesceTexto(['mp.codigo', "''"]) . '))';
+    $sqlMetodoPagos = $codigosFiltro !== []
+      ? (' AND ' . cajaSqlInTexto($codigoPagoExpr, $codigosFiltro))
+      : '';
+    $sqlMetodoMovs = $sqlMetodoPagos;
+    if (cajaEsFamiliaMetodo($codigoMetodoFiltro, (string)($metodoInfo['nombre'] ?? ''), 'efectivo')) {
+      $sqlMetodoMovs = ' AND (' . cajaSqlInTexto($codigoPagoExpr, $codigosFiltro)
+        . ' OR (m.id_metodo_pago IS NULL AND NOT (' . cajaSqlWhereMovimientoNotaCredito('m') . ')))';
+    }
 
     $paramsScope = [];
     $sqlScopeTurno = '';
@@ -117,11 +134,12 @@ if ($pdoCaja && empty($errores)) {
                        INNER JOIN balmanz_caja_turnos t ON t.id_turno_caja = vp.id_turno_caja
                        LEFT JOIN balmanz_metodos_pago mp ON mp.id_metodo_pago = vp.id_metodo_pago
                        LEFT JOIN balmanz_ventas v ON v.venta_id = vp.venta_id
-                       WHERE vp.estado = 'aplicado'
+                       WHERE $estadoAplicadoSql
                          AND $sqlTipoTurno
                          $sqlScopeTurno
                          $sqlScopeFechaPagos
                          $sqlScopeCajero
+                         $sqlMetodoPagos
                        ORDER BY vp.created_at DESC, vp.venta_id DESC
                        LIMIT 2000";
     $stmtOperaciones = $pdoCaja->prepare($sqlOperaciones);
@@ -148,6 +166,7 @@ if ($pdoCaja && empty($errores)) {
                   $sqlScopeTurno
                   $sqlScopeFechaMovs
                   $sqlScopeCajero
+                  $sqlMetodoMovs
                 ORDER BY m.created_at DESC, m.id_movimiento DESC
                 LIMIT 800";
     $stmtMovs = $pdoCaja->prepare($sqlMovs);
@@ -156,11 +175,12 @@ if ($pdoCaja && empty($errores)) {
 
     $operaciones = [];
     foreach ($pagosRaw as $pagoRow) {
-      $aliasPago = cajaAliasCodigoMetodo(
+      if (!cajaFilaCoincideCodigoMetodo(
         (string)($pagoRow['codigo_metodo'] ?? ''),
-        (string)($pagoRow['metodo_nombre'] ?? '')
-      );
-      if ($aliasPago !== $aliasFiltro) {
+        (string)($pagoRow['metodo_nombre'] ?? ''),
+        $codigoMetodoFiltro,
+        (string)($metodoInfo['nombre'] ?? '')
+      )) {
         continue;
       }
       $pagoRow['tipo_fila'] = 'cobro';
@@ -169,16 +189,20 @@ if ($pdoCaja && empty($errores)) {
       $operaciones[] = $pagoRow;
     }
 
+    $movimientosMetodo = [];
     foreach ($movsRaw as $movRow) {
+      $movRow = cajaNormalizarMetodoMovimiento($movRow);
       $tipoMov = (string)($movRow['tipo'] ?? '');
       $refMov = trim((string)($movRow['referencia'] ?? ''));
-      $codigoMov = (string)($movRow['codigo_metodo'] ?? '');
+      $codigoMov = (string)($movRow['metodo_codigo'] ?? $movRow['codigo_metodo'] ?? '');
       $nombreMov = (string)($movRow['metodo_nombre'] ?? '');
-      if ($codigoMov === '' && $tipoMov === 'tirada_buzon') {
-        $codigoMov = 'efectivo';
-        $nombreMov = 'Efectivo';
-      }
-      if (cajaAliasCodigoMetodo($codigoMov, $nombreMov) !== $aliasFiltro) {
+      if (!cajaFilaCoincideCodigoMetodo(
+        $codigoMov,
+        $nombreMov,
+        $codigoMetodoFiltro,
+        (string)($metodoInfo['nombre'] ?? ''),
+        true
+      )) {
         continue;
       }
       $origenMov = 'Movimiento de caja';
@@ -188,6 +212,8 @@ if ($pdoCaja && empty($errores)) {
         $origenMov = 'Rendición de chofer';
       } elseif ($refMov === 'cobro_cta_cte') {
         $origenMov = 'Cobro cuenta corriente';
+      } elseif ($refMov === 'pago_proveedor') {
+        $origenMov = 'Pago a proveedor';
       } elseif ($refMov === 'nota_credito') {
         $origenMov = 'Nota de crédito';
       } elseif ($tipoMov === 'ingreso') {
@@ -195,7 +221,7 @@ if ($pdoCaja && empty($errores)) {
       } elseif ($tipoMov === 'egreso') {
         $origenMov = 'Egreso';
       }
-      $operaciones[] = [
+      $movimientosMetodo[] = [
         'fecha_hora' => (string)($movRow['fecha_hora'] ?? ''),
         'venta_id' => '',
         'monto' => (float)($movRow['monto'] ?? 0),
@@ -215,6 +241,9 @@ if ($pdoCaja && empty($errores)) {
     }
 
     usort($operaciones, static function ($a, $b) {
+      return strcmp((string)($b['fecha_hora'] ?? ''), (string)($a['fecha_hora'] ?? ''));
+    });
+    usort($movimientosMetodo, static function ($a, $b) {
       return strcmp((string)($b['fecha_hora'] ?? ''), (string)($a['fecha_hora'] ?? ''));
     });
 
@@ -250,11 +279,12 @@ if ($pdoCaja && empty($errores)) {
     foreach (array_keys($resumenTurnos) as $idTurnoNc) {
       $resumenTurnos[$idTurnoNc]['neto'] = 0.0;
       foreach (cajaPagosMetodoNetoPdo($pdoCaja, (int)$idTurnoNc) as $mNeto) {
-        $aliasMet = cajaAliasCodigoMetodo(
+        if (!cajaFilaCoincideCodigoMetodo(
           (string)($mNeto['codigo'] ?? ''),
-          (string)($mNeto['metodo'] ?? $mNeto['nombre'] ?? '')
-        );
-        if ($aliasMet !== $aliasFiltro) {
+          (string)($mNeto['metodo'] ?? $mNeto['nombre'] ?? ''),
+          $codigoMetodoFiltro,
+          (string)($metodoInfo['nombre'] ?? '')
+        )) {
           continue;
         }
         $totales['monto_nc'] = round($totales['monto_nc'] + (float)($mNeto['notas_credito'] ?? 0), 2);
@@ -266,11 +296,12 @@ if ($pdoCaja && empty($errores)) {
       $totales['monto_nc'] = 0.0;
       $totales['monto_neto'] = 0.0;
       foreach (cajaPagosMetodoNetoPdo($pdoCaja, (int)$turnoAbiertoMetodo['id_turno_caja']) as $mNeto) {
-        $aliasMet = cajaAliasCodigoMetodo(
+        if (!cajaFilaCoincideCodigoMetodo(
           (string)($mNeto['codigo'] ?? ''),
-          (string)($mNeto['metodo'] ?? $mNeto['nombre'] ?? '')
-        );
-        if ($aliasMet !== $aliasFiltro) {
+          (string)($mNeto['metodo'] ?? $mNeto['nombre'] ?? ''),
+          $codigoMetodoFiltro,
+          (string)($metodoInfo['nombre'] ?? '')
+        )) {
           continue;
         }
         $totales['monto_nc'] = round($totales['monto_nc'] + (float)($mNeto['notas_credito'] ?? 0), 2);
@@ -322,34 +353,55 @@ $labelVolver = $vistaReporte === 'actual' ? 'Caja actual' : 'Caja histórica';
       <?php endif; ?>
 
       <div class="card card-outline card-primary">
-        <div class="card-body d-flex flex-wrap justify-content-between align-items-center">
-          <div>
-            <div class="text-muted small"><?= !empty($detalleEsCajaActual) ? 'Caja abierta del cajero' : 'Fecha operativa' ?></div>
-            <h3 class="mb-1">
-              <?php if (!empty($detalleEsCajaActual)): ?>
-                Turno #<?= (int)$turnoAbiertoMetodo['id_turno_caja'] ?>
-                — <?= htmlspecialchars((string)($turnoAbiertoMetodo['nombre_cajero'] ?? '')) ?>
-              <?php else: ?>
-                <?= htmlspecialchars(fmtDateLabel($fechaDiario)) ?>
-              <?php endif; ?>
-            </h3>
-            <div class="text-muted">
-              <?= htmlspecialchars($codigoMetodoFiltro === 'qr' || cajaAliasCodigoMetodo($codigoMetodoFiltro, (string)($metodoInfo['nombre'] ?? '')) === 'qr' ? 'QR' : (string)($metodoInfo['nombre'] ?? strtoupper($codigoMetodoFiltro))) ?>
-              <span class="badge badge-light border ml-1"><?= htmlspecialchars($codigoMetodoFiltro) ?></span>
-              <?php if (!empty($detalleEsCajaActual)): ?>
-                <span class="badge badge-success ml-1">Turno completo</span>
-              <?php endif; ?>
+        <div class="card-body">
+          <div class="d-flex flex-wrap justify-content-between align-items-start">
+            <div>
+              <div class="text-muted small"><?= !empty($detalleEsCajaActual) ? 'Caja abierta del cajero' : 'Fecha operativa' ?></div>
+              <h3 class="mb-1">
+                <?php if (!empty($detalleEsCajaActual)): ?>
+                  Turno #<?= (int)$turnoAbiertoMetodo['id_turno_caja'] ?>
+                  — <?= htmlspecialchars((string)($turnoAbiertoMetodo['nombre_cajero'] ?? '')) ?>
+                <?php else: ?>
+                  <?= htmlspecialchars(fmtDateLabel($fechaDiario)) ?>
+                <?php endif; ?>
+              </h3>
+              <div class="text-muted">
+                <?= htmlspecialchars((string)($metodoInfo['nombre'] ?? strtoupper($codigoMetodoFiltro))) ?>
+                <span class="badge badge-light border ml-1"><?= htmlspecialchars($codigoMetodoFiltro) ?></span>
+                <?php if (!empty($detalleEsCajaActual)): ?>
+                  <span class="badge badge-success ml-1">Turno completo</span>
+                <?php endif; ?>
+              </div>
+            </div>
+            <div>
+              <a class="btn btn-outline-secondary" href="<?= htmlspecialchars($urlVolver) ?>">Volver al resumen</a>
+              <button type="button" class="btn btn-dark ml-1" onclick="window.print()">Imprimir</button>
             </div>
           </div>
-          <div>
-            <a class="btn btn-outline-secondary" href="<?= htmlspecialchars($urlVolver) ?>">Volver al resumen</a>
-            <button type="button" class="btn btn-dark ml-1" onclick="window.print()">Imprimir</button>
-          </div>
+          <?php if (!empty($metodosPagoFiltro)): ?>
+          <form method="get" class="form-inline mt-3">
+            <?php if ($puedeVerTodosCajeros): ?>
+              <input type="hidden" name="id_cajero" value="<?= (int)$idCajeroFiltro ?>">
+            <?php endif; ?>
+            <input type="hidden" name="vista" value="<?= htmlspecialchars($vistaReporte) ?>">
+            <input type="hidden" name="fecha_diario" value="<?= htmlspecialchars($fechaDiario) ?>">
+            <label class="mr-2 mb-2">Método</label>
+            <select class="form-control mr-2 mb-2" name="codigo_metodo" onchange="this.form.submit()">
+              <?php foreach ($metodosPagoFiltro as $metodoFiltro): ?>
+                <?php $codigoOpt = strtolower((string)($metodoFiltro['codigo'] ?? '')); ?>
+                <option value="<?= htmlspecialchars($codigoOpt) ?>" <?= $codigoMetodoFiltro === $codigoOpt ? 'selected' : '' ?>>
+                  <?= htmlspecialchars((string)($metodoFiltro['nombre'] ?? $codigoOpt)) ?>
+                </option>
+              <?php endforeach; ?>
+            </select>
+            <button class="btn btn-primary mb-2" type="submit">Filtrar</button>
+          </form>
+          <?php endif; ?>
         </div>
       </div>
 
       <div class="row">
-        <div class="col-lg-3 col-md-6 mb-3"><div class="small-box bg-primary mb-0"><div class="inner"><h3><?= (int)$totales['operaciones'] ?></h3><p>Operaciones</p></div><div class="icon"><i class="fas fa-list"></i></div></div></div>
+        <div class="col-lg-3 col-md-6 mb-3"><div class="small-box bg-primary mb-0"><div class="inner"><h3><?= (int)$totales['operaciones'] ?></h3><p>Cobros de este método</p></div><div class="icon"><i class="fas fa-list"></i></div></div></div>
         <div class="col-lg-3 col-md-6 mb-3"><div class="small-box bg-success mb-0"><div class="inner"><h3><?= fmtMoneySimple($totales['monto']) ?></h3><p><?= !empty($detalleEsCajaActual) ? 'Total cobrado' : 'Total del día' ?></p></div><div class="icon"><i class="fas fa-dollar-sign"></i></div></div></div>
         <div class="col-lg-3 col-md-6 mb-3"><div class="small-box bg-warning mb-0"><div class="inner"><h3><?= fmtMoneySimple($totales['monto_nc']) ?></h3><p>Notas de crédito</p></div><div class="icon"><i class="fas fa-undo"></i></div></div></div>
         <div class="col-lg-3 col-md-6 mb-3"><div class="small-box bg-info mb-0"><div class="inner"><h3><?= fmtMoneySimple($totales['monto_neto']) ?></h3><p>Total neto</p></div><div class="icon"><i class="fas fa-balance-scale"></i></div></div></div>
@@ -366,7 +418,7 @@ $labelVolver = $vistaReporte === 'actual' ? 'Caja actual' : 'Caja histórica';
                 </thead>
                 <tbody>
                   <?php if (empty($resumenTurnos)): ?>
-                    <tr><td colspan="5" class="text-center text-muted py-3">Sin operaciones</td></tr>
+                    <tr><td colspan="5" class="text-center text-muted py-3">Sin cobros de este método</td></tr>
                   <?php else: foreach ($resumenTurnos as $turno): ?>
                     <tr>
                       <td>
@@ -386,13 +438,13 @@ $labelVolver = $vistaReporte === 'actual' ? 'Caja actual' : 'Caja histórica';
 
         <div class="col-lg-8">
           <div class="card card-outline card-success">
-            <div class="card-header"><h3 class="card-title">Operaciones del metodo</h3></div>
+            <div class="card-header"><h3 class="card-title">Cobros de <?= htmlspecialchars((string)($metodoInfo['nombre'] ?? $codigoMetodoFiltro)) ?></h3></div>
             <div class="card-body table-responsive p-0">
               <table class="table table-sm table-hover mb-0">
                 <thead>
                   <tr>
                     <th>Fecha</th>
-                    <th>Origen</th>
+                    <th>Método</th>
                     <th>Turno</th>
                     <th>Venta</th>
                     <th>Cajero</th>
@@ -405,16 +457,11 @@ $labelVolver = $vistaReporte === 'actual' ? 'Caja actual' : 'Caja histórica';
                 </thead>
                 <tbody>
                   <?php if (empty($operaciones)): ?>
-                    <tr><td colspan="10" class="text-center text-muted py-4">No hay cobros ni movimientos de caja para este metodo.</td></tr>
+                    <tr><td colspan="10" class="text-center text-muted py-4">No hay cobros para este método.</td></tr>
                   <?php else: foreach ($operaciones as $op): ?>
-                    <?php
-                      $tipoFilaOp = (string)($op['tipo_fila'] ?? 'cobro');
-                      $origenOp = (string)($op['origen'] ?? 'Cobro de venta');
-                      $badgeOrigen = $tipoFilaOp === 'cobro' ? 'badge-primary' : ($tipoFilaOp === 'ingreso' ? 'badge-success' : ($tipoFilaOp === 'egreso' ? 'badge-danger' : 'badge-info'));
-                    ?>
                     <tr>
                       <td class="text-nowrap"><?= htmlspecialchars((string)($op['fecha_hora'] ?? '-')) ?></td>
-                      <td><span class="badge <?= $badgeOrigen ?>"><?= htmlspecialchars($origenOp) ?></span></td>
+                      <td><?= htmlspecialchars((string)($op['metodo_nombre'] ?? $codigoMetodoFiltro)) ?></td>
                       <td><a href="<?= htmlspecialchars('caja_reporte_turno?' . buildQuery($filtrosBase, ['id_turno' => (int)$op['id_turno_caja']])) ?>">#<?= (int)$op['id_turno_caja'] ?></a></td>
                       <td><?= htmlspecialchars((string)(($op['venta_id'] ?? '') !== '' && (string)$op['venta_id'] !== '0' ? ('#' . $op['venta_id']) : '-')) ?></td>
                       <td><?= htmlspecialchars((string)($op['nombre_cajero'] ?? '-')) ?></td>
@@ -429,6 +476,52 @@ $labelVolver = $vistaReporte === 'actual' ? 'Caja actual' : 'Caja histórica';
               </table>
             </div>
           </div>
+        </div>
+      </div>
+
+      <div class="card card-outline card-warning">
+        <div class="card-header d-flex justify-content-between align-items-center">
+          <h3 class="card-title mb-0">Movimientos de caja de este método</h3>
+          <small class="text-muted"><?= count($movimientosMetodo) ?> movimientos</small>
+        </div>
+        <div class="card-body table-responsive p-0">
+          <table class="table table-sm table-hover mb-0">
+            <thead>
+              <tr>
+                <th>Fecha</th>
+                <th>Origen</th>
+                <th>Estado</th>
+                <th>Método</th>
+                <th>Turno</th>
+                <th>Cajero</th>
+                <th>Referencia</th>
+                <th>Detalle</th>
+                <th>Monto</th>
+              </tr>
+            </thead>
+            <tbody>
+              <?php if (empty($movimientosMetodo)): ?>
+                <tr><td colspan="9" class="text-center text-muted py-4">No hay ingresos, egresos ni tiradas de este método.</td></tr>
+              <?php else: foreach ($movimientosMetodo as $op): ?>
+                <?php
+                  $tipoFilaOp = (string)($op['tipo_fila'] ?? 'movimiento');
+                  $origenOp = (string)($op['origen'] ?? 'Movimiento de caja');
+                  $badgeOrigen = $tipoFilaOp === 'ingreso' ? 'badge-success' : ($tipoFilaOp === 'egreso' ? 'badge-danger' : 'badge-info');
+                ?>
+                <tr>
+                  <td class="text-nowrap"><?= htmlspecialchars((string)($op['fecha_hora'] ?? '-')) ?></td>
+                  <td><span class="badge <?= $badgeOrigen ?>"><?= htmlspecialchars($origenOp) ?></span></td>
+                  <td><?= htmlspecialchars((string)($op['estado'] ?? '-')) ?></td>
+                  <td><?= htmlspecialchars((string)($op['metodo_nombre'] ?? $codigoMetodoFiltro)) ?></td>
+                  <td><a href="<?= htmlspecialchars('caja_reporte_turno?' . buildQuery($filtrosBase, ['id_turno' => (int)$op['id_turno_caja']])) ?>">#<?= (int)$op['id_turno_caja'] ?></a></td>
+                  <td><?= htmlspecialchars((string)($op['nombre_cajero'] ?? '-')) ?></td>
+                  <td><?= htmlspecialchars((string)(($op['referencia'] ?? '') !== '' ? $op['referencia'] : '-')) ?></td>
+                  <td><?= htmlspecialchars((string)(($op['detalle_extra'] ?? '') !== '' ? $op['detalle_extra'] : '-')) ?></td>
+                  <td><strong><?= fmtMoneySimple($op['monto'] ?? 0) ?></strong></td>
+                </tr>
+              <?php endforeach; endif; ?>
+            </tbody>
+          </table>
         </div>
       </div>
     </div>

@@ -78,6 +78,23 @@ function asegurarColumnaActivoClientePdo(): void {
 
 asegurarColumnaActivoClientePdo();
 
+function asegurarColumnaTipoCtaCteClientePdo(): void {
+  static $verificada = false;
+  if ($verificada) {
+    return;
+  }
+
+  require __DIR__ . '/clases/conexion.php';
+  $stmt = $pdo->query("SHOW COLUMNS FROM clientes LIKE 'tipoCtaCte'");
+  if ($stmt && $stmt->rowCount() === 0) {
+    $pdo->exec("ALTER TABLE clientes ADD COLUMN tipoCtaCte VARCHAR(20) NOT NULL DEFAULT 'normal' AFTER ctaCte");
+  }
+
+  $verificada = true;
+}
+
+asegurarColumnaTipoCtaCteClientePdo();
+
 require_once __DIR__ . '/clases/cliente_ops.php';
 
 // Desactivar / reactivar cliente (soft-delete)
@@ -132,6 +149,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['telefono'])){
         $idCliente = intval($_POST['idCliente']);
         $idMetodoPago = intval($_POST['idMetodoPago']);
         $ctaCte = isset($_POST['ctaCte']) ? 1 : 0;
+        $tipoCtaCte = isset($_POST['tipoCtaCte']) && in_array($_POST['tipoCtaCte'], ['normal', 'reparto'], true) ? $_POST['tipoCtaCte'] : 'normal';
         $activo = isset($_POST['activo']) ? 1 : 0;
     $limiteSaldoDeudor = isset($_POST['limiteSaldoDeudor']) ? round((float)str_replace(',', '.', (string)$_POST['limiteSaldoDeudor']), 2) : 0;
     if ($limiteSaldoDeudor < 0) {
@@ -139,6 +157,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['telefono'])){
     }
     if ($ctaCte !== 1) {
       $limiteSaldoDeudor = 0;
+      $tipoCtaCte = 'normal';
     }
         
         $data = [
@@ -148,6 +167,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['telefono'])){
           'idMetodoPago'  => $idMetodoPago,
             'idListaPrecio' => !empty($_POST['idListaPrecio']) ? intval($_POST['idListaPrecio']) : null,
             'ctaCte'        => $ctaCte,
+            'tipoCtaCte'    => $tipoCtaCte,
             'activo'        => $activo,
       'limiteSaldoDeudor' => $limiteSaldoDeudor,
       'cuitCliente'       => !empty($_POST['cuitCliente']) ? trim($_POST['cuitCliente']) : null,
@@ -414,11 +434,19 @@ try {
                     <i class="fa fa-ban"></i> Cliente desactivado
                   </span>
                 <?php endif; ?>
-                <?php if (isset($cliente['ctaCte']) && $cliente['ctaCte'] == 1): ?>
+                <?php if (isset($cliente['ctaCte']) && $cliente['ctaCte'] == 1): 
+                  $tipoCtaActual = ($cliente['tipoCtaCte'] ?? 'normal') === 'reparto' ? 'reparto' : 'normal';
+                ?>
                   &nbsp;&nbsp;|&nbsp;&nbsp;
-                  <span class="badge badge-status" style="background: #00c0ef;">
-                    <i class="fa fa-credit-card"></i> Cuenta Corriente Activa
-                  </span>
+                  <?php if ($tipoCtaActual === 'reparto'): ?>
+                    <span class="badge badge-status" style="background: #f59e0b; color: #1e293b;" title="Cuenta corriente de reparto (genera avisos y recordatorios diarios de deuda)">
+                      <i class="fa fa-truck"></i> Cta. Cte. De Reparto
+                    </span>
+                  <?php else: ?>
+                    <span class="badge badge-status" style="background: #0284c7;" title="Cuenta corriente normal (sin avisos diarios de deuda)">
+                      <i class="fa fa-user"></i> Cta. Cte. Normal
+                    </span>
+                  <?php endif; ?>
                   &nbsp;&nbsp;
                   <span class="label <?= $saldoNivelClase ?>" style="font-size:11px;vertical-align:middle;">
                     <?= $saldoNivelTexto ?>
@@ -561,6 +589,20 @@ try {
                     </label>
                   </div>
                   <small class="form-text text-muted">Independiente del método de pago preferido del cliente.</small>
+                </div>
+
+                <div class="form-group" id="grupo-tipo-ctacte" style="<?= (isset($cliente['ctaCte']) && $cliente['ctaCte']) ? '' : 'display:none;' ?>">
+                  <label><i class="fa fa-tags"></i> Tipo de Cuenta Corriente</label>
+                  <?php $tipoCtaVal = ($cliente['tipoCtaCte'] ?? 'normal') === 'reparto' ? 'reparto' : 'normal'; ?>
+                  <select class="form-control" name="tipoCtaCte" id="tipoCtaCte">
+                    <option value="normal" <?= $tipoCtaVal === 'normal' ? 'selected' : '' ?>>
+                      🔵 Normal (Sin avisos diarios de deuda al chofer ni al cajero)
+                    </option>
+                    <option value="reparto" <?= $tipoCtaVal === 'reparto' ? 'selected' : '' ?>>
+                      🚚 De Reparto (Con avisos y recordatorios diarios de deuda al chofer y cajero)
+                    </option>
+                  </select>
+                  <small class="form-text text-muted">Las cuentas normales pueden operar y cobrarse normalmente, pero no generan avisos diarios de cobro.</small>
                 </div>
 
                 <div class="form-group">
@@ -799,12 +841,18 @@ function validarYGuardar() {
   (function () {
     const ctaCte = document.querySelector('input[name="ctaCte"]');
     const limiteInput = document.querySelector('input[name="limiteSaldoDeudor"]');
-    if (!ctaCte || !limiteInput) return;
+    const grupoTipoCta = document.getElementById('grupo-tipo-ctacte');
+    if (!ctaCte) return;
 
     function syncEstadoLimite() {
-      limiteInput.disabled = !ctaCte.checked;
-      if (!ctaCte.checked) {
-        limiteInput.value = '0.00';
+      if (limiteInput) {
+        limiteInput.disabled = !ctaCte.checked;
+        if (!ctaCte.checked) {
+          limiteInput.value = '0.00';
+        }
+      }
+      if (grupoTipoCta) {
+        grupoTipoCta.style.display = ctaCte.checked ? '' : 'none';
       }
     }
 

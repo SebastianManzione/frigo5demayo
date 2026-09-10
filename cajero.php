@@ -200,6 +200,7 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
         Ventas por cobrar <span id="badge-count" class="badge-count" style="display:none"></span>
         <span class="sep" style="flex:1"></span>
         <button onclick="cargarVentas()">↺ Actualizar</button>
+        <button type="button" onclick="borrarTodosPedidosCancelados()" style="background:#7f1d1d;border:1px solid #dc2626;color:#fecaca;border-radius:6px;padding:3px 8px;font-size:11px;font-weight:700;cursor:pointer;" title="Borrar y purgar todos los pedidos cancelados">&#128465; Borrar cancelados</button>
       </div>
       <div class="scan-ticket-row">
         <input id="scan-ticket" type="text" placeholder="Escanear ticket venta o lote" onkeydown="onScanTicketKeydown(event)" />
@@ -211,6 +212,19 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
         <span id="badge-preparados" class="badge-count" style="display:none;background:#16a34a;"></span>
       </div>
       <div id="lista-preparados"></div>
+
+      <div id="banner-lotes-root" style="display:none;background:linear-gradient(90deg,#065f46 0%,#047857 100%);color:#fff;padding:10px 14px;border-radius:8px;margin:8px 0 10px;border:1px solid #10b981;box-shadow:0 2px 8px rgba(16,185,129,0.25);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span style="font-size:20px;">📦</span>
+            <div>
+              <strong style="font-size:13px;display:block;" id="banner-lotes-root-titulo">Hay 1 lote de ingreso pendiente</strong>
+              <small style="color:#a7f3d0;font-size:11px;" id="banner-lotes-root-sub">Listo para procesar en cajero completo</small>
+            </div>
+          </div>
+          <button type="button" onclick="location.href='sistema/cajero.php'" style="background:#fff;color:#065f46;font-weight:800;border:none;padding:6px 14px;border-radius:6px;cursor:pointer;font-size:12px;white-space:nowrap;">Procesar en Cajero &rarr;</button>
+        </div>
+      </div>
 
       <div id="lista-ventas"></div>
     </div>
@@ -309,12 +323,13 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
 </div>
 
 <script>
-const API = 'http://localhost/frigo5demayo/api_servidor.php';
+const API = 'api_servidor.php';
 let turnoActual = null;
 let ventaSeleccionada = null;
 let metodosPago = [];
 let montosPago = {};
 let ventasPendientes = [];
+let lotesIngresoPendientes = [];
 let pedidosPreparadosCajero = [];
 let pedidoPrepActivoId = null;
 
@@ -333,10 +348,11 @@ async function init() {
     document.addEventListener('mousedown', habilitar, { passive: true });
     document.addEventListener('touchstart', habilitar, { passive: true });
 
-    await Promise.all([cargarMetodosPago(), cargarEstadoTurno(), cargarVentas(), cargarPedidosPreparados()]);
+    await Promise.all([cargarMetodosPago(), cargarEstadoTurno(), cargarVentas(), cargarPedidosPreparados(), cargarLotesIngresoPendientesRoot()]);
     setInterval(() => {
       cargarVentas();
       cargarPedidosPreparados();
+      cargarLotesIngresoPendientesRoot();
     }, 8000);
 }
 
@@ -488,6 +504,78 @@ async function cargarVentas() {
     renderVentas();
 }
 
+async function cargarLotesIngresoPendientesRoot() {
+  try {
+    const res = await api('ingreso_lotes_pendientes');
+    if (!res || !res.success) {
+      lotesIngresoPendientes = [];
+      renderBannerLotesRoot();
+      return;
+    }
+    const data = res.data;
+    if (Array.isArray(data)) {
+      lotesIngresoPendientes = data;
+    } else if (data && Array.isArray(data.lotes)) {
+      lotesIngresoPendientes = data.lotes;
+    } else {
+      lotesIngresoPendientes = [];
+    }
+    renderBannerLotesRoot();
+  } catch (e) {
+    lotesIngresoPendientes = [];
+    renderBannerLotesRoot();
+  }
+}
+
+function renderBannerLotesRoot() {
+  const banner = document.getElementById('banner-lotes-root');
+  if (!banner) return;
+  const count = Array.isArray(lotesIngresoPendientes) ? lotesIngresoPendientes.length : 0;
+  if (count <= 0) {
+    banner.style.display = 'none';
+    return;
+  }
+  banner.style.display = 'block';
+
+  const cardsHtml = lotesIngresoPendientes.map(l => {
+    const idLote = l.idLote || l.id_lote || 0;
+    const prov = l.nombreProveedor || (l.idProveedor ? ('Prov #' + l.idProveedor) : 'Sin proveedor asignado');
+    const kg = fmtCant(l.cantidadTotal || l.cantidad_total || 0);
+    const cantItems = l.cantItems || l.cant_items || 0;
+    const pc = l.pc_id || 'balanza';
+    const esAbierto = String(l.estado || '').toLowerCase() === 'abierto';
+    const badgeEstado = esAbierto
+      ? `<span style="background:rgba(245,158,11,0.25);color:#facc15;border:1px solid #f59e0b;font-weight:700;padding:1px 6px;border-radius:4px;font-size:10px;text-transform:uppercase;margin-left:6px;">⚖️ Abierto</span>`
+      : `<span style="background:rgba(16,185,129,0.25);color:#34d399;border:1px solid #10b981;font-weight:700;padding:1px 6px;border-radius:4px;font-size:10px;text-transform:uppercase;margin-left:6px;">📦 Cerrado</span>`;
+    return `
+      <div style="background:#1e293b;border:1px solid #334155;border-radius:8px;padding:10px 12px;margin-top:8px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+        <div>
+          <div style="font-weight:800;font-size:14px;color:#e2e8f0;">Lote #${idLote}${badgeEstado} · <span style="color:#a7f3d0;">${kg} kg</span> <small style="color:#94a3b8;">(${cantItems} ítems · PC: ${escapeHtml(pc)})</small></div>
+          <div style="font-size:12px;color:#94a3b8;margin-top:2px;">Prestador / Proveedor: <strong style="color:#f8fafc;">${escapeHtml(prov)}</strong></div>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" onclick="location.href='sistema/cajero.php?sec=ingresos&lote=${idLote}&modo=editar'" style="background:#334155;color:#e2e8f0;border:1px solid #475569;font-weight:700;padding:6px 12px;border-radius:6px;cursor:pointer;font-size:12px;">✏️ Editar Lote #${idLote}</button>
+          <button type="button" onclick="location.href='sistema/cajero.php?sec=ingresos&lote=${idLote}'" style="background:#16a34a;color:#fff;border:none;font-weight:800;padding:6px 14px;border-radius:6px;cursor:pointer;font-size:12px;">⚡ ${esAbierto ? 'Cerrar y Procesar' : 'Procesar'} Lote #${idLote}</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  banner.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;border-bottom:1px solid rgba(255,255,255,0.15);padding-bottom:6px;">
+      <div style="display:flex;align-items:center;gap:8px;">
+        <span style="font-size:20px;">📦</span>
+        <div>
+          <strong style="font-size:13px;display:block;color:#fff;">${count === 1 ? 'Hay 1 lote de ingreso pendiente' : `Hay ${count} lotes de ingreso pendientes`}</strong>
+          <small style="color:#a7f3d0;font-size:11px;">Podés editar el prestador / kg o procesarlo en el stock del cajero</small>
+        </div>
+      </div>
+      <button type="button" onclick="location.href='sistema/cajero.php?sec=ingresos'" style="background:#fff;color:#065f46;font-weight:800;border:none;padding:5px 12px;border-radius:6px;cursor:pointer;font-size:11px;white-space:nowrap;">Abrir sección ingresos &rarr;</button>
+    </div>
+    ${cardsHtml}
+  `;
+}
+
 async function cargarPedidosPreparados() {
   try {
     const res = await fetch('sistema/ctrl/ctrl_pedidos_preparacion.php?action=obtener_pedidos', { cache: 'no-store' });
@@ -529,6 +617,7 @@ function renderPedidosPreparados() {
       ${restante > 0 ? `<div style="font-size:11px;color:var(--muted);">+${restante} producto(s)</div>` : ''}
       <div class="vc-total"><span class="lbl">Total estimado</span><span class="val">$${fmt(p.total)}</span></div>
       <span class="prep-chip">Tocá para transformar en venta</span>
+      <button type="button" onclick="event.stopPropagation();cancelarPedidoPendiente(${parseInt(p.idPedidoPrep || 0, 10)})" style="margin-top:6px;width:100%;background:#3f1d1d;border:1px solid #7f1d1d;color:#fecaca;border-radius:6px;padding:4px 8px;font-size:11px;cursor:pointer;">&#10005; Cancelar pedido</button>
     </div>`;
   }).join('');
 }
@@ -720,27 +809,38 @@ async function buscarLoteIngresoPorCodigo(codigoRaw) {
     const nombre = escapeHtml(String(i.nombreProducto || i.nombre || 'Producto'));
     const codigo = escapeHtml(String(i.codigoProducto || i.codigo || ''));
     const cantidad = fmtCant(i.cantidad || 0);
+    const esMan = parseInt(i.es_manual || (i.origen_peso === 'manual' ? 1 : 0), 10) === 1;
+    const badgeModo = esMan
+      ? ' <span style="font-size:10px;background:rgba(245,158,11,0.2);color:#fbbf24;padding:1px 4px;border-radius:4px;border:1px solid rgba(245,158,11,0.4);">⌨️ Manual</span>'
+      : ' <span style="font-size:10px;background:rgba(34,197,94,0.15);color:#86efac;padding:1px 4px;border-radius:4px;border:1px solid rgba(34,197,94,0.3);">⚖️ Balanza</span>';
     return `<div style="display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px solid #2e3347;">
-      <div><strong>${nombre}</strong>${codigo ? `<div style="font-size:11px;color:var(--muted)">${codigo}</div>` : ''}</div>
+      <div><strong>${nombre}</strong>${badgeModo}${codigo ? `<div style="font-size:11px;color:var(--muted)">${codigo}</div>` : ''}</div>
       <div style="white-space:nowrap">${cantidad}</div>
     </div>`;
   }).join('');
 
   const extra = items.length > 8 ? `<div style="margin-top:8px;font-size:11px;color:var(--muted)">+${items.length - 8} item(s) más</div>` : '';
   reproducirAvisoEscaneo('ok');
-  await alertaEscaneo({
+  const modalLote = await alertaEscaneo({
     icon: 'info',
     title: `Lote #${idLote}`,
     html: `
       <div style="text-align:left;font-size:13px;display:flex;flex-direction:column;gap:8px;">
-        <div><strong>Fuente:</strong> ${escapeHtml(String(lote.fuente_sistema || 'manual'))}</div>
+        <div><strong>Origen:</strong> ${escapeHtml(String(lote.fuente_sistema || 'manual'))}${lote.pc_id ? (' · PC: <strong>' + escapeHtml(String(lote.pc_id)) + '</strong>') : ''}</div>
+        <div><strong>Proveedor:</strong> ${escapeHtml(String(lote.nombreProveedor || lote.idProveedor || 'Sin proveedor asignado'))}</div>
         <div><strong>Estado:</strong> ${escapeHtml(String(lote.estado || 'pendiente'))}</div>
         <div><strong>Items:</strong> ${items.length} | <strong>KG:</strong> ${fmtCant(totales.cantidadTotal || 0)}</div>
         <div style="margin-top:4px;padding-top:6px;border-top:1px solid #2e3347;max-height:280px;overflow:auto;">${preview || '<div style="color:var(--muted)">Sin items</div>'}${extra}</div>
-        <div style="font-size:11px;color:var(--muted)">Preparado para flujo de escaneo de lotes en cajero.</div>
       </div>`,
-    confirmButtonText: 'Cerrar'
+    showCancelButton: true,
+    confirmButtonText: '👉 Procesar en Cajero',
+    cancelButtonText: 'Cerrar',
+    confirmButtonColor: '#16a34a'
   });
+
+  if (modalLote.isConfirmed) {
+    location.href = 'sistema/cajero.php';
+  }
 
   return true;
 }
@@ -826,6 +926,7 @@ function renderVentas() {
             <span class="val">$${fmt(v.total)}</span>
           </div>
           ${esParcial ? `<div class="vc-saldo">Saldo: $${fmt(v.saldo_pendiente)}</div>` : ''}
+          <button type="button" onclick="event.stopPropagation();cancelarVentaPendiente('${v.venta_id}')" style="margin-top:6px;width:100%;background:#3f1d1d;border:1px solid #7f1d1d;color:#fecaca;border-radius:6px;padding:4px 8px;font-size:11px;cursor:pointer;">&#10005; Cancelar venta</button>
         </div>`;
     }).join('');
 }
@@ -1078,6 +1179,106 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
+}
+
+// ========================
+// CANCELACIÓN Y BORRADO
+// ========================
+async function cancelarVentaPendiente(ventaId) {
+  const conf = await Swal.fire({
+    title: 'Cancelar venta',
+    html: `¿Cancelás la venta pendiente <strong>${escapeHtml(String(ventaId))}</strong>?<br><small style="color:#94a3b8;">Esta acción no se puede deshacer.</small>`,
+    icon: 'warning',
+    showCancelButton: true,
+    confirmButtonText: 'Sí, cancelar',
+    cancelButtonText: 'No',
+    confirmButtonColor: '#dc2626',
+    background: '#1a1d27',
+    color: '#e2e8f0'
+  });
+  if (!conf.isConfirmed) return;
+
+  const fd = new FormData();
+  fd.append('action', 'cancelar_venta');
+  fd.append('venta_id', ventaId);
+  const res = await fetch('sistema/ctrl/ctrl_cancelar_pendiente.php', { method: 'POST', body: fd })
+    .then(r => r.json())
+    .catch(() => ({ success: false, error: 'Error de red' }));
+
+  if (!res.success) {
+    Swal.fire({ icon: 'error', title: 'Error', text: res.error || 'No se pudo cancelar la venta', background: '#1a1d27', color: '#e2e8f0' });
+    return;
+  }
+  if (ventaSeleccionada?.venta_id === ventaId) {
+    cerrarCobro();
+  }
+  await cargarVentas();
+}
+
+async function cancelarPedidoPendiente(idPedidoPrep) {
+  const conf = await Swal.fire({
+    title: 'Cancelar pedido',
+    html: `¿Cancelás el pedido <strong>#${idPedidoPrep}</strong>?<br><small style="color:#94a3b8;">Desaparece de cocina y caja.</small>`,
+    icon: 'warning',
+    showCancelButton: true,
+    confirmButtonText: 'Sí, cancelar',
+    cancelButtonText: 'No',
+    confirmButtonColor: '#dc2626',
+    background: '#1a1d27',
+    color: '#e2e8f0'
+  });
+  if (!conf.isConfirmed) return;
+
+  const fd = new FormData();
+  fd.append('action', 'cancelar_pedido');
+  fd.append('idPedidoPrep', idPedidoPrep);
+  const res = await fetch('sistema/ctrl/ctrl_cancelar_pendiente.php', { method: 'POST', body: fd })
+    .then(r => r.json())
+    .catch(() => ({ success: false, error: 'Error de red' }));
+
+  if (!res.success) {
+    Swal.fire({ icon: 'error', title: 'Error', text: res.error || 'No se pudo cancelar el pedido', background: '#1a1d27', color: '#e2e8f0' });
+    return;
+  }
+  await cargarPedidosPreparados();
+  await cargarVentas();
+}
+
+async function borrarTodosPedidosCancelados() {
+  const conf = await Swal.fire({
+    title: 'Borrar pedidos cancelados',
+    html: `¿Deseas borrar definitivamente todos los pedidos y ventas cancelados?<br><small style="color:#94a3b8;">Se eliminarán permanentemente de la base de datos.</small>`,
+    icon: 'warning',
+    showCancelButton: true,
+    confirmButtonText: 'Sí, borrar todos',
+    cancelButtonText: 'Cancelar',
+    confirmButtonColor: '#dc2626',
+    background: '#1a1d27',
+    color: '#e2e8f0'
+  });
+  if (!conf.isConfirmed) return;
+
+  const fd = new FormData();
+  fd.append('action', 'borrar_cancelados');
+  const res = await fetch('sistema/ctrl/ctrl_pedidos_preparacion.php', { method: 'POST', body: fd })
+    .then(r => r.json())
+    .catch(() => ({ success: false, error: 'Error de red' }));
+
+  if (!res.success) {
+    Swal.fire({ icon: 'error', title: 'Error', text: res.error || 'No se pudieron borrar los cancelados', background: '#1a1d27', color: '#e2e8f0' });
+    return;
+  }
+  await Swal.fire({
+    icon: 'success',
+    title: 'Cancelados eliminados',
+    text: res.data?.message || 'Se borraron los pedidos y ventas canceladas correctamente.',
+    timer: 2000,
+    showConfirmButton: false,
+    background: '#1a1d27',
+    color: '#e2e8f0'
+  });
+  await cargarPedidosPreparados();
+  await cargarVentas();
 }
 
 // ========================

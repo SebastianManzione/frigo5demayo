@@ -142,11 +142,24 @@ function arca_es_metodo_cuenta_corriente(string $codigo): bool
  * Factura un cobro posterior de esa deuda si el medio no es efectivo
  * (salvo que esté activo facturar_cobros_efectivo).
  */
-function arca_debe_facturar_metodo(string $codigo, bool $facturarEfectivo = false): bool
+function arca_debe_facturar_metodo(string $codigo, bool $facturarEfectivo = false, ?string $metodosJsonConfig = null): bool
 {
+    $codigo = strtolower(trim($codigo));
     if (arca_es_metodo_cuenta_corriente($codigo)) {
         return false;
     }
+
+    if (!empty($metodosJsonConfig)) {
+        $arr = json_decode($metodosJsonConfig, true);
+        if (is_array($arr)) {
+            $permitidosNorm = array_map(function($c) { return strtolower(trim((string)$c)); }, $arr);
+            if (arca_es_metodo_efectivo($codigo)) {
+                return in_array('efectivo', $permitidosNorm, true) || in_array('cash', $permitidosNorm, true) || in_array('efvo', $permitidosNorm, true);
+            }
+            return in_array($codigo, $permitidosNorm, true);
+        }
+    }
+
     if (arca_es_metodo_efectivo($codigo)) {
         return $facturarEfectivo;
     }

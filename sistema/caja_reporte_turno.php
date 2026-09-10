@@ -328,6 +328,8 @@ $labelVolver = $esTurnoAbierto ? 'Caja actual' : 'Caja histórica';
                             $origenMov = 'Rendición de chofer';
                           } elseif ($refRaw === 'cobro_cta_cte') {
                             $origenMov = 'Cobro cuenta corriente';
+                          } elseif ($refRaw === 'pago_proveedor') {
+                            $origenMov = 'Pago a proveedor';
                           } elseif ($tipoRaw === 'ingreso') {
                             $origenMov = 'Ingreso manual';
                           } elseif ($tipoRaw === 'egreso') {

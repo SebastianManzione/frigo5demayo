@@ -152,10 +152,10 @@ function eliminarPrecioCliente($idPrecioCliente) {
 // --------------------------------------------------------------------------
 
 /**
- * Determina el precio de venta mayorista de un producto para un cliente específico.
+ * Determina el precio de venta de un producto para un cliente específico.
  * Orden de prioridad:
- *   1. Precio fijo del cliente para ese producto (producto_precio_cliente)
- *   2. precioMayorista global del producto
+ *   1. Precio fijo del cliente para ese producto (producto_precio_cliente) — pisa el resto
+ *   2. Precio minorista del producto
  *
  * @return float precio final
  */
@@ -185,14 +185,12 @@ function getPrecioParaCliente($idProducto, $idCliente) {
         return round($final, 2);
     }
 
-    // Precio mayorista del producto (base)
+    // Sin precio fijo del cliente: minorista (ya no se usa precioMayorista).
     $prods = consultar(
         [':id' => (int)$idProducto],
-        "SELECT precioMayorista FROM productos WHERE idProducto = :id"
+        "SELECT precio FROM productos WHERE idProducto = :id"
     );
-    $precioMayorista = (float)($prods[0]['precioMayorista'] ?? 0);
-
-    return $precioMayorista;
+    return round((float)($prods[0]['precio'] ?? 0), 2);
 }
 
 // --------------------------------------------------------------------------
@@ -297,3 +295,142 @@ function eliminarPrecioProveedor($idPrecioProveedor) {
     );
     return true;
 }
+
+// --------------------------------------------------------------------------
+// Auditoría e Historial de Cambios de Precios
+// --------------------------------------------------------------------------
+
+/**
+ * Registra un cambio de precio de producto en la tabla de auditoría.
+ */
+function registrarCambioPrecio(
+    int $idProducto,
+    array $nuevosValores,
+    string $origen = 'Edición manual',
+    ?string $motivo = null,
+    ?int $idUsuario = null,
+    ?string $usuarioNombre = null
+): bool {
+    $idProducto = (int)$idProducto;
+    if ($idProducto <= 0) return false;
+
+    // Obtener datos actuales del producto antes del cambio
+    $productoActual = getProducto($idProducto);
+    if (!$productoActual) return false;
+
+    $nombreProducto = (string)($productoActual['nombre'] ?? '');
+    $codProd = isset($productoActual['codProd']) ? (int)$productoActual['codProd'] : null;
+    $codigoVisible = trim((string)($productoActual['cb'] ?? ''));
+    if ($codigoVisible === '' && $codProd !== null) {
+        $codigoVisible = (string)$codProd;
+    }
+
+    $precioMinAnt = (float)($productoActual['precio'] ?? 0);
+    $precioMayAnt = (float)($productoActual['precioMayorista'] ?? 0);
+    $precioCostoAnt = (float)($productoActual['precioCosto'] ?? 0);
+    $precioOfertaAnt = (float)($productoActual['precioOferta'] ?? 0);
+
+    // Nuevos valores (si no se envían, mantienen el anterior)
+    $precioMinNuevo = array_key_exists('precio', $nuevosValores) ? round((float)$nuevosValores['precio'], 2) : $precioMinAnt;
+    $precioMayNuevo = array_key_exists('precioMayorista', $nuevosValores) ? round((float)$nuevosValores['precioMayorista'], 2) : $precioMayAnt;
+    $precioCostoNuevo = array_key_exists('precioCosto', $nuevosValores) ? round((float)$nuevosValores['precioCosto'], 2) : $precioCostoAnt;
+    $precioOfertaNuevo = array_key_exists('precioOferta', $nuevosValores) ? round((float)$nuevosValores['precioOferta'], 2) : $precioOfertaAnt;
+
+    // Comprobar si realmente hubo variación en algún precio
+    $cambioMin = abs($precioMinNuevo - $precioMinAnt) >= 0.009;
+    $cambioMay = abs($precioMayNuevo - $precioMayAnt) >= 0.009;
+    $cambioCosto = abs($precioCostoNuevo - $precioCostoAnt) >= 0.009;
+    $cambioOferta = abs($precioOfertaNuevo - $precioOfertaAnt) >= 0.009;
+
+    if (!$cambioMin && !$cambioMay && !$cambioCosto && !$cambioOferta) {
+        return false;
+    }
+
+    // Identificar usuario responsable
+    if ($idUsuario === null && isset($_SESSION['login']['idUsuario'])) {
+        $idUsuario = (int)$_SESSION['login']['idUsuario'];
+    }
+    if ($usuarioNombre === null && isset($_SESSION['login']['nombre'])) {
+        $usuarioNombre = (string)$_SESSION['login']['nombre'];
+    } elseif ($usuarioNombre === null && isset($_SESSION['login']['usuario'])) {
+        $usuarioNombre = (string)$_SESSION['login']['usuario'];
+    }
+    if ($usuarioNombre === null || trim($usuarioNombre) === '') {
+        $usuarioNombre = 'admin';
+    }
+
+    $ip = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
+
+    $dataInsert = [
+        'idProducto'                => $idProducto,
+        'codProd'                   => $codProd,
+        'codigo'                    => $codigoVisible,
+        'nombre'                    => $nombreProducto,
+        'precio_anterior'           => $precioMinAnt,
+        'precio_nuevo'              => $precioMinNuevo,
+        'precio_mayorista_anterior' => $precioMayAnt,
+        'precio_mayorista_nuevo'    => $precioMayNuevo,
+        'precio_costo_anterior'     => $precioCostoAnt,
+        'precio_costo_nuevo'        => $precioCostoNuevo,
+        'precio_oferta_anterior'    => $precioOfertaAnt,
+        'precio_oferta_nuevo'       => $precioOfertaNuevo,
+        'origen'                    => $origen,
+        'idUsuario'                 => $idUsuario,
+        'usuario_nombre'            => $usuarioNombre,
+        'motivo'                    => $motivo,
+        'ip'                        => $ip
+    ];
+
+    try {
+        insertarOActualizar($dataInsert, 'productos_precios_historial');
+        return true;
+    } catch (Exception $e) {
+        return false;
+    }
+}
+
+/**
+ * Consulta el historial de cambios de precios con filtros.
+ */
+function getHistorialPrecios(array $filtros = [], int $limite = 500): array {
+    $whereParts = [];
+    $params = [];
+
+    if (!empty($filtros['idProducto']) && (int)$filtros['idProducto'] > 0) {
+        $whereParts[] = "idProducto = :idProducto";
+        $params[':idProducto'] = (int)$filtros['idProducto'];
+    }
+
+    if (!empty($filtros['idUsuario']) && (int)$filtros['idUsuario'] > 0) {
+        $whereParts[] = "idUsuario = :idUsuario";
+        $params[':idUsuario'] = (int)$filtros['idUsuario'];
+    }
+
+    if (!empty($filtros['fechaDesde'])) {
+        $whereParts[] = "DATE(created_at) >= :fechaDesde";
+        $params[':fechaDesde'] = $filtros['fechaDesde'];
+    }
+
+    if (!empty($filtros['fechaHasta'])) {
+        $whereParts[] = "DATE(created_at) <= :fechaHasta";
+        $params[':fechaHasta'] = $filtros['fechaHasta'];
+    }
+
+    if (!empty($filtros['origen'])) {
+        $whereParts[] = "origen = :origen";
+        $params[':origen'] = $filtros['origen'];
+    }
+
+    $whereSql = !empty($whereParts) ? "WHERE " . implode(' AND ', $whereParts) : "";
+    $limite = max(1, min(2000, $limite));
+
+    return consultar($params, "SELECT * FROM productos_precios_historial $whereSql ORDER BY created_at DESC, idHistorial DESC LIMIT $limite");
+}
+
+/**
+ * Consulta el historial de un producto específico.
+ */
+function getHistorialPreciosProducto(int $idProducto, int $limite = 100): array {
+    return getHistorialPrecios(['idProducto' => $idProducto], $limite);
+}
+

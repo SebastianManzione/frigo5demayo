@@ -115,15 +115,17 @@ $idTicket='CAE#'.$ventaAfip[0]['cae'];
             <tbody>
                 <?php
                 $total = 0;
-                $totalLinea=0;
                 foreach ($detalleVenta as $producto) {
-                    $total += $producto["cantidad"] * $producto["precio"];
-                    $totalLinea=$producto["cantidad"] * $producto["precio"];
+                    $cantVal = (float)($producto["cantidad"] ?? 0);
+                    $cantTxt = (round($cantVal) == $cantVal && $cantVal <= 20) ? (int)$cantVal : number_format($cantVal, 3, ',', '.');
+                    $precioVal = (float)($producto["precio"] ?? 0);
+                    $subtotalVal = (float)($producto["totalLinea"] ?? ($cantVal * $precioVal));
+                    $total += $subtotalVal;
                 ?>
                     <tr>
-                        <td ><?= number_format($producto["cantidad"]) ?></td>
-                        <td ><?= substr($producto["nombre"], 0,16);  ?></td>
-                        <td >$<?=number_format($totalLinea, 2) ?></td>
+                        <td ><?= $cantTxt ?></td>
+                        <td ><?= htmlspecialchars(substr($producto["nombre"], 0, 18)) ?></td>
+                        <td >$<?= number_format($subtotalVal, 2, ',', '.') ?></td>
                     </tr>
                 <?php } ?>
             </tbody>
@@ -131,7 +133,7 @@ $idTicket='CAE#'.$ventaAfip[0]['cae'];
           
 
             <tr>
-                <td colspan="3" class="centrado">Total $<?=number_format($total,2)?></td>
+                <td colspan="3" class="centrado">Total $<?=number_format($total, 2, ',', '.')?></td>
             </tr>
 
           <tr>

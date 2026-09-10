@@ -21,8 +21,8 @@ $cantidadActualizados = 0;
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['guardar_precios_masivos'])) {
   $ids = [];
   $_camposPrecio = $ocultarCosto
-    ? ['precio', 'precioAnterior', 'precioMayorista']
-    : ['precio', 'precioAnterior', 'precioMayorista', 'precioCosto'];
+    ? ['precio', 'precioAnterior']
+    : ['precio', 'precioAnterior', 'precioCosto'];
   foreach ($_camposPrecio as $campoPrecio) {
     if (!empty($_POST[$campoPrecio]) && is_array($_POST[$campoPrecio])) {
       $ids = array_merge($ids, array_keys($_POST[$campoPrecio]));
@@ -43,7 +43,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['guardar_precios_masiv
     $data = [
       'precio' => normalizarPrecioMasivo($_POST['precio'][$idProducto] ?? $productoActual['precio'] ?? 0),
       'precioAnterior' => normalizarPrecioMasivo($_POST['precioAnterior'][$idProducto] ?? $productoActual['precioAnterior'] ?? 0),
-      'precioMayorista' => normalizarPrecioMasivo($_POST['precioMayorista'][$idProducto] ?? $productoActual['precioMayorista'] ?? 0),
       'precioCosto' => $ocultarCosto
         ? round((float)($productoActual['precioCosto'] ?? 0), 2)
         : normalizarPrecioMasivo($_POST['precioCosto'][$idProducto] ?? $productoActual['precioCosto'] ?? 0),
@@ -65,6 +64,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['guardar_precios_masiv
 
     if (!$cambios) {
       continue;
+    }
+
+    if (function_exists('registrarCambioPrecio')) {
+      registrarCambioPrecio($idProducto, $data, 'Actualización Masiva de Precios');
     }
 
     $res = insertarOActualizar($data, 'productos', 'idProducto', $idProducto);
@@ -104,7 +107,7 @@ if (!empty($where)) {
   $whereSql = ' WHERE ' . implode(' AND ', $where);
 }
 
-$productosPrecios = consultar($params, "SELECT p.idProducto, p.codProd, p.codSubProd, p.nombre, p.detalle, p.precio, p.precioAnterior, p.precioMayorista, COALESCE(p.precioCosto, 0) AS precioCosto, p.activo, p.tienda
+$productosPrecios = consultar($params, "SELECT p.idProducto, p.codProd, p.codSubProd, p.nombre, p.detalle, p.precio, p.precioAnterior, COALESCE(p.precioCosto, 0) AS precioCosto, p.activo, p.tienda
   FROM productos p
   $whereSql
   ORDER BY p.nombre ASC, p.codProd ASC, p.codSubProd ASC");
@@ -272,7 +275,6 @@ $totalProductos = (int)($totalProductos[0]['total'] ?? 0);
                     <th>Detalle</th>
                     <th class="precio-cell">Precio</th>
                     <th class="precio-cell">Precio ant.</th>
-                    <th class="precio-cell">Mayorista $</th>
                     <?php if (!$ocultarCosto): ?><th class="precio-cell">Costo</th><?php endif; ?>
                     <th style="width:90px;">Estado</th>
                     <th style="width:155px;">Accion</th>
@@ -297,9 +299,6 @@ $totalProductos = (int)($totalProductos[0]['total'] ?? 0);
                       </td>
                       <td>
                         <input type="number" step="0.01" min="0" class="form-control form-control-sm precio-input js-precio-input" name="precioAnterior[<?= $idProducto ?>]" value="<?= htmlspecialchars((string)((float)$producto['precioAnterior']), ENT_QUOTES, 'UTF-8') ?>" data-original="<?= htmlspecialchars((string)((float)$producto['precioAnterior']), ENT_QUOTES, 'UTF-8') ?>">
-                      </td>
-                      <td>
-                        <input type="number" step="0.01" min="0" class="form-control form-control-sm precio-input js-precio-input" name="precioMayorista[<?= $idProducto ?>]" value="<?= htmlspecialchars((string)((float)$producto['precioMayorista']), ENT_QUOTES, 'UTF-8') ?>" data-original="<?= htmlspecialchars((string)((float)$producto['precioMayorista']), ENT_QUOTES, 'UTF-8') ?>">
                       </td>
                       <?php if (!$ocultarCosto): ?>
                       <td>
@@ -491,7 +490,7 @@ $totalProductos = (int)($totalProductos[0]['total'] ?? 0);
       if (data.producto) {
         jQuery('#mpc-referencia').html(
           '<strong>Precio minorista:</strong> $' + parseFloat(data.producto.precio || 0).toFixed(2) +
-          ' &nbsp;|&nbsp; <strong>Mayorista:</strong> $' + parseFloat(data.producto.precioMayorista || 0).toFixed(2)
+          ' &nbsp;|&nbsp; <span class="text-muted">El precio por cliente pisa minorista y tramos.</span>'
         );
       }
 
@@ -638,7 +637,6 @@ $totalProductos = (int)($totalProductos[0]['total'] ?? 0);
       if (data.producto) {
         jQuery('#mpp-referencia').html(
           '<strong>Precio minorista:</strong> $' + parseFloat(data.producto.precio || 0).toFixed(2) +
-          ' &nbsp;|&nbsp; <strong>Mayorista:</strong> $' + parseFloat(data.producto.precioMayorista || 0).toFixed(2) +
           ' &nbsp;|&nbsp; <strong>Costo actual:</strong> $' + parseFloat(data.producto.precioCosto || 0).toFixed(2)
         );
       }

@@ -303,7 +303,8 @@ foreach ($clientes as $c) {
       <?php } ?>
 
       <div class="alert alert-info">
-        <p class="mb-1">Esto deja cada cuenta en <strong>cero</strong> y carga un <strong>saldo inicial</strong> (positivo = el cliente debe; negativo = a favor).</p>
+        <p class="mb-1">Esto deja cada cuenta en <strong>cero</strong> y carga un <strong>saldo inicial</strong>.</p>
+        <p class="mb-1"><strong>Signos:</strong> nos deben = <span class="text-danger font-weight-bold">rojo sin signo</span>. A favor / le debemos = <span class="text-success font-weight-bold">verde con menos</span>.</p>
         <p class="mb-1"><strong>Cerrar e iniciar</strong> (recomendado): conserva el historial, anota un cierre y un saldo inicial.</p>
         <p class="mb-1"><strong>Reemplazar historial</strong>: borra los movimientos de los clientes elegidos (queda backup JSON) y deja solo el saldo inicial.</p>
         <p class="mb-0">Se listan <strong>todos</strong> los clientes (excepto el ID 1). Los de contado vienen destildados: tildalos si también les cargás saldo inicial.</p>
@@ -325,7 +326,7 @@ foreach ($clientes as $c) {
             <span class="info-box-icon bg-warning"><i class="fas fa-dollar-sign"></i></span>
             <div class="info-box-content">
               <span class="info-box-text">Deuda actual (campo)</span>
-              <span class="info-box-number">$<?= number_format($totalDeuda, 2, ',', '.') ?></span>
+              <span class="info-box-number"><?= fmtSaldoCtaCteHtml($totalDeuda) ?></span>
             </div>
           </div>
         </div>
@@ -339,7 +340,7 @@ foreach ($clientes as $c) {
             <input type="file" name="csv" accept=".csv,text/csv" class="form-control mr-2" required>
             <button class="btn btn-outline-primary" type="submit">Leer CSV</button>
           </form>
-          <small class="text-muted">Columnas: <code>idCliente;saldo_inicial</code> (también vale coma). Después revisá la grilla y aplicá.</small>
+          <small class="text-muted">Columnas: <code>idCliente;saldo_inicial</code> (también vale coma). Positivo = nos deben. Negativo = a favor.</small>
         </div>
       </div>
 
@@ -402,10 +403,12 @@ foreach ($clientes as $c) {
                     <?php if ((int)$c['activo'] !== 1) { ?><span class="badge badge-dark">desactivado</span><?php } ?>
                     <?php if ((int)$c['flag_ctacte'] !== 1) { ?><span class="badge badge-secondary">contado</span><?php } ?>
                     <?php if ($desfasado) { ?><span class="badge badge-warning" title="Campo y movimientos no coinciden">desfasado</span><?php } ?>
+                    <?php if ($saldoCampo > 0.009) { ?><span class="badge badge-danger">nos deben</span><?php } ?>
+                    <?php if ($saldoCampo < -0.009) { ?><span class="badge badge-success">a favor</span><?php } ?>
                   </td>
                   <td class="text-right" data-order="<?= (int)$c['cant_mov'] ?>"><?= (int)$c['cant_mov'] ?></td>
-                  <td class="text-right" data-order="<?= htmlspecialchars(number_format($saldoCampo, 2, '.', '')) ?>">$<?= number_format($saldoCampo, 2, ',', '.') ?></td>
-                  <td class="text-right" data-order="<?= htmlspecialchars(number_format($saldoLibro, 2, '.', '')) ?>">$<?= number_format($saldoLibro, 2, ',', '.') ?></td>
+                  <td class="text-right" data-order="<?= htmlspecialchars(number_format($saldoCampo, 2, '.', '')) ?>"><?= fmtSaldoCtaCteHtml($saldoCampo) ?></td>
+                  <td class="text-right" data-order="<?= htmlspecialchars(number_format($saldoLibro, 2, '.', '')) ?>"><?= fmtSaldoCtaCteHtml($saldoLibro) ?></td>
                   <td data-order="<?= htmlspecialchars(number_format($inicial, 2, '.', '')) ?>">
                     <input type="text" class="form-control form-control-sm text-right inp-saldo" name="saldo_inicial[<?= $idc ?>]" value="<?= htmlspecialchars(number_format($inicial, 2, '.', '')) ?>" data-actual="<?= htmlspecialchars(number_format($saldoCampo, 2, '.', '')) ?>">
                   </td>

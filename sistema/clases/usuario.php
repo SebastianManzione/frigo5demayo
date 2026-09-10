@@ -50,7 +50,7 @@ function getCatalogoModulos(){
         'stock_general'       => ['label' => 'Stock y Etiquetas',     'icono' => 'fas fa-warehouse',     'paginas' => ['stock_general', 'stock', 'etiquetas_pendientes', 'producto_stock', 'marcar_etiqueta_impresa']],
         'ingreso_stock'       => ['label' => 'Ingreso de Stock',      'icono' => 'fas fa-truck',         'paginas' => ['ingreso_stock_historial', 'ingreso_lotes_historial', 'producto_stock_alta', 'producto_stock_lector']],
         'config'              => ['label' => 'Configuración / TVs',   'icono' => 'fas fa-cog',           'paginas' => ['config', 'tvs_admin', 'lista_precios_tv', 'turnero_operador', 'turnero_pantalla']],
-        'arca'                => ['label' => 'ARCA / Facturación',    'icono' => 'fas fa-file-invoice-dollar', 'paginas' => ['facturas_arca', 'factura_arca', 'config_arca']],
+        'arca'                => ['label' => 'ARCA / Facturación',    'icono' => 'fas fa-file-invoice-dollar', 'paginas' => ['facturas_arca', 'iva_ventas', 'factura_arca', 'config_arca']],
         'proveedores'         => ['label' => 'Proveedores',            'icono' => 'fas fa-building',        'paginas' => ['proveedores', 'proveedor', 'proveedor_alta', 'ctaCte_proveedor', 'ctacte_proveedor_saldo_inicial']],
         'pago_proveedores'    => ['label' => 'Pago a Proveedores',    'icono' => 'fas fa-money-bill-wave','paginas' => ['pago_proveedores']],
         'caja_admin'          => ['label' => 'Caja Administrativo',    'icono' => 'fas fa-briefcase',      'paginas' => ['caja_admin', 'buzon_admin_historico']],

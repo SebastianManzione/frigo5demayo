@@ -1,4 +1,10 @@
-<?php include('includes.php');
+<?php
+if (!headers_sent()) {
+  header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+  header('Pragma: no-cache');
+  header('Expires: 0');
+}
+include('includes.php');
 
 $tvIdRaw = strtolower(trim((string)($_GET['tv_id'] ?? '')));
 $tvId = preg_match('/^[a-z0-9_-]{1,60}$/', $tvIdRaw) ? $tvIdRaw : '';
@@ -858,7 +864,7 @@ body.tv-theme-claro .tv-prod-thumb {
 }
 .tv-spotlight.show { display: flex; }
 
-/* Turnero integrado en lista de precios */
+/* Turnero integrado en lista de precios (Optimizado GPU para TV Box) */
 .tv-turnero-widget {
   position: fixed;
   right: 14px;
@@ -866,18 +872,18 @@ body.tv-theme-claro .tv-prod-thumb {
   bottom: auto;
   z-index: 10050;
   width: min(300px, 36vw);
-  background: linear-gradient(180deg, rgba(18,18,18,.96), rgba(8,8,8,.98));
+  background: #111111;
   border: 2px solid rgba(217,180,95,.55);
   border-radius: 14px;
-  box-shadow: 0 14px 36px rgba(0,0,0,.5);
+  box-shadow: 0 14px 36px rgba(0,0,0,.6);
   color: #f3ecd2;
   padding: 10px 12px;
-  backdrop-filter: blur(6px);
   display: none;
+  transform: translateZ(0);
 }
 .tv-turnero-widget.show { display: block; }
 body.tv-theme-claro .tv-turnero-widget {
-  background: linear-gradient(180deg, rgba(255,253,248,.96), rgba(247,243,234,.98));
+  background: #ffffff;
   color: #2b2418;
   border-color: rgba(168,116,29,.35);
 }
@@ -897,7 +903,7 @@ body.tv-theme-claro .tv-turnero-widget {
   align-items: center;
   padding: 5px 6px;
   border-radius: 8px;
-  background: rgba(255,255,255,.04);
+  background: rgba(255,255,255,.05);
 }
 .tv-turnero-widget-item .num {
   font-size: 1.35rem;
@@ -930,8 +936,9 @@ body.tv-theme-claro .tv-turnero-widget {
   display: none;
   align-items: center;
   justify-content: center;
-  background: rgba(4,4,4,.97);
+  background: #050505;
   padding: 2rem;
+  transform: translateZ(0);
 }
 .tv-turnero-spotlight.show { display: flex; }
 body.tv-android .tv-turnero-spotlight {
@@ -2212,6 +2219,18 @@ function ocultarSpotlight() {
   const turneroSpot = document.getElementById('tvTurneroSpotlight');
   const turneroActivo = !!(turneroSpot && turneroSpot.classList.contains('show'));
 
+  const media = document.getElementById('tvSpotlightMedia');
+  if (media) {
+    const v = media.querySelector('video');
+    if (v) {
+      try {
+        v.pause();
+        v.removeAttribute('src');
+        v.load();
+      } catch (e) {}
+    }
+  }
+
   if (!wrap) {
     if (!turneroActivo) document.body.classList.remove('tv-spotlight-active');
     return;
@@ -2433,10 +2452,12 @@ async function cargarPrecios() {
       }
     }
   } catch (e) {
-    detenerScrollGrid();
-    const body = document.getElementById('tvListContainer');
-    if (body) body.innerHTML =
-      '<div class="tv-loading" style="color:#ef4444;">Error de conexión</div>';
+    if (!_ultimaFirmaPrecios) {
+      detenerScrollGrid();
+      const body = document.getElementById('tvListContainer');
+      if (body) body.innerHTML =
+        '<div class="tv-loading" style="color:#ef4444;">Error de conexión</div>';
+    }
   } finally {
     _fetchPreciosEnCurso = false;
   }
@@ -2466,7 +2487,7 @@ document.addEventListener('visibilitychange', () => {
 
 cargarPrecios();
 
-/* ─── Turnero integrado (lista + llamados) ───────────────────────── */
+/* ─── Turnero integrado (lista + llamados) - Optimizado Android Kiosk ─── */
 (function initTurneroEnLista() {
   if (!TV_TURNERO_EN_LISTA) return;
 
@@ -2492,9 +2513,10 @@ cargarPrecios();
   let turneroSpotTimeout = null;
   let turneroSpotUntilMs = 0;
   let pollTimer = null;
-  let pageBuildServidor = String(TV_PAGE_BUILD || '');
+  let _isPollingTurnero = false;
+  let _lastUltimosSig = '';
 
-  function ensureAudio() {
+  function getAudioContext() {
     try {
       if (!audioCtx) {
         const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -2503,66 +2525,95 @@ cargarPrecios();
       if (audioCtx && audioCtx.state === 'suspended') {
         audioCtx.resume().catch(() => {});
       }
-      if (audioCtx) {
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        gain.gain.value = 0.0001;
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start();
-        osc.stop(audioCtx.currentTime + 0.01);
-      }
-    } catch (e) {}
+      return (audioCtx && audioCtx.state === 'running') ? audioCtx : null;
+    } catch (e) {
+      return null;
+    }
   }
 
-  function playTone(freq, start, dur, type, vol) {
-    if (!audioCtx) return;
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
-    osc.type = type || 'sine';
-    osc.frequency.value = freq;
-    const peak = Math.max(0.05, Math.min(0.95, vol || 0.75));
-    gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.exponentialRampToValueAtTime(peak, start + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
-    osc.connect(gain);
-    gain.connect(audioCtx.destination);
-    osc.start(start);
-    osc.stop(start + dur + 0.02);
+  function initAudioUnlock() {
+    const unlock = () => {
+      try {
+        if (!audioCtx) {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (Ctx) audioCtx = new Ctx();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+      } catch (e) {}
+    };
+    ['touchstart', 'click', 'keydown'].forEach((evt) => {
+      document.addEventListener(evt, unlock, { once: true, passive: true });
+    });
+  }
+  initAudioUnlock();
+
+  function playTone(freq, startOffset, dur, type, vol) {
+    try {
+      const ctx = getAudioContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const start = now + (startOffset || 0);
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type || 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      const peak = Math.max(0.05, Math.min(0.95, vol || 0.75));
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      // Limpieza garantizada de nodos nativos (previene fugas de memoria en WebView)
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          gain.disconnect();
+        } catch (e) {}
+      };
+
+      osc.start(start);
+      osc.stop(start + dur + 0.04);
+    } catch (e) {}
   }
 
   function playTurneroSound() {
     if (!sonidoActivo) return;
-    ensureAudio();
-    if (!audioCtx) return;
-    const now = audioCtx.currentTime;
-    if (sonidoTipo === 'ding') {
-      playTone(988, now, 0.5, 'sine', 0.85);
-      playTone(1318, now + 0.1, 0.55, 'sine', 0.75);
-      playTone(988, now, 0.45, 'triangle', 0.45);
-    } else if (sonidoTipo === 'campana') {
-      playTone(523, now, 0.75, 'triangle', 0.8);
-      playTone(659, now + 0.08, 0.75, 'triangle', 0.7);
-      playTone(784, now + 0.16, 0.9, 'sine', 0.65);
-      playTone(1046, now + 0.2, 0.7, 'sine', 0.4);
-    } else if (sonidoTipo === 'beep') {
-      playTone(880, now, 0.28, 'square', 0.55);
-      playTone(880, now + 0.35, 0.28, 'square', 0.55);
-      playTone(880, now, 0.28, 'sine', 0.4);
-      playTone(880, now + 0.35, 0.28, 'sine', 0.4);
-    } else {
-      playTone(880, now, 0.38, 'sine', 0.85);
-      playTone(1109, now + 0.16, 0.38, 'sine', 0.85);
-      playTone(1319, now + 0.32, 0.45, 'sine', 0.9);
-      playTone(880, now, 0.35, 'triangle', 0.45);
-      playTone(1109, now + 0.16, 0.35, 'triangle', 0.45);
-      playTone(1319, now + 0.32, 0.4, 'triangle', 0.5);
-    }
+    try {
+      if (sonidoTipo === 'ding') {
+        playTone(988, 0, 0.5, 'sine', 0.85);
+        playTone(1318, 0.1, 0.55, 'sine', 0.75);
+        playTone(988, 0, 0.45, 'triangle', 0.45);
+      } else if (sonidoTipo === 'campana') {
+        playTone(523, 0, 0.75, 'triangle', 0.8);
+        playTone(659, 0.08, 0.75, 'triangle', 0.7);
+        playTone(784, 0.16, 0.9, 'sine', 0.65);
+        playTone(1046, 0.2, 0.7, 'sine', 0.4);
+      } else if (sonidoTipo === 'beep') {
+        playTone(880, 0, 0.28, 'square', 0.55);
+        playTone(880, 0.35, 0.28, 'square', 0.55);
+        playTone(880, 0, 0.28, 'sine', 0.4);
+        playTone(880, 0.35, 0.28, 'sine', 0.4);
+      } else {
+        playTone(880, 0, 0.38, 'sine', 0.85);
+        playTone(1109, 0.16, 0.38, 'sine', 0.85);
+        playTone(1319, 0.32, 0.45, 'sine', 0.9);
+        playTone(880, 0, 0.35, 'triangle', 0.45);
+        playTone(1109, 0.16, 0.35, 'triangle', 0.45);
+        playTone(1319, 0.32, 0.4, 'triangle', 0.5);
+      }
+    } catch (e) {}
   }
 
   function renderUltimos(ultimos) {
     if (!TV_TURNERO_WIDGET || !widgetList) return;
     const items = Array.isArray(ultimos) ? ultimos.slice(0, 3) : [];
+    const sig = items.map(it => `${it.id || ''}:${it.numero || ''}:${it.ventanilla || ''}:${it.created_at || ''}`).join('|');
+    if (sig === _lastUltimosSig) return;
+    _lastUltimosSig = sig;
+
     if (!items.length) {
       widgetList.innerHTML = '<div class="tv-turnero-widget-empty">Sin llamados aún</div>';
       return;
@@ -2572,8 +2623,8 @@ cargarPrecios();
       const nombre = it.nombre || ('Balanza ' + (it.ventanilla || ''));
       const hora = it.created_at ? String(it.created_at).slice(11, 16) : '';
       return `<div class="tv-turnero-widget-item">
-        <div class="num">${num}</div>
-        <div class="meta">${nombre}${hora ? `<small>${hora}</small>` : ''}</div>
+        <div class="num">${esc(String(num))}</div>
+        <div class="meta">${esc(String(nombre))}${hora ? `<small>${esc(String(hora))}</small>` : ''}</div>
       </div>`;
     }).join('');
   }
@@ -2582,6 +2633,17 @@ cargarPrecios();
     const wrap = document.getElementById('tvSpotlight');
     if (wrap) {
       wrap.classList.remove('show', 'is-hiding', 'is-offer', 'is-destacado', 'is-long-name', 'is-very-long-name', 'is-long-price', 'is-very-long-price', 'is-text-heavy', 'is-media-only', 'is-no-media', 'is-product');
+    }
+    const media = document.getElementById('tvSpotlightMedia');
+    if (media) {
+      const v = media.querySelector('video');
+      if (v) {
+        try {
+          v.pause();
+          v.removeAttribute('src');
+          v.load();
+        } catch (e) {}
+      }
     }
     if (typeof spotlightHideTimeout !== 'undefined' && spotlightHideTimeout) {
       clearTimeout(spotlightHideTimeout);
@@ -2595,38 +2657,16 @@ cargarPrecios();
   }
 
   function restaurarListaVisible() {
-    // Fuerza restauración por si un CSS viejo (cache Android) dejó visibility:hidden.
-    const nodos = [
-      document.getElementById('tvListContainer'),
-      document.querySelector('.tv-header'),
-      document.querySelector('.tv-footer'),
-      document.getElementById('tvMarquee'),
-      document.querySelector('.tv-body'),
-    ];
-    nodos.forEach((el) => {
-      if (!el) return;
-      el.style.visibility = 'visible';
-      el.style.opacity = '1';
-      if (el.id === 'tvListContainer' || el.classList.contains('tv-body')) {
-        el.style.display = '';
-      }
-    });
-    document.body.classList.remove('tv-spotlight-active');
-  }
-
-  function limpiarSpotlightHuerfano() {
+    const turneroOn = spot && spot.classList.contains('show');
     const prod = document.getElementById('tvSpotlight');
-    const prodOn = !!(prod && prod.classList.contains('show'));
-    const turneroOn = spot.classList.contains('show');
-    if (!prodOn && !turneroOn) {
-      restaurarListaVisible();
-    }
-    if (!turneroOn && turneroSpotUntilMs) {
-      turneroSpotUntilMs = 0;
+    const prodOn = prod && prod.classList.contains('show');
+    if (!turneroOn && !prodOn) {
+      document.body.classList.remove('tv-spotlight-active');
     }
   }
 
   function ocultarTurneroSpotlight(reanudarProductos) {
+    if (!spot) return;
     spot.classList.remove('show');
     try { spot.style.display = 'none'; } catch (e) {}
     turneroSpotUntilMs = 0;
@@ -2636,7 +2676,6 @@ cargarPrecios();
     }
     restaurarListaVisible();
 
-    // Primero dejar la lista de precios visible; las promos vuelven después.
     if (reanudarProductos && typeof spotlightDisparadorFn === 'function' && Array.isArray(spotlightMixedPool) && spotlightMixedPool.length) {
       if (typeof spotlightNextTimeout !== 'undefined' && spotlightNextTimeout) {
         clearTimeout(spotlightNextTimeout);
@@ -2651,8 +2690,8 @@ cargarPrecios();
   }
 
   function asegurarTurneroSpotlightExpirado() {
-    limpiarSpotlightHuerfano();
-    if (!spot.classList.contains('show')) {
+    if (!spot || !spot.classList.contains('show')) {
+      restaurarListaVisible();
       return;
     }
     if (!turneroSpotUntilMs) {
@@ -2683,8 +2722,10 @@ cargarPrecios();
   }
 
   async function pollTurnero() {
-    asegurarTurneroSpotlightExpirado();
+    if (_isPollingTurnero) return;
+    _isPollingTurnero = true;
     try {
+      asegurarTurneroSpotlightExpirado();
       const url = `${API_LP}?action=turnero_estado&_=${Date.now()}`;
       const res = await fetch(url, { cache: 'no-store' });
       const json = await res.json();
@@ -2694,25 +2735,17 @@ cargarPrecios();
       const cfg = data.config || {};
       const settings = data.settings || {};
 
-      // Soft-reload solo si el build del servidor es mas nuevo y estable.
-      if (settings.tv_page_build) {
-        const buildSrv = String(settings.tv_page_build);
-        if (!pageBuildServidor) {
-          pageBuildServidor = buildSrv;
-        } else if (buildSrv && pageBuildServidor && buildSrv !== pageBuildServidor) {
-          // Evitar loops: una sola recarga por sesion.
-          pageBuildServidor = buildSrv;
-          try {
-            if (!window.__tvBuildReloaded) {
-              window.__tvBuildReloaded = true;
-              location.reload();
-            }
-          } catch (e) {}
-          return;
+      const nextRefreshMs = Math.max(1000, parseInt(settings.turnero_refresh_ms || 2000, 10) || 2000);
+      if (nextRefreshMs !== refreshMs) {
+        refreshMs = nextRefreshMs;
+        if (pollTimer) {
+          clearInterval(pollTimer);
+          pollTimer = setInterval(() => {
+            if (document.visibilityState !== 'hidden') pollTurnero();
+          }, refreshMs);
         }
       }
 
-      refreshMs = Math.max(1000, parseInt(settings.turnero_refresh_ms || 2000, 10) || 2000);
       sonidoActivo = settings.turnero_sonido_activo !== false && settings.turnero_sonido_activo !== 0 && settings.turnero_sonido_activo !== '0';
       sonidoTipo = String(settings.turnero_sonido_tipo || 'triple').toLowerCase();
       const spotCfg = parseInt(settings.turnero_spotlight_ms || spotlightMs, 10) || spotlightMs;
@@ -2745,22 +2778,29 @@ cargarPrecios();
     } catch (e) {
       // silencioso
     } finally {
+      _isPollingTurnero = false;
       asegurarTurneroSpotlightExpirado();
     }
   }
 
-  document.addEventListener('click', ensureAudio, { once: true });
-  document.addEventListener('keydown', ensureAudio, { once: true });
-  document.addEventListener('touchstart', ensureAudio, { once: true });
-  ensureAudio();
-
   pollTurnero();
-  // Watchdog por reloj: en WebView Android setTimeout a veces no dispara.
-  setInterval(asegurarTurneroSpotlightExpirado, 400);
   pollTimer = setInterval(() => {
     if (document.visibilityState !== 'hidden') pollTurnero();
   }, 2000);
 })();
+
+// Watchdog global para evitar pantalla blanca/congelada en Android WebView Kiosk
+window.addEventListener('error', () => {
+  try {
+    const listContainer = document.getElementById('tvListContainer');
+    if (listContainer && (!listContainer.children.length || listContainer.innerHTML.includes('tv-loading'))) {
+      cargarPrecios();
+    }
+  } catch (e) {}
+});
+window.addEventListener('unhandledrejection', () => {
+  // Prevenir que promesas no capturadas detengan el ciclo de eventos
+});
 </script>
 
 <?php include('inc/footer.php'); ?>

@@ -249,11 +249,36 @@ try {
         case 'cancelar_pedido':
             try {
                 $idPedidoPrep = (int)($_POST['idPedidoPrep'] ?? 0);
-                salir(true, pedidosPrepCancelar($pdo, $idPedidoPrep));
+                if (!empty($_POST['borrar'])) {
+                    salir(true, pedidosPrepEliminar($pdo, $idPedidoPrep));
+                } else {
+                    salir(true, pedidosPrepCancelar($pdo, $idPedidoPrep));
+                }
             } catch (InvalidArgumentException $e) {
                 salir(false, null, $e->getMessage());
             } catch (RuntimeException $e) {
                 salir(false, null, $e->getMessage());
+            }
+            break;
+
+        case 'borrar_pedido':
+        case 'eliminar_pedido':
+            try {
+                $idPedidoPrep = (int)($_POST['idPedidoPrep'] ?? 0);
+                salir(true, pedidosPrepEliminar($pdo, $idPedidoPrep));
+            } catch (InvalidArgumentException $e) {
+                salir(false, null, $e->getMessage());
+            } catch (RuntimeException $e) {
+                salir(false, null, $e->getMessage());
+            }
+            break;
+
+        case 'borrar_cancelados':
+        case 'purgar_cancelados':
+            try {
+                salir(true, pedidosPrepPurgarCancelados($pdo));
+            } catch (Throwable $e) {
+                salir(false, null, 'Error al purgar pedidos cancelados: ' . $e->getMessage());
             }
             break;
 
@@ -403,10 +428,12 @@ try {
 
             // Obtener detalle
             $stmtDet = $pdo->prepare("
-                SELECT idDetalle, idProducto, nombre, cantidad, precio, subtotal,
-                       COALESCE(estadoItem, 'pendiente') AS estadoItem
-                FROM pedidos_preparacion_detalle
-                WHERE idPedidoPrep = ? ORDER BY idDetalle ASC
+                SELECT d.idDetalle, d.idProducto, d.nombre, d.cantidad, d.precio, d.subtotal,
+                       COALESCE(d.estadoItem, 'pendiente') AS estadoItem,
+                       COALESCE(p.codProd, d.idProducto) AS codProd
+                FROM pedidos_preparacion_detalle d
+                LEFT JOIN productos p ON p.idProducto = d.idProducto
+                WHERE d.idPedidoPrep = ? ORDER BY d.idDetalle ASC
             ");
             $stmtDet->execute([$idPedidoPrep]);
             $filasDetalle = $stmtDet->fetchAll(PDO::FETCH_ASSOC);
@@ -542,14 +569,17 @@ try {
 
             // Insertar líneas en balmanz_ventas_detalles
             $stmtDd = $pdo->prepare("INSERT INTO balmanz_ventas_detalles
-                (venta_id, id_vendedor, codigo_vendedor, codigo_producto, nombre, precio, cantidad, subtotal, vendedor)
-                VALUES (:vid, :idv, :codv, :codp, :nom, :precio, :cant, :sub, :vend)");
+                (venta_id, id_vendedor, codigo_vendedor, codigo_producto, id_producto, nombre, precio, cantidad, subtotal, vendedor)
+                VALUES (:vid, :idv, :codv, :codp, :idp, :nom, :precio, :cant, :sub, :vend)");
             foreach ($detalle as $item) {
+                $idP = !empty($item['idProducto']) ? (int)$item['idProducto'] : null;
+                $codP = !empty($item['codProd']) ? (string)$item['codProd'] : ($idP ? (string)$idP : '0');
                 $stmtDd->execute([
                     ':vid'   => $venta_id,
                     ':idv'   => $idCajero,
                     ':codv'  => (string)$idCajero,
-                    ':codp'  => $item['idProducto'] ? (string)$item['idProducto'] : '0',
+                    ':codp'  => $codP,
+                    ':idp'   => $idP,
                     ':nom'   => $item['nombre'],
                     ':precio'=> (float)$item['precio'],
                     ':cant'  => (float)$item['cantidad'],
@@ -878,9 +908,14 @@ function puedeResolverPrecioCliente(PDO $pdo): bool {
 
 function recalcularCarrito(PDO $pdo, array $carrito, string $tipoPrecio, int $idCliente): array {
     $ids = [];
+    $cantidadesPorProducto = [];
     foreach ($carrito as $item) {
         $idProducto = (int)($item['idProducto'] ?? 0);
-        if ($idProducto > 0) $ids[$idProducto] = true;
+        $cantidad = (float)($item['cantidad'] ?? 0);
+        if ($idProducto > 0 && $cantidad > 0) {
+            $ids[$idProducto] = true;
+            $cantidadesPorProducto[$idProducto] = ($cantidadesPorProducto[$idProducto] ?? 0.0) + $cantidad;
+        }
     }
     if (empty($ids)) return ['items' => [], 'total' => 0.0];
 
@@ -893,7 +928,8 @@ function recalcularCarrito(PDO $pdo, array $carrito, string $tipoPrecio, int $id
         if ($idProducto <= 0 || $cantidad <= 0) continue;
 
         $cantidad = round(max(0.001, $cantidad), 3);
-        $precio = pedidosPrepResolverPrecioUnitario($pdo, $idProducto, $cantidad, $tipoPrecio, $idCliente);
+        $cantTotalProd = (float)($cantidadesPorProducto[$idProducto] ?? $cantidad);
+        $precio = pedidosPrepResolverPrecioUnitario($pdo, $idProducto, $cantTotalProd, $tipoPrecio, $idCliente);
 
         $nombre = trim((string)($item['nombre'] ?? ''));
         try {

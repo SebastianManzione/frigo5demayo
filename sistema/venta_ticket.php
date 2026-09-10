@@ -19,6 +19,10 @@ if (empty($venta)) {
   exit();
 }
 $venta = $venta[0];
+$codVenta = $venta['codVenta'] ?? '';
+$metaBalmanz = getVentaBalmanzMetaByCod($codVenta);
+$numeroTicket = (int)($metaBalmanz['numero_venta'] ?? 0);
+
 // Fallback de fecha (varios posibles nombres):
 $fechaRaw = $venta['fecha'] ?? $venta['fechaAlta'] ?? $venta['fecha_venta'] ?? $venta['fechaVenta'] ?? $venta['created_at'] ?? null;
 $timestamp = null;
@@ -30,7 +34,7 @@ if ($fechaRaw !== null) {
     if ($tmp !== false) { $timestamp = $tmp; }
   }
 }
-$fechaMostrar = $timestamp ? date('d/m/Y', $timestamp) : 'Sin fecha';
+$fechaMostrar = $timestamp ? date('d/m/Y H:i', $timestamp) : 'Sin fecha';
 $usuarioVentaArr = isset($venta['idUsuario']) ? getUsuario($venta['idUsuario']) : [];
 $usuarioVenta = (is_array($usuarioVentaArr) && count($usuarioVentaArr)>0) ? $usuarioVentaArr[0] : null;
 $condicionIvaArr = ($usuarioVenta && isset($usuarioVenta['idCondicionIva'])) ? getCondicionIva($usuarioVenta['idCondicionIva']) : [];
@@ -68,7 +72,7 @@ $totalVenta = 0;
 <html lang="es">
 <head>
 <meta charset="utf-8" />
-<title>Ticket Venta #<?=htmlspecialchars($venta['codVenta'])?></title>
+<title>Ticket <?= $numeroTicket > 0 ? ('#' . $numeroTicket) : ('#' . $idVenta) ?> - <?=htmlspecialchars($config['nombre_empresa'])?></title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <link rel="stylesheet" href="../assets/css/adminlte.min.css" />
 <link rel="stylesheet" href="../assets/css/all.min.css" />
@@ -99,7 +103,21 @@ $totalVenta = 0;
     <div class="logo-box">
         <img src="img/logo.png" alt="Logo">
         <h2 style="text-align:center;"><?=htmlspecialchars($config['nombre_empresa'])?></h2>
-        <div class="ticket-meta">Ticket #<?=htmlspecialchars($venta['codVenta'])?> | Fecha: <?=$fechaMostrar?></div>
+        <?php if ($numeroTicket > 0): ?>
+          <div class="ticket-meta" style="font-size:16px; font-weight:800; text-align:center; margin: 4px 0; color:#111;">
+            TICKET N° <?= $numeroTicket ?>
+          </div>
+          <div class="ticket-meta" style="font-size:11px; color:#666; text-align:center;">
+            Venta #<?= $idVenta ?> | Fecha: <?= $fechaMostrar ?>
+          </div>
+        <?php else: ?>
+          <div class="ticket-meta" style="font-size:16px; font-weight:800; text-align:center; margin: 4px 0; color:#111;">
+            VENTA N° <?= $idVenta ?>
+          </div>
+          <div class="ticket-meta" style="font-size:11px; color:#666; text-align:center;">
+            Cód: <?= htmlspecialchars($venta['codVenta']) ?> | Fecha: <?= $fechaMostrar ?>
+          </div>
+        <?php endif; ?>
     </div>
     <div>
       <strong>Razon Social:</strong> <?=htmlspecialchars($razonSocial ?? '')?><br>
@@ -128,14 +146,20 @@ $totalVenta = 0;
           $producto = getProducto($item['idProducto']);
           $codProd = rellenarConCeros($item['codProd'],4);
           $codSub  = rellenarConCeros($item['codSubProd'],4);
-          $unidad = (is_array($producto) && isset($producto['idUnidad'])) ? getUnidad($producto['idUnidad']) : null;
-          $simbolo = (is_array($unidad) && count($unidad)>0 && isset($unidad[0]['simbolo'])) ? $unidad[0]['simbolo'] : '';
+          $idUnidad = (is_array($producto) && isset($producto['idUnidad'])) ? (int)$producto['idUnidad'] : 0;
+          $unidad = ($idUnidad > 0) ? getUnidad($idUnidad) : null;
+          $simbolo = (is_array($unidad) && count($unidad)>0 && isset($unidad[0]['simbolo'])) ? strtoupper(trim($unidad[0]['simbolo'])) : '';
+          if ($simbolo === '') {
+            $simbolo = ($idUnidad === 1) ? 'UN' : 'KG';
+          }
+          $esUnidad = ($idUnidad === 1 || $simbolo === 'UN' || $simbolo === 'U');
           if (isset($item['idProductoStock']) && is_numeric($item['idProductoStock']) && $item['idProductoStock']>0) {
             $stock = getProductoStock($item['idProductoStock']);
-            $cantidad = (is_array($stock) && count($stock)>0 && isset($stock[0]['unidades'])) ? $stock[0]['unidades'] : 0;
+            $cantidad = (is_array($stock) && count($stock)>0 && isset($stock[0]['unidades'])) ? (float)$stock[0]['unidades'] : 0;
           } else {
-            $cantidad = $item['cantidad'];
+            $cantidad = (float)$item['cantidad'];
           }
+          $cantTxt = $esUnidad ? (((int)round($cantidad) == $cantidad) ? (int)$cantidad : number_format($cantidad, 2, ',', '.')) : number_format($cantidad, 3, ',', '.');
           
           // Obtener tipo de fraccionamiento
           $tipoFraccionamiento = '';
@@ -158,8 +182,8 @@ $totalVenta = 0;
             <td><?=htmlspecialchars($item['nombre'])?> <?=htmlspecialchars($item['detalle'])?></td>
             <td><?=htmlspecialchars($nroPieza)?></td>
             <td><?=$tipoFraccionamiento ?: '-'?></td>
-            <td class="num"><?=$cantidad?> <?=$simbolo?></td>
-            <td class="num">$<?=number_format($lineaTotal,2)?></td>
+            <td class="num"><?=$cantTxt?> <?=$simbolo?></td>
+            <td class="num">$<?=number_format($lineaTotal, 2, ',', '.')?></td>
           </tr>
         <?php } ?>
       </tbody>

@@ -17,6 +17,7 @@ $idCajeroFiltro = $idCajeroEnQuery ? (int)$_GET['id_cajero'] : $idUsuarioActual;
 if (!$puedeVerTodosCajeros) {
   $idCajeroFiltro = $idUsuarioActual;
 }
+$codigoMetodoFiltro = strtolower(trim((string)($_GET['codigo_metodo'] ?? '')));
 
 $turnoActualAbierto = null;
 $idCajeroCajaActual = $idCajeroFiltro > 0 ? $idCajeroFiltro : 0;
@@ -26,6 +27,7 @@ if (!$puedeVerTodosCajeros) {
 
 $errores = [];
 $cajerosFiltro = [];
+$metodosPagoFiltro = [];
 $cajaActualTotales = null;
 $cajaActualPagosMetodo = [];
 $cajaActualMovimientos = [];
@@ -51,6 +53,8 @@ if ($pdoCaja && $turnoActualAbierto) {
 
     try {
       $stmtMov = $pdoCaja->prepare("SELECT m.id_movimiento,
+                                           m.id_turno_caja,
+                                           m.id_cajero,
                                            m.tipo,
                                            m.estado,
                                            m.monto,
@@ -59,6 +63,11 @@ if ($pdoCaja && $turnoActualAbierto) {
                                            m.descripcion,
                                            m.created_at,
                                            m.controlado_at,
+                                           m.anulado_at,
+                                           m.anulado_por,
+                                           m.anulado_por_nombre,
+                                           m.motivo_anulacion,
+                                           COALESCE(mp.codigo, '') AS metodo_codigo,
                                            COALESCE(mp.nombre, 'Sin metodo') AS metodo_nombre,
                                            COALESCE(u.nombre, '') AS admin_control_nombre
                                     FROM balmanz_movimientos_caja m
@@ -70,6 +79,8 @@ if ($pdoCaja && $turnoActualAbierto) {
       $cajaActualMovimientos = $stmtMov->fetchAll();
     } catch (Exception $eMovJoin) {
       $stmtMov = $pdoCaja->prepare("SELECT m.id_movimiento,
+                                           m.id_turno_caja,
+                                           m.id_cajero,
                                            m.tipo,
                                            m.estado,
                                            m.monto,
@@ -78,6 +89,11 @@ if ($pdoCaja && $turnoActualAbierto) {
                                            m.descripcion,
                                            m.created_at,
                                            m.controlado_at,
+                                           m.anulado_at,
+                                           m.anulado_por,
+                                           m.anulado_por_nombre,
+                                           m.motivo_anulacion,
+                                           COALESCE(mp.codigo, '') AS metodo_codigo,
                                            COALESCE(mp.nombre, 'Sin metodo') AS metodo_nombre,
                                            '' AS admin_control_nombre
                                     FROM balmanz_movimientos_caja m
@@ -90,9 +106,11 @@ if ($pdoCaja && $turnoActualAbierto) {
 
     $stmtCobros = $pdoCaja->prepare("SELECT vp.created_at,
                                             vp.venta_id,
+                                            COALESCE(v.id, 0) AS numero_venta,
                                             vp.monto,
                                             COALESCE(vp.referencia, '') AS referencia,
-                                            COALESCE(mp.nombre, 'Sin metodo') AS metodo_nombre,
+                                            COALESCE(mp.codigo, '') AS metodo_codigo,
+                                           COALESCE(mp.nombre, 'Sin metodo') AS metodo_nombre,
                                             COALESCE(v.nombre_cliente, '') AS cliente_nombre
                                      FROM balmanz_venta_pagos vp
                                      LEFT JOIN balmanz_metodos_pago mp ON mp.id_metodo_pago = vp.id_metodo_pago
@@ -117,9 +135,13 @@ if ($pdoCaja && $turnoActualAbierto) {
         'numero_sobre' => 0,
         'referencia' => 'Venta #' . (string)($cobroRow['venta_id'] ?? ''),
         'descripcion' => $clienteCobro !== '' ? $clienteCobro : 'Cobro de venta',
+        'metodo_codigo' => strtolower(trim((string)($cobroRow['metodo_codigo'] ?? ''))) ?: 'sin_metodo',
         'metodo_nombre' => (string)($cobroRow['metodo_nombre'] ?? 'Sin metodo'),
         'admin_control_nombre' => '',
         'origen' => 'Cobro de venta',
+        'venta_id' => (string)($cobroRow['venta_id'] ?? ''),
+        'numero_venta' => (int)($cobroRow['numero_venta'] ?? 0),
+        'ticket_tipo' => 'venta',
       ];
     }
 
@@ -137,6 +159,8 @@ if ($pdoCaja && $turnoActualAbierto) {
         $origenMov = 'Rendición de chofer';
       } elseif ($refMov === 'cobro_cta_cte') {
         $origenMov = 'Cobro cuenta corriente';
+      } elseif ($refMov === 'pago_proveedor') {
+        $origenMov = 'Pago a proveedor';
       } elseif ($refMov === 'nota_credito') {
         $origenMov = 'Nota de crédito';
       } elseif ($tipoMov === 'ingreso') {
@@ -144,14 +168,48 @@ if ($pdoCaja && $turnoActualAbierto) {
       } elseif ($tipoMov === 'egreso') {
         $origenMov = 'Egreso';
       }
+      $movRow = cajaNormalizarMetodoMovimiento($movRow);
       $movRow['descripcion'] = $descMov;
       $movRow['origen'] = $origenMov;
+      $movRow['ticket_tipo'] = 'movimiento';
+      $movRow['venta_id'] = '';
       $cajaActualActividad[] = $movRow;
     }
 
     usort($cajaActualActividad, static function ($a, $b) {
       return strcmp((string)($b['created_at'] ?? ''), (string)($a['created_at'] ?? ''));
     });
+
+    if ($codigoMetodoFiltro !== '') {
+      $cajaActualActividad = array_values(array_filter($cajaActualActividad, static function ($row) use ($codigoMetodoFiltro) {
+        $esMovimiento = ((string)($row['tipo'] ?? '')) !== 'cobro';
+        return cajaFilaCoincideCodigoMetodo(
+          (string)($row['metodo_codigo'] ?? ''),
+          (string)($row['metodo_nombre'] ?? ''),
+          $codigoMetodoFiltro,
+          '',
+          $esMovimiento
+        );
+      }));
+      $cajaActualMovimientos = array_values(array_filter($cajaActualMovimientos, static function ($row) use ($codigoMetodoFiltro) {
+        $row = cajaNormalizarMetodoMovimiento($row);
+        return cajaFilaCoincideCodigoMetodo(
+          (string)($row['metodo_codigo'] ?? ''),
+          (string)($row['metodo_nombre'] ?? ''),
+          $codigoMetodoFiltro,
+          '',
+          true
+        );
+      }));
+      $cajaActualCobrosTotales = ['cantidad' => 0, 'monto' => 0.0];
+      foreach ($cajaActualActividad as $rowFiltro) {
+        if ((string)($rowFiltro['tipo'] ?? '') !== 'cobro') {
+          continue;
+        }
+        $cajaActualCobrosTotales['cantidad'] += 1;
+        $cajaActualCobrosTotales['monto'] += (float)($rowFiltro['monto'] ?? 0);
+      }
+    }
   } catch (Exception $eActual) {
     $cajaActualTotales = null;
     $cajaActualPagosMetodo = [];
@@ -163,6 +221,10 @@ if ($pdoCaja && $turnoActualAbierto) {
 
 if ($pdoCaja) {
   try {
+    $metodosPagoFiltro = $pdoCaja->query("SELECT codigo, nombre
+                                          FROM balmanz_metodos_pago
+                                          WHERE activo = 1
+                                          ORDER BY orden_visual ASC, nombre ASC")->fetchAll() ?: [];
     if ($puedeVerTodosCajeros) {
       $cajerosFiltro = $pdoCaja->query("SELECT t.id_cajero, t.nombre_cajero
                                         FROM balmanz_caja_turnos t
@@ -184,6 +246,7 @@ if ($pdoCaja) {
 $filtrosBase = [
   'id_cajero' => $idCajeroFiltro,
   'vista' => 'actual',
+  'codigo_metodo' => $codigoMetodoFiltro,
 ];
 $queryHistorica = [];
 if ($puedeVerTodosCajeros && $idCajeroFiltro > 0) {
@@ -232,6 +295,16 @@ if ($puedeVerTodosCajeros && $idCajeroFiltro > 0) {
                   </option>
                 <?php endforeach; ?>
               </select>
+              <label class="mr-2 mb-2">Método</label>
+              <select class="form-control mr-2 mb-2" name="codigo_metodo">
+                <option value="">Todos</option>
+                <?php foreach ($metodosPagoFiltro as $metodoFiltro): ?>
+                  <?php $codigoOpt = strtolower((string)($metodoFiltro['codigo'] ?? '')); ?>
+                  <option value="<?= htmlspecialchars($codigoOpt) ?>" <?= $codigoMetodoFiltro === $codigoOpt ? 'selected' : '' ?>>
+                    <?= htmlspecialchars((string)($metodoFiltro['nombre'] ?? $codigoOpt)) ?>
+                  </option>
+                <?php endforeach; ?>
+              </select>
               <button class="btn btn-success mb-2" type="submit">Ver caja abierta</button>
             </form>
             <small class="text-muted d-block mt-2">Esta pantalla muestra solo el turno abierto, con los mismos totales que cajero.php. El recorte por fechas está en Caja histórica.</small>
@@ -272,7 +345,8 @@ if ($puedeVerTodosCajeros && $idCajeroFiltro > 0) {
                   <thead><tr><th>Método</th><th>Total</th><th></th></tr></thead>
                   <tbody>
                     <?php foreach ($cajaActualPagosMetodo as $pmActual): ?>
-                      <tr>
+                      <?php $codigoPm = strtolower((string)($pmActual['codigo'] ?? '')); ?>
+                      <tr class="<?= $codigoMetodoFiltro !== '' && $codigoMetodoFiltro === $codigoPm ? 'table-primary' : '' ?>">
                         <td>
                           <?= htmlspecialchars((string)($pmActual['metodo'] ?? '-')) ?>
                           <?php if ((float)($pmActual['notas_credito'] ?? 0) > 0.001): ?>
@@ -281,7 +355,8 @@ if ($puedeVerTodosCajeros && $idCajeroFiltro > 0) {
                         </td>
                         <td><strong><?= fmtMoneySimple($pmActual['total'] ?? 0) ?></strong></td>
                         <td>
-                          <a class="btn btn-xs btn-outline-primary" href="caja_reporte_metodo?<?= htmlspecialchars(buildQuery($filtrosBase, ['codigo_metodo' => (string)($pmActual['codigo'] ?? '')])) ?>">Ver detalle</a>
+                          <a class="btn btn-xs <?= $codigoMetodoFiltro === $codigoPm ? 'btn-primary' : 'btn-outline-secondary' ?>" href="caja_actual?<?= htmlspecialchars(buildQuery($filtrosBase, ['codigo_metodo' => $codigoPm])) ?>">Filtrar</a>
+                          <a class="btn btn-xs btn-outline-primary" href="caja_reporte_metodo?<?= htmlspecialchars(buildQuery($filtrosBase, ['codigo_metodo' => $codigoPm])) ?>">Ver detalle</a>
                         </td>
                       </tr>
                     <?php endforeach; ?>
@@ -304,12 +379,19 @@ if ($puedeVerTodosCajeros && $idCajeroFiltro > 0) {
             'tiradas' => 0.0,
             'pendientes' => 0.0,
             'pendientes_cantidad' => 0,
+            'anulados' => 0.0,
+            'anulados_cantidad' => 0,
             'confirmados' => 0,
           ];
           foreach ($cajaActualMovimientos as $movRes) {
             $montoRes = (float)($movRes['monto'] ?? 0);
             $tipoRes = (string)($movRes['tipo'] ?? '');
             $estadoRes = (string)($movRes['estado'] ?? '');
+            if ($estadoRes === 'anulado') {
+              $resumenMovCaja['anulados'] += $montoRes;
+              $resumenMovCaja['anulados_cantidad'] += 1;
+              continue;
+            }
             if ($estadoRes === 'pendiente') {
               $resumenMovCaja['pendientes'] += $montoRes;
               $resumenMovCaja['pendientes_cantidad'] += 1;
@@ -330,20 +412,42 @@ if ($puedeVerTodosCajeros && $idCajeroFiltro > 0) {
         <div class="card card-outline card-warning">
           <div class="card-header d-flex justify-content-between align-items-center">
             <h3 class="card-title">Movimientos de esta caja</h3>
-            <small class="text-muted"><?= count($cajaActualActividad) ?> en el turno abierto</small>
+            <small class="text-muted"><?= count($cajaActualActividad) ?> en el turno abierto<?= $codigoMetodoFiltro !== '' ? ' (filtrados)' : '' ?></small>
           </div>
           <div class="card-body">
+            <form method="get" class="form-inline mb-3">
+              <?php if ($puedeVerTodosCajeros): ?>
+                <input type="hidden" name="id_cajero" value="<?= (int)$idCajeroFiltro ?>">
+              <?php endif; ?>
+              <label class="mr-2 mb-2">Método de pago</label>
+              <select class="form-control mr-2 mb-2" name="codigo_metodo" onchange="this.form.submit()">
+                <option value="">Todos</option>
+                <?php foreach ($metodosPagoFiltro as $metodoFiltro): ?>
+                  <?php $codigoOpt = strtolower((string)($metodoFiltro['codigo'] ?? '')); ?>
+                  <option value="<?= htmlspecialchars($codigoOpt) ?>" <?= $codigoMetodoFiltro === $codigoOpt ? 'selected' : '' ?>>
+                    <?= htmlspecialchars((string)($metodoFiltro['nombre'] ?? $codigoOpt)) ?>
+                  </option>
+                <?php endforeach; ?>
+              </select>
+              <button class="btn btn-outline-primary mb-2" type="submit">Filtrar</button>
+              <?php if ($codigoMetodoFiltro !== ''): ?>
+                <a class="btn btn-outline-secondary mb-2 ml-1" href="caja_actual?<?= htmlspecialchars(buildQuery($filtrosBase, ['codigo_metodo' => ''])) ?>">Quitar filtro</a>
+              <?php endif; ?>
+            </form>
             <div class="row mb-3">
               <div class="col-lg-2 col-md-4 mb-3"><div class="caja-diaria-kpi"><small>Cobros de ventas</small><strong><?= (int)$cajaActualCobrosTotales['cantidad'] ?> / <?= fmtMoneySimple($cajaActualCobrosTotales['monto']) ?></strong></div></div>
               <div class="col-lg-2 col-md-4 mb-3"><div class="caja-diaria-kpi"><small>Ingresos</small><strong class="text-success"><?= fmtMoneySimple($resumenMovCaja['ingresos']) ?></strong></div></div>
               <div class="col-lg-2 col-md-4 mb-3"><div class="caja-diaria-kpi"><small>Egresos</small><strong class="text-danger"><?= fmtMoneySimple($resumenMovCaja['egresos']) ?></strong></div></div>
-              <div class="col-lg-3 col-md-4 mb-3"><div class="caja-diaria-kpi"><small>Tiradas</small><strong class="text-info"><?= fmtMoneySimple($resumenMovCaja['tiradas']) ?></strong></div></div>
-              <div class="col-lg-3 col-md-4 mb-3"><div class="caja-diaria-kpi"><small>Pendientes</small><strong><?= (int)$resumenMovCaja['pendientes_cantidad'] ?> / <?= fmtMoneySimple($resumenMovCaja['pendientes']) ?></strong></div></div>
+              <div class="col-lg-2 col-md-4 mb-3"><div class="caja-diaria-kpi"><small>Tiradas</small><strong class="text-info"><?= fmtMoneySimple($resumenMovCaja['tiradas']) ?></strong></div></div>
+              <div class="col-lg-2 col-md-4 mb-3"><div class="caja-diaria-kpi"><small>Pendientes</small><strong><?= (int)$resumenMovCaja['pendientes_cantidad'] ?> / <?= fmtMoneySimple($resumenMovCaja['pendientes']) ?></strong></div></div>
+              <?php if ($resumenMovCaja['anulados_cantidad'] > 0): ?>
+                <div class="col-lg-2 col-md-4 mb-3"><div class="caja-diaria-kpi"><small>Anulados</small><strong class="text-secondary" style="text-decoration:line-through;"><?= (int)$resumenMovCaja['anulados_cantidad'] ?> / <?= fmtMoneySimple($resumenMovCaja['anulados']) ?></strong></div></div>
+              <?php endif; ?>
             </div>
             <?php if (empty($cajaActualActividad)): ?>
               <div class="caja-diaria-empty">
-                <h6 class="mb-1">Sin movimientos de caja</h6>
-                <div class="text-muted">No hay cobros de ventas, ingresos, egresos, tiradas ni notas de crédito en este turno abierto.</div>
+                <h6 class="mb-1"><?= $codigoMetodoFiltro !== '' ? 'Sin movimientos de este método' : 'Sin movimientos de caja' ?></h6>
+                <div class="text-muted"><?= $codigoMetodoFiltro !== '' ? 'No hay cobros ni movimientos con el método seleccionado en este turno abierto.' : 'No hay cobros de ventas, ingresos, egresos, tiradas ni notas de crédito en este turno abierto.' ?></div>
               </div>
             <?php else: ?>
               <div class="table-responsive">
@@ -358,17 +462,20 @@ if ($puedeVerTodosCajeros && $idCajeroFiltro > 0) {
                       <th>Monto</th>
                       <th>Referencia</th>
                       <th>Descripcion</th>
+                      <th>Ticket / Acciones</th>
                     </tr>
                   </thead>
                   <tbody>
                     <?php foreach ($cajaActualActividad as $movDia): ?>
                       <?php
                         $tipoMovDia = (string)($movDia['tipo'] ?? '');
-                        $estadoMovDia = (string)($movDia['estado'] ?? '');
+                        $estadoMovDia = strtolower(trim((string)($movDia['estado'] ?? '')));
                         $refMovDia = trim((string)($movDia['referencia'] ?? ''));
                         $descMovDia = trim((string)($movDia['descripcion'] ?? ''));
                         $metodoMovDia = trim((string)($movDia['metodo_nombre'] ?? ''));
                         $adminMovDia = trim((string)($movDia['admin_control_nombre'] ?? ''));
+                        $anuladoPorNom = trim((string)($movDia['anulado_por_nombre'] ?? ''));
+                        $motivoAnul = trim((string)($movDia['motivo_anulacion'] ?? ''));
                         $origenMovDia = trim((string)($movDia['origen'] ?? 'Movimiento de caja'));
                         if ($tipoMovDia === 'cobro') {
                           $badgeTipoMovDia = 'badge-primary';
@@ -379,23 +486,77 @@ if ($puedeVerTodosCajeros && $idCajeroFiltro > 0) {
                         } else {
                           $badgeTipoMovDia = 'badge-info';
                         }
-                        $badgeEstadoMovDia = $estadoMovDia === 'confirmado' || $estadoMovDia === 'aplicado' ? 'badge-success' : ($estadoMovDia === 'pendiente' ? 'badge-warning' : 'badge-secondary');
+                        if ($estadoMovDia === 'anulado') {
+                          $badgeEstadoMovDia = 'badge-danger';
+                        } elseif ($estadoMovDia === 'confirmado' || $estadoMovDia === 'aplicado') {
+                          $badgeEstadoMovDia = 'badge-success';
+                        } elseif ($estadoMovDia === 'pendiente') {
+                          $badgeEstadoMovDia = 'badge-warning';
+                        } else {
+                          $badgeEstadoMovDia = 'badge-secondary';
+                        }
                         $refMostrada = ($movDia['numero_sobre'] ?? 0) ? ('#' . (int)$movDia['numero_sobre']) : ($refMovDia !== '' ? $refMovDia : '-');
+                        $ventaIdTicket = trim((string)($movDia['venta_id'] ?? ''));
+                        $ticketTipo = (string)($movDia['ticket_tipo'] ?? ($tipoMovDia === 'cobro' ? 'venta' : 'movimiento'));
+                        $idMovItem = (int)($movDia['id_movimiento'] ?? 0);
                       ?>
-                      <tr>
+                      <tr class="<?= $estadoMovDia === 'anulado' ? 'table-danger' : '' ?>" style="<?= $estadoMovDia === 'anulado' ? 'opacity:0.75;background-color:rgba(239,68,68,0.06);' : '' ?>">
                         <td class="text-nowrap"><?= htmlspecialchars((string)($movDia['created_at'] ?? '-')) ?></td>
                         <td><span class="badge <?= $badgeTipoMovDia ?>"><?= htmlspecialchars(str_replace('_', ' ', $tipoMovDia)) ?></span></td>
                         <td><small><?= htmlspecialchars($origenMovDia) ?></small></td>
                         <td>
                           <span class="badge <?= $badgeEstadoMovDia ?>"><?= htmlspecialchars($estadoMovDia) ?></span>
-                          <?php if ($adminMovDia !== '' && $estadoMovDia === 'confirmado'): ?>
+                          <?php if ($estadoMovDia === 'anulado'): ?>
+                            <div class="small text-danger font-italic" style="font-size:11px;margin-top:2px;">
+                              Anuló: <?= htmlspecialchars($anuladoPorNom !== '' ? $anuladoPorNom : 'Cajero') ?>
+                              <?= $motivoAnul !== '' ? ('<br><em>"' . htmlspecialchars($motivoAnul) . '"</em>') : '' ?>
+                            </div>
+                          <?php elseif ($adminMovDia !== '' && $estadoMovDia === 'confirmado'): ?>
                             <div><small class="text-muted">Aprobó <?= htmlspecialchars($adminMovDia) ?></small></div>
                           <?php endif; ?>
                         </td>
                         <td><?= htmlspecialchars($metodoMovDia !== '' ? $metodoMovDia : '-') ?></td>
-                        <td><strong><?= fmtMoneySimple($movDia['monto'] ?? 0) ?></strong></td>
+                        <td><strong style="<?= $estadoMovDia === 'anulado' ? 'text-decoration:line-through;color:#94a3b8;' : '' ?>"><?= fmtMoneySimple($movDia['monto'] ?? 0) ?></strong></td>
                         <td><small><?= htmlspecialchars($refMostrada) ?></small></td>
                         <td><small><?= htmlspecialchars($descMovDia !== '' ? $descMovDia : '-') ?></small></td>
+                        <td class="text-nowrap">
+                          <?php if ($ticketTipo === 'venta' && $ventaIdTicket !== ''): ?>
+                            <button type="button"
+                                    class="btn btn-xs btn-outline-secondary btn-reimprimir-ticket"
+                                    data-ticket-tipo="venta"
+                                    data-venta-id="<?= htmlspecialchars($ventaIdTicket) ?>"
+                                    title="Ver ticket de venta">
+                              <i class="fas fa-receipt"></i> Ver ticket
+                            </button>
+                          <?php else: ?>
+                            <button type="button"
+                                    class="btn btn-xs btn-outline-secondary btn-reimprimir-ticket"
+                                    data-ticket-tipo="movimiento"
+                                    data-tipo="<?= htmlspecialchars(str_replace('_', ' ', $tipoMovDia)) ?>"
+                                    data-origen="<?= htmlspecialchars($origenMovDia) ?>"
+                                    data-metodo="<?= htmlspecialchars($metodoMovDia !== '' ? $metodoMovDia : '-') ?>"
+                                    data-referencia="<?= htmlspecialchars($refMostrada) ?>"
+                                    data-ref-raw="<?= htmlspecialchars($refMovDia) ?>"
+                                    data-id-movimiento="<?= $idMovItem ?>"
+                                    data-id-cliente="<?= (int)((preg_match('/cliente\s*#(\d+)/i', $descMovDia, $mCliTicket) ? $mCliTicket[1] : 0)) ?>"
+                                    data-descripcion="<?= htmlspecialchars($descMovDia) ?>"
+                                    data-fecha="<?= htmlspecialchars((string)($movDia['created_at'] ?? '')) ?>"
+                                    data-monto="<?= htmlspecialchars(number_format((float)($movDia['monto'] ?? 0), 2, '.', '')) ?>"
+                                    title="Ver copia del movimiento">
+                              <i class="fas fa-receipt"></i> Ver
+                            </button>
+                            <?php if ($idMovItem > 0 && $estadoMovDia !== 'anulado'): ?>
+                              <button type="button"
+                                      class="btn btn-xs btn-outline-danger ml-1"
+                                      onclick="anularMovimientoCajaActual(<?= $idMovItem ?>, '<?= htmlspecialchars(addslashes(str_replace('_', ' ', $tipoMovDia)), ENT_QUOTES) ?>', '<?= htmlspecialchars(addslashes($origenMovDia), ENT_QUOTES) ?>', <?= (float)($movDia['monto'] ?? 0) ?>)"
+                                      title="Anular movimiento por error de carga">
+                                <i class="fas fa-ban"></i> Anular
+                              </button>
+                            <?php elseif ($estadoMovDia === 'anulado'): ?>
+                              <span class="badge badge-danger ml-1" title="<?= htmlspecialchars($motivoAnul) ?>"><i class="fas fa-ban"></i> Anulado</span>
+                            <?php endif; ?>
+                          <?php endif; ?>
+                        </td>
                       </tr>
                     <?php endforeach; ?>
                   </tbody>
@@ -421,4 +582,75 @@ if ($puedeVerTodosCajeros && $idCajeroFiltro > 0) {
   </section>
 </div>
 
+<script>
+window.CAJA_TICKET_API = '<?= $GLOBALS['pathJS'] ?>/api_servidor.php';
+
+async function anularMovimientoCajaActual(idMovimiento, tipo, origen, monto) {
+  if (!idMovimiento) return;
+  const montoFmt = Number(monto || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  const { value: motivo } = await Swal.fire({
+    title: '¿Anular movimiento #' + idMovimiento + '?',
+    html: `<div style="text-align:left;font-size:13px;color:#334155;margin-bottom:8px;">
+      <div><strong>Tipo / Origen:</strong> ${origen || tipo}</div>
+      <div><strong>Monto:</strong> $${montoFmt}</div>
+      <div class="mt-2 text-danger" style="font-size:12px;font-weight:600;"><i class="fas fa-exclamation-triangle"></i> El movimiento quedará anotado como <strong>ANULADO</strong> en la caja y no se contabilizará en el total.</div>
+    </div>`,
+    input: 'text',
+    inputLabel: 'Motivo de anulación (obligatorio):',
+    inputPlaceholder: 'Ej: Ingreso por error de monto, se cargó duplicado, etc.',
+    inputValidator: (value) => {
+      if (!value || !value.trim()) {
+        return 'Debés escribir el motivo de la anulación.';
+      }
+    },
+    showCancelButton: true,
+    confirmButtonColor: '#dc2626',
+    cancelButtonColor: '#64748b',
+    confirmButtonText: '<i class="fas fa-ban"></i> Sí, anular movimiento',
+    cancelButtonText: 'Cancelar'
+  });
+
+  if (!motivo) return;
+
+  Swal.fire({
+    title: 'Anulando movimiento...',
+    allowOutsideClick: false,
+    didOpen: () => { Swal.showLoading(); }
+  });
+
+  try {
+    const res = await fetch(window.CAJA_TICKET_API + '?action=anular_movimiento_caja', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id_movimiento: idMovimiento,
+        motivo_anulacion: motivo.trim(),
+        id_usuario: <?= (int)$idUsuarioActual ?>,
+        nombre_usuario: <?= json_encode($_SESSION['login']['nombre'] ?? 'Cajero') ?>
+      })
+    });
+    const data = await res.json();
+    if (!data || !data.success) {
+      throw new Error((data && data.error) ? data.error : 'No se pudo anular el movimiento');
+    }
+
+    await Swal.fire({
+      icon: 'success',
+      title: 'Movimiento anulado',
+      text: data.data?.mensaje || 'El movimiento fue anulado y quedó registrado con su motivo.',
+      timer: 2000,
+      showConfirmButton: false
+    });
+    location.reload();
+  } catch (err) {
+    Swal.fire({
+      icon: 'error',
+      title: 'Error al anular',
+      text: err.message || 'Ocurrió un error inesperado al comunicarse con el servidor.'
+    });
+  }
+}
+</script>
+<script src="js/caja_reimprimir_ticket.js"></script>
 <?php include('inc/footer.php');

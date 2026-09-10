@@ -29,7 +29,7 @@ if (!in_array($estadoSaldo, $estadosPermitidos, true)) {
   $estadoSaldo = 'todos';
 }
 
-$ctaPermitidos = ['todos', 'si', 'no'];
+$ctaPermitidos = ['todos', 'si', 'normal', 'reparto', 'no'];
 if (!in_array($ctaCteFiltro, $ctaPermitidos, true)) {
   $ctaCteFiltro = 'todos';
 }
@@ -44,6 +44,10 @@ if ($q !== '') {
 
 if ($ctaCteFiltro === 'si') {
   $whereClientes[] = 'c.ctaCte = 1';
+} elseif ($ctaCteFiltro === 'normal') {
+  $whereClientes[] = "c.ctaCte = 1 AND COALESCE(c.tipoCtaCte, 'normal') = 'normal'";
+} elseif ($ctaCteFiltro === 'reparto') {
+  $whereClientes[] = "c.ctaCte = 1 AND COALESCE(c.tipoCtaCte, 'normal') = 'reparto'";
 } elseif ($ctaCteFiltro === 'no') {
   $whereClientes[] = 'c.ctaCte = 0';
 }
@@ -115,9 +119,11 @@ $estadoSaldoLabels = [
 ];
 
 $ctaLabels = [
-  'todos' => 'Todos',
-  'si'    => 'Solo con cuenta corriente',
-  'no'    => 'Solo sin cuenta corriente',
+  'todos'   => 'Todos',
+  'si'      => 'Con cuenta corriente (Todas)',
+  'normal'  => 'Cta. Cte. Normal',
+  'reparto' => 'Cta. Cte. De Reparto',
+  'no'      => 'Solo sin cuenta corriente',
 ];
 ?>
 <div class="content-wrapper">

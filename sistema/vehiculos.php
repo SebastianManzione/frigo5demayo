@@ -108,6 +108,9 @@ $datosVehiculos = obtenerVehiculosConChoferAsignado();
                         <a class="btn btn-secondary flex-fill" href="vehiculo_clientes.php?idVehiculo=<?=$idVehiculo?>" data-toggle="tooltip" title="Clientes">
                           <i class="fas fa-user-friends"></i>
                         </a>
+                        <a class="btn btn-success flex-fill" href="vehiculo_generar_link?idVehiculo=<?=$idVehiculo?>" data-toggle="tooltip" title="Link de Reparto (Permanente)">
+                          <i class="fas fa-link"></i>
+                        </a>
                         <a class="btn btn-dark flex-fill" href="usuarios?idVehiculo=<?=$idVehiculo?>" data-toggle="tooltip" title="Asignar reparto">
                           <i class="fas fa-id-badge"></i>
                         </a>

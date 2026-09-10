@@ -17,6 +17,23 @@ function asegurarColumnaActivoClientePdo(): void {
 
 asegurarColumnaActivoClientePdo();
 
+function asegurarColumnaTipoCtaCteClientePdo(): void {
+  static $verificada = false;
+  if ($verificada) {
+    return;
+  }
+
+  require __DIR__ . '/clases/conexion.php';
+  $stmt = $pdo->query("SHOW COLUMNS FROM clientes LIKE 'tipoCtaCte'");
+  if ($stmt && $stmt->rowCount() === 0) {
+    $pdo->exec("ALTER TABLE clientes ADD COLUMN tipoCtaCte VARCHAR(20) NOT NULL DEFAULT 'normal' AFTER ctaCte");
+  }
+
+  $verificada = true;
+}
+
+asegurarColumnaTipoCtaCteClientePdo();
+
 require_once __DIR__ . '/clases/cliente_ops.php';
 
 // Desactivar / reactivar desde el listado
@@ -259,12 +276,17 @@ try {
                     }
                     if ($value['ctaCte'] == 1) {
                       $saldo = (float)($value['saldoCtaCte'] ?? 0);
+                      $tipoCta = ($value['tipoCtaCte'] ?? 'normal') === 'reparto' ? 'reparto' : 'normal';
+                      $badgeTipo = ($tipoCta === 'reparto')
+                        ? '<span class="badge badge-warning text-dark ml-1" title="Cuenta corriente de reparto (con avisos diarios de deuda)"><i class="fas fa-truck"></i> Reparto</span>'
+                        : '<span class="badge badge-info ml-1" title="Cuenta corriente normal (sin avisos diarios)"><i class="fas fa-user"></i> Normal</span>';
+
                       if ($saldo > 0) {
-                        $badgeEstado .= '<span class="badge badge-danger">Debe $' . number_format($saldo, 0, '.', ',') . '</span>';
+                        $badgeEstado .= '<span class="badge badge-danger">Debe $' . number_format($saldo, 0, '.', ',') . '</span>' . $badgeTipo;
                       } elseif ($saldo < 0) {
-                        $badgeEstado .= '<span class="badge badge-success">A favor $' . number_format(abs($saldo), 0, '.', ',') . '</span>';
+                        $badgeEstado .= '<span class="badge badge-success">A favor $' . number_format(abs($saldo), 0, '.', ',') . '</span>' . $badgeTipo;
                       } else {
-                        $badgeEstado .= '<span class="badge badge-success">Cta Cte</span>';
+                        $badgeEstado .= '<span class="badge badge-success">Cta Cte</span>' . $badgeTipo;
                       }
                     } else {
                       $badgeEstado .= '<span class="badge badge-secondary">Contado</span>';

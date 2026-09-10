@@ -147,7 +147,7 @@ function permitidoParaRol($archivo, $esRolCajero, $paginasPermitidasCajero){
 
 function sidebarEsItemArca($nombreArchivo){
   $norm = normalizarArchivo((string)$nombreArchivo);
-  return in_array($norm, ['facturas_arca', 'factura_arca', 'config_arca'], true);
+  return in_array($norm, ['facturas_arca', 'iva_ventas', 'factura_arca', 'config_arca'], true);
 }
 
 function sidebarArchivoActivo($nombreArchivo){
@@ -361,7 +361,8 @@ if (!$tieneGrupoArca && permitidoParaRol('facturas_arca', $esRolCajero, $paginas
               if ($esGrupoArca) {
                 $itemsArcaGrupo = [
                   ['archivo' => 'facturas_arca', 'nombre' => 'Facturas ARCA', 'icono' => '<i class="fas fa-file-invoice nav-icon text-warning"></i>', 'orden' => 1],
-                  ['archivo' => 'config_arca', 'nombre' => 'Configuración', 'icono' => '<i class="fas fa-sliders-h nav-icon text-muted"></i>', 'orden' => 2],
+                  ['archivo' => 'iva_ventas', 'nombre' => 'IVA Ventas', 'icono' => '<i class="fas fa-book nav-icon text-success"></i>', 'orden' => 2],
+                  ['archivo' => 'config_arca', 'nombre' => 'Configuración', 'icono' => '<i class="fas fa-sliders-h nav-icon text-muted"></i>', 'orden' => 3],
                 ];
                 foreach ($itemsArcaGrupo as $itemArca) {
                   if (in_array($itemArca['archivo'], $archivosSubItems, true)) { continue; }

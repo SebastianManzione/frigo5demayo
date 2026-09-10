@@ -104,10 +104,10 @@ $totalActivos     = consultar([], 'SELECT COUNT(*) as total FROM proveedores WHE
                         $saldoProvHtml  = '<span class="text-muted">—</span>';
                         $saldoProvOrder = 0;
                       } elseif ($saldoProv > 0) {
-                        $saldoProvHtml  = '<span class="text-danger font-weight-bold">' . fmtSaldoProveedorPantalla($saldoProv) . '</span>';
+                        $saldoProvHtml  = '<span class="text-success font-weight-bold">' . fmtSaldoProveedorPantalla($saldoProv) . '</span>';
                         $saldoProvOrder = $saldoProv;
                       } elseif ($saldoProv < 0) {
-                        $saldoProvHtml  = '<span class="text-success font-weight-bold">' . fmtSaldoProveedorPantalla($saldoProv) . '</span>';
+                        $saldoProvHtml  = '<span class="text-danger font-weight-bold">' . fmtSaldoProveedorPantalla($saldoProv) . '</span>';
                         $saldoProvOrder = $saldoProv;
                       } else {
                         $saldoProvHtml  = '<span class="text-muted">$0</span>';
@@ -205,11 +205,11 @@ $totalActivos     = consultar([], 'SELECT COUNT(*) as total FROM proveedores WHE
               <tr>
                 <th>Producto</th>
                 <th>Código</th>
-                <th class="text-right">Cantidad</th>
+                <th class="text-right">Balanza</th>
+                <th class="text-right">Kg Pago (Remito)</th>
                 <th class="text-right">Costo</th>
                 <th class="text-right">Subtotal</th>
-                <th>Fecha</th>
-                <th>Usuario</th>
+                <th>Fecha / Hora</th>
                 <th>Ubicación</th>
               </tr>
             </thead>
@@ -334,12 +334,12 @@ $(document).ready(function () {
         detalle = '<button type="button" class="btn btn-xs btn-outline-primary btn-ver-lote-proveedor" data-id-proveedor="' + Number(idProveedor || 0) + '" data-id-lote="' + Number(mov.detalle_id || 0) + '"><i class="fas fa-search"></i> Ver ingreso</button>';
       }
 
-      html += '<tr>'
+      html += '<tr class="' + ((Number(mov.debe || 0) > Number(mov.haber || 0)) ? 'table-danger' : ((Number(mov.haber || 0) > Number(mov.debe || 0)) ? 'table-success' : '')) + '">'
         + '<td><strong>#' + Number(mov.idMovimiento || 0) + '</strong></td>'
         + '<td>' + mmpFmtFecha(mov.fecha || '') + '</td>'
         + '<td><span class="badge ' + mmpBadge(mov.tipo_label || '') + '">' + mmpEsc(mov.tipo_label || 'Ajuste') + '</span></td>'
-        + '<td class="text-right">' + ((Number(mov.debe || 0) > 0) ? mmpFmtMoney(mov.debe) : '<span class="text-muted">—</span>') + '</td>'
-        + '<td class="text-right">' + ((Number(mov.haber || 0) > 0) ? mmpFmtMoney(mov.haber) : '<span class="text-muted">—</span>') + '</td>'
+        + '<td class="text-right text-danger font-weight-bold">' + ((Number(mov.debe || 0) > 0) ? mmpFmtMoney(mov.debe) : '<span class="text-muted">—</span>') + '</td>'
+        + '<td class="text-right text-success font-weight-bold">' + ((Number(mov.haber || 0) > 0) ? mmpFmtMoney(mov.haber) : '<span class="text-muted">—</span>') + '</td>'
         + '<td>' + mmpEsc(mov.concepto || '—') + '</td>'
         + '<td>' + detalle + '</td>'
         + '</tr>';
@@ -349,34 +349,42 @@ $(document).ready(function () {
   }
 
   function mlpRenderDetalle(data) {
-    var ingresos = Array.isArray(data.ingresos) ? data.ingresos : [];
     var items = Array.isArray(data.items) ? data.items : [];
-    var filas = ingresos.length ? ingresos : items;
 
-    if (!filas.length) {
+    if (!items.length) {
       jQuery('#mlp-tbody').html('<tr><td colspan="8" class="text-center text-muted">El lote no tiene items registrados.</td></tr>');
       return;
     }
 
     var html = '';
-    filas.forEach(function (fila) {
-      var producto = ingresos.length ? (fila.producto || '') : (fila.nombreProducto || '');
-      var codigo = ingresos.length ? (fila.codigo || '') : (fila.codigoProducto || '');
-      var cantidad = ingresos.length ? fila.cantidad : fila.cantidad;
-      var costo = ingresos.length ? fila.precioCosto : fila.precioCosto;
-      var subtotal = ingresos.length
-        ? (Number(fila.cantidad || 0) * Number(fila.precioCosto || 0))
-        : Number(fila.subtotalCosto || 0);
+    items.forEach(function (fila) {
+      var producto = fila.nombreProducto || '—';
+      var codigo = fila.codigoProducto || '—';
+      var cantBalanza = Number(fila.cantidadBalanza || fila.cantidad || 0);
+      var cantPago = Number(fila.cantidadPago || fila.cantidad || 0);
+      var costo = Number(fila.precioCosto || 0);
+      var subtotal = Number(fila.subtotalCosto || (cantPago * costo));
+      var fecha = fila.fecha || data.lote.fechaProcesado || data.lote.fechaCierre || data.lote.fechaAlta || '—';
+
+      var badgeMerma = '';
+      if (fila.esPagoMerma || Math.abs(cantBalanza - cantPago) > 0.001) {
+        badgeMerma = ' <span class="badge badge-warning ml-1" title="Merma de peso: Se liquidan los Kg del Remito y se stockea lo de Balanza">Merma</span>';
+      }
+
+      var esMan = fila.es_manual == 1 || String(fila.origen_peso || '').toLowerCase() === 'manual';
+      var badgeModo = esMan
+        ? ' <span class="badge badge-secondary ml-1" style="background:#fef3c7;color:#b45309;border:1px solid #fde68a;font-size:10px;" title="Peso ingresado manualmente">⌨️ Manual</span>'
+        : ' <span class="badge badge-success ml-1" style="background:#dcfce7;color:#15803d;border:1px solid #bbf7d0;font-size:10px;" title="Pesaje de balanza">⚖️ Balanza</span>';
 
       html += '<tr>'
-        + '<td>' + mmpEsc(producto || '—') + '</td>'
-        + '<td>' + mmpEsc(codigo || '—') + '</td>'
-        + '<td class="text-right">' + mmpFmtCantidad(cantidad) + '</td>'
-        + '<td class="text-right">' + ((Number(costo || 0) > 0) ? mmpFmtMoney(costo) : '<span class="text-muted">—</span>') + '</td>'
-        + '<td class="text-right">' + ((Number(subtotal || 0) > 0) ? mmpFmtMoney(subtotal) : '<span class="text-muted">—</span>') + '</td>'
-        + '<td>' + (ingresos.length ? mmpFmtFecha(fila.fechaAlta || '') : '<span class="text-muted">—</span>') + '</td>'
-        + '<td>' + mmpEsc((fila.usuario || '').trim() || '—') + '</td>'
-        + '<td>' + mmpEsc((fila.ubicacion || data.lote.ubicacion || '').trim() || '—') + '</td>'
+        + '<td><strong>' + mmpEsc(producto) + '</strong>' + badgeMerma + badgeModo + '</td>'
+        + '<td>' + mmpEsc(codigo) + '</td>'
+        + '<td class="text-right text-muted">' + mmpFmtCantidad(cantBalanza) + ' kg</td>'
+        + '<td class="text-right font-weight-bold text-primary">' + mmpFmtCantidad(cantPago) + ' kg</td>'
+        + '<td class="text-right">' + ((costo > 0) ? mmpFmtMoney(costo) : '<span class="text-muted">—</span>') + '</td>'
+        + '<td class="text-right font-weight-bold text-success">' + ((subtotal > 0) ? mmpFmtMoney(subtotal) : '<span class="text-muted">—</span>') + '</td>'
+        + '<td>' + mmpFmtFecha(fecha) + '</td>'
+        + '<td>' + mmpEsc((data.lote && data.lote.ubicacion) || '—') + '</td>'
         + '</tr>';
     });
 
@@ -397,11 +405,27 @@ $(document).ready(function () {
         return;
       }
 
+      var cantPagoTot = Number((data.totales && (data.totales.cantidadPagoTotal || data.totales.cantidadTotal)) || 0);
+      var cantBalTot = Number((data.totales && data.totales.cantidadBalanzaTotal) || 0);
+
       var resumen = '<strong>Proveedor:</strong> ' + mmpEsc((data.proveedor && data.proveedor.nombre) || '—');
       resumen += ' &nbsp;|&nbsp; <strong>Estado:</strong> ' + mmpEsc((data.lote && data.lote.estado) || '—');
+      if (data.lote && (data.lote.pc_id || data.lote.fuente_sistema)) {
+        var f = String(data.lote.fuente_sistema || '').toLowerCase();
+        var pc = String(data.lote.pc_id || '').toLowerCase();
+        var fLabel = (f === 'cocina' || pc.indexOf('cocina') !== -1) ? '🍳 Cocina'
+          : ((f === 'tablet' || pc.indexOf('tablet') !== -1) ? '📱 Tablet' : (data.lote.fuente_sistema || 'Manual'));
+        resumen += ' &nbsp;|&nbsp; <strong>Origen:</strong> ' + fLabel;
+        if (data.lote.pc_id) {
+          resumen += ' <small class="text-muted">(PC: ' + mmpEsc(data.lote.pc_id) + ')</small>';
+        }
+      }
       resumen += ' &nbsp;|&nbsp; <strong>Items:</strong> ' + Number((data.totales && data.totales.cantidadItems) || 0);
-      resumen += ' &nbsp;|&nbsp; <strong>Cantidad:</strong> ' + mmpFmtCantidad((data.totales && data.totales.cantidadTotal) || 0);
-      resumen += ' &nbsp;|&nbsp; <strong>Total costo:</strong> ' + mmpFmtMoney((data.totales && data.totales.totalCosto) || 0);
+      resumen += ' &nbsp;|&nbsp; <strong>Kg Pago:</strong> <span class="text-primary font-weight-bold">' + mmpFmtCantidad(cantPagoTot) + ' kg</span>';
+      if (cantBalTot > 0 && Math.abs(cantBalTot - cantPagoTot) > 0.001) {
+        resumen += ' <small class="text-muted">(Balanza: ' + mmpFmtCantidad(cantBalTot) + ' kg)</small>';
+      }
+      resumen += ' &nbsp;|&nbsp; <strong>Total a Pagar:</strong> <span class="text-success font-weight-bold">' + mmpFmtMoney((data.totales && data.totales.totalCosto) || 0) + '</span>';
       if (data.lote && data.lote.ubicacion) {
         resumen += ' &nbsp;|&nbsp; <strong>Ubicación:</strong> ' + mmpEsc(data.lote.ubicacion);
       }
@@ -431,8 +455,8 @@ $(document).ready(function () {
 
       var saldo = Number((data.proveedor && data.proveedor.saldoCtaCte) || 0);
       var saldoTexto = saldo < 0
-        ? '<span class="text-success">Le debemos ' + mmpFmtSaldoProv(saldo) + '</span>'
-        : (saldo > 0 ? '<span class="text-danger">Nos deben ' + mmpFmtSaldoProv(saldo) + '</span>' : 'Saldo al día');
+        ? '<span class="text-danger">' + mmpFmtSaldoProv(saldo) + '</span>'
+        : (saldo > 0 ? '<span class="text-success">' + mmpFmtSaldoProv(saldo) + '</span>' : 'Saldo al día');
       var resumen = '<strong>Movimientos cargados:</strong> ' + ((data.movimientos || []).length);
       resumen += ' &nbsp;|&nbsp; <strong>Saldo:</strong> ' + saldoTexto;
       jQuery('#mmp-resumen').html(resumen);

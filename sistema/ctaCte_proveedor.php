@@ -222,16 +222,16 @@ $saldoActual = (float)$prov['saldoCtaCte'];  // negativo = le debemos nosotros
         <!-- Saldo actual -->
         <div class="row mb-3">
           <div class="col-12">
-            <div class="alert <?= $saldoActual > 0 ? 'alert-danger' : ($saldoActual < 0 ? 'alert-success' : 'alert-secondary') ?> alert-dismissible">
+            <div class="alert <?= $saldoActual < 0 ? 'alert-danger' : ($saldoActual > 0 ? 'alert-success' : 'alert-secondary') ?> alert-dismissible">
               <h5>
-                <i class="icon fas <?= $saldoActual > 0 ? 'fa-exclamation-triangle' : 'fa-check' ?>"></i>
+                <i class="icon fas <?= $saldoActual < 0 ? 'fa-exclamation-triangle' : 'fa-check' ?>"></i>
                 Saldo con el proveedor
               </h5>
               <h3>
                 <?php if ($saldoActual < 0): ?>
-                  Le debemos: <strong class="text-success"><?= fmtSaldoProveedorPantalla($saldoActual) ?></strong>
+                  Le debemos: <strong class="text-danger"><?= fmtSaldoProveedorPantalla($saldoActual) ?></strong>
                 <?php elseif ($saldoActual > 0): ?>
-                  Nos deben: <strong class="text-danger"><?= fmtSaldoProveedorPantalla($saldoActual) ?></strong>
+                  Nos deben: <strong class="text-success"><?= fmtSaldoProveedorPantalla($saldoActual) ?></strong>
                 <?php else: ?>
                   Saldado: <strong>$0,00</strong>
                 <?php endif; ?>
@@ -374,7 +374,7 @@ $saldoActual = (float)$prov['saldoCtaCte'];  // negativo = le debemos nosotros
                         <?php endif; ?>
                       </td>
                       <td class="text-right">
-                        <strong class="<?= $saldoParcial > 0 ? 'text-danger' : ($saldoParcial < 0 ? 'text-success' : '') ?>">
+                        <strong class="<?= $saldoParcial < 0 ? 'text-danger' : ($saldoParcial > 0 ? 'text-success' : '') ?>">
                           <?= fmtSaldoProveedorPantalla($saldoParcial) ?>
                         </strong>
                       </td>
@@ -412,11 +412,11 @@ $saldoActual = (float)$prov['saldoCtaCte'];  // negativo = le debemos nosotros
               <tr>
                 <th>Producto</th>
                 <th>Código</th>
-                <th class="text-right">Cantidad</th>
+                <th class="text-right">Balanza</th>
+                <th class="text-right">Kg Pago (Remito)</th>
                 <th class="text-right">Costo</th>
                 <th class="text-right">Subtotal</th>
-                <th>Fecha</th>
-                <th>Usuario</th>
+                <th>Fecha / Hora</th>
                 <th>Ubicación</th>
               </tr>
             </thead>
@@ -425,8 +425,10 @@ $saldoActual = (float)$prov['saldoCtaCte'];  // negativo = le debemos nosotros
             </tbody>
           </table>
         </div>
-      </div>
-      <div class="modal-footer">
+      <div class="modal-footer d-flex justify-content-between">
+        <div>
+          <a id="mlp-btn-editar" href="ingreso_lotes_historial" class="btn btn-warning"><i class="fas fa-pencil-alt"></i> Editar lote en Historial</a>
+        </div>
         <button type="button" class="btn btn-secondary" data-dismiss="modal">Cerrar</button>
       </div>
     </div>
@@ -485,32 +487,42 @@ $(function(){
     }
 
     function mlpRenderDetalle(data) {
-      var ingresos = Array.isArray(data.ingresos) ? data.ingresos : [];
       var items = Array.isArray(data.items) ? data.items : [];
-      var filas = ingresos.length ? ingresos : items;
 
-      if (!filas.length) {
+      if (!items.length) {
         jQuery('#mlp-tbody').html('<tr><td colspan="8" class="text-center text-muted">El lote no tiene items registrados.</td></tr>');
         return;
       }
 
       var html = '';
-      filas.forEach(function (fila) {
-        var producto = ingresos.length ? (fila.producto || '') : (fila.nombreProducto || '');
-        var codigo = ingresos.length ? (fila.codigo || '') : (fila.codigoProducto || '');
-        var subtotal = ingresos.length
-          ? (Number(fila.cantidad || 0) * Number(fila.precioCosto || 0))
-          : Number(fila.subtotalCosto || 0);
+      items.forEach(function (fila) {
+        var producto = fila.nombreProducto || '—';
+        var codigo = fila.codigoProducto || '—';
+        var cantBalanza = Number(fila.cantidadBalanza || fila.cantidad || 0);
+        var cantPago = Number(fila.cantidadPago || fila.cantidad || 0);
+        var costo = Number(fila.precioCosto || 0);
+        var subtotal = Number(fila.subtotalCosto || (cantPago * costo));
+        var fecha = fila.fecha || data.lote.fechaProcesado || data.lote.fechaCierre || data.lote.fechaAlta || '—';
+
+        var badgeMerma = '';
+        if (fila.esPagoMerma || Math.abs(cantBalanza - cantPago) > 0.001) {
+          badgeMerma = ' <span class="badge badge-warning ml-1" title="Merma de peso: Se liquidan los Kg del Remito y se stockea lo de Balanza">Merma</span>';
+        }
+
+        var esMan = fila.es_manual == 1 || String(fila.origen_peso || '').toLowerCase() === 'manual';
+        var badgeModo = esMan
+          ? ' <span class="badge badge-secondary ml-1" style="background:#fef3c7;color:#b45309;border:1px solid #fde68a;font-size:10px;" title="Peso ingresado manualmente">⌨️ Manual</span>'
+          : ' <span class="badge badge-success ml-1" style="background:#dcfce7;color:#15803d;border:1px solid #bbf7d0;font-size:10px;" title="Pesaje de balanza">⚖️ Balanza</span>';
 
         html += '<tr>'
-          + '<td>' + mlpEsc(producto || '—') + '</td>'
-          + '<td>' + mlpEsc(codigo || '—') + '</td>'
-          + '<td class="text-right">' + mlpFmtCantidad(fila.cantidad || 0) + '</td>'
-          + '<td class="text-right">' + ((Number(fila.precioCosto || 0) > 0) ? mlpFmtMoney(fila.precioCosto) : '<span class="text-muted">—</span>') + '</td>'
-          + '<td class="text-right">' + ((Number(subtotal || 0) > 0) ? mlpFmtMoney(subtotal) : '<span class="text-muted">—</span>') + '</td>'
-          + '<td>' + (ingresos.length ? mlpFmtFecha(fila.fechaAlta || '') : '<span class="text-muted">—</span>') + '</td>'
-          + '<td>' + mlpEsc((fila.usuario || '').trim() || '—') + '</td>'
-          + '<td>' + mlpEsc((fila.ubicacion || data.lote.ubicacion || '').trim() || '—') + '</td>'
+          + '<td><strong>' + mlpEsc(producto) + '</strong>' + badgeMerma + badgeModo + '</td>'
+          + '<td>' + mlpEsc(codigo) + '</td>'
+          + '<td class="text-right text-muted">' + mlpFmtCantidad(cantBalanza) + ' kg</td>'
+          + '<td class="text-right font-weight-bold text-primary">' + mlpFmtCantidad(cantPago) + ' kg</td>'
+          + '<td class="text-right">' + ((costo > 0) ? mlpFmtMoney(costo) : '<span class="text-muted">—</span>') + '</td>'
+          + '<td class="text-right font-weight-bold text-success">' + ((subtotal > 0) ? mlpFmtMoney(subtotal) : '<span class="text-muted">—</span>') + '</td>'
+          + '<td>' + mlpFmtFecha(fecha) + '</td>'
+          + '<td>' + mlpEsc((data.lote && data.lote.ubicacion) || '—') + '</td>'
           + '</tr>';
       });
 
@@ -531,11 +543,27 @@ $(function(){
           return;
         }
 
+        var cantPagoTot = Number((data.totales && (data.totales.cantidadPagoTotal || data.totales.cantidadTotal)) || 0);
+        var cantBalTot = Number((data.totales && data.totales.cantidadBalanzaTotal) || 0);
+
         var resumen = '<strong>Proveedor:</strong> ' + mlpEsc((data.proveedor && data.proveedor.nombre) || '—');
         resumen += ' &nbsp;|&nbsp; <strong>Estado:</strong> ' + mlpEsc((data.lote && data.lote.estado) || '—');
+        if (data.lote && (data.lote.pc_id || data.lote.fuente_sistema)) {
+          var f = String(data.lote.fuente_sistema || '').toLowerCase();
+          var pc = String(data.lote.pc_id || '').toLowerCase();
+          var fLabel = (f === 'cocina' || pc.indexOf('cocina') !== -1) ? '🍳 Cocina'
+            : ((f === 'tablet' || pc.indexOf('tablet') !== -1) ? '📱 Tablet' : (data.lote.fuente_sistema || 'Manual'));
+          resumen += ' &nbsp;|&nbsp; <strong>Origen:</strong> ' + fLabel;
+          if (data.lote.pc_id) {
+            resumen += ' <small class="text-muted">(PC: ' + mlpEsc(data.lote.pc_id) + ')</small>';
+          }
+        }
         resumen += ' &nbsp;|&nbsp; <strong>Items:</strong> ' + Number((data.totales && data.totales.cantidadItems) || 0);
-        resumen += ' &nbsp;|&nbsp; <strong>Cantidad:</strong> ' + mlpFmtCantidad((data.totales && data.totales.cantidadTotal) || 0);
-        resumen += ' &nbsp;|&nbsp; <strong>Total costo:</strong> ' + mlpFmtMoney((data.totales && data.totales.totalCosto) || 0);
+        resumen += ' &nbsp;|&nbsp; <strong>Kg Pago:</strong> <span class="text-primary font-weight-bold">' + mlpFmtCantidad(cantPagoTot) + ' kg</span>';
+        if (cantBalTot > 0 && Math.abs(cantBalTot - cantPagoTot) > 0.001) {
+          resumen += ' <small class="text-muted">(Balanza: ' + mlpFmtCantidad(cantBalTot) + ' kg)</small>';
+        }
+        resumen += ' &nbsp;|&nbsp; <strong>Total a Pagar:</strong> <span class="text-success font-weight-bold">' + mlpFmtMoney((data.totales && data.totales.totalCosto) || 0) + '</span>';
         if (data.lote && data.lote.ubicacion) {
           resumen += ' &nbsp;|&nbsp; <strong>Ubicación:</strong> ' + mlpEsc(data.lote.ubicacion);
         }

@@ -53,6 +53,7 @@ function ventaBalmanzMetaVacia($codVenta = ''){
   $esPedidoCodigo = (bool)preg_match('/^PED[-_]/i', $codVenta);
   return [
     'venta_id' => $codVenta,
+    'numero_venta' => 0,
     'es_balmanz' => (bool)preg_match('/^V\d{14,}$/', $codVenta) || $esPedidoCodigo || (bool)preg_match('/^VD/i', $codVenta),
     'modo_venta' => '',
     'nombre_cliente' => '',
@@ -60,6 +61,8 @@ function ventaBalmanzMetaVacia($codVenta = ''){
     'id_pedido_prep' => 0,
     'cod_pedido' => '',
     'es_pedido' => $esPedidoCodigo,
+    'vendedor_cierre' => '',
+    'nombre_cajero_cobro' => '',
   ];
 
 }
@@ -135,9 +138,21 @@ function getBalmanzVentasMetaByCodigos($codigosVenta){
     $i++;
   }
 
-  $selectCols = ['bv.venta_id', 'bv.id_cliente', 'bv.nombre_cliente'];
+  $selectCols = ['bv.venta_id', 'bv.id AS numero_venta', 'bv.id_cliente', 'bv.nombre_cliente'];
   if (existeColumnaSistemaVentas($pdo, 'balmanz_ventas', 'modo_venta')) {
     $selectCols[] = 'bv.modo_venta';
+  }
+  if (existeColumnaSistemaVentas($pdo, 'balmanz_ventas', 'codigo_vendedor_cierre')) {
+    $selectCols[] = 'bv.codigo_vendedor_cierre';
+  }
+  if (existeColumnaSistemaVentas($pdo, 'balmanz_ventas', 'id_vendedor_cierre')) {
+    $selectCols[] = 'bv.id_vendedor_cierre';
+  }
+  if (existeColumnaSistemaVentas($pdo, 'balmanz_ventas', 'vendedor_cierre')) {
+    $selectCols[] = 'bv.vendedor_cierre';
+  }
+  if (existeColumnaSistemaVentas($pdo, 'balmanz_ventas', 'nombre_cajero_cobro')) {
+    $selectCols[] = 'bv.nombre_cajero_cobro';
   }
   if (existeColumnaSistemaVentas($pdo, 'balmanz_ventas', 'id_pedido_prep')) {
     $selectCols[] = 'COALESCE(bv.id_pedido_prep, 0) AS id_pedido_prep';
@@ -175,6 +190,7 @@ function getBalmanzVentasMetaByCodigos($codigosVenta){
     $codPedido = trim((string)($row['cod_pedido'] ?? ''));
     $salida[$ventaId] = [
       'venta_id' => $ventaId,
+      'numero_venta' => (int)($row['numero_venta'] ?? 0),
       'es_balmanz' => true,
       'modo_venta' => $modoVenta,
       'nombre_cliente' => $row['nombre_cliente'] ?? '',
@@ -182,10 +198,75 @@ function getBalmanzVentasMetaByCodigos($codigosVenta){
       'id_pedido_prep' => $idPedidoPrep,
       'cod_pedido' => $codPedido,
       'es_pedido' => $idPedidoPrep > 0 || $codPedido !== '' || (bool)preg_match('/^PED[-_]/i', $ventaId),
+      'codigo_vendedor_cierre' => (string)($row['codigo_vendedor_cierre'] ?? ''),
+      'id_vendedor_cierre' => (int)($row['id_vendedor_cierre'] ?? 0),
+      'vendedor_cierre' => (string)($row['vendedor_cierre'] ?? ''),
+      'nombre_cajero_cobro' => (string)($row['nombre_cajero_cobro'] ?? ''),
     ];
   }
 
   return $salida;
+
+}
+
+function obtenerMapaVendedoresBalmanz(PDO $pdo = null){
+
+  static $mapa = null;
+  if ($mapa !== null) {
+    return $mapa;
+  }
+
+  if ($pdo === null) {
+    require __DIR__ . "/conexion.php";
+  }
+
+  $mapa = [];
+  if (!existeTablaSistemaVentas($pdo, 'balmanz_vendedores')) {
+    return $mapa;
+  }
+
+  try {
+    $stmt = $pdo->query("SELECT id_vendedor, codigo, nombre, color_hex FROM balmanz_vendedores");
+    while ($r = $stmt->fetch(PDO::FETCH_ASSOC)) {
+      $cod = trim((string)$r['codigo']);
+      $id  = (string)$r['id_vendedor'];
+      $info = [
+        'nombre' => trim((string)$r['nombre']),
+        'color' => (string)($r['color_hex'] ?? '#2563EB'),
+      ];
+      if ($cod !== '') $mapa[$cod] = $info;
+      if ($id !== '') $mapa['ID_' . $id] = $info;
+    }
+  } catch (Throwable $e) {}
+
+  return $mapa;
+
+}
+
+function resolverVendedorCajeroDisplay(array $ventaRow, array $metaBalmanz = [], array $vendedoresMap = []){
+
+  $codVend = trim((string)($metaBalmanz['codigo_vendedor_cierre'] ?? ''));
+  $idVend = (int)($metaBalmanz['id_vendedor_cierre'] ?? 0);
+  $nombreVendedor = '';
+  $nombreCajero = trim((string)($metaBalmanz['nombre_cajero_cobro'] ?? ''));
+
+  if ($codVend !== '' && isset($vendedoresMap[$codVend])) {
+    $nombreVendedor = $vendedoresMap[$codVend]['nombre'];
+  } elseif ($idVend > 0 && isset($vendedoresMap['ID_' . $idVend])) {
+    $nombreVendedor = $vendedoresMap['ID_' . $idVend]['nombre'];
+  } elseif (!empty($metaBalmanz['vendedor_cierre']) && $metaBalmanz['vendedor_cierre'] !== 'Mostrador Balmanz') {
+    $nombreVendedor = trim((string)$metaBalmanz['vendedor_cierre']);
+  } elseif (!empty($ventaRow['nombre_vendedor']) && $ventaRow['nombre_vendedor'] !== '-') {
+    $nombreVendedor = trim((string)$ventaRow['nombre_vendedor']);
+  }
+
+  return [
+    'vendedor' => $nombreVendedor,
+    'cajero'   => $nombreCajero,
+    'display'  => ($nombreVendedor !== '' && $nombreCajero !== '' && strtolower($nombreVendedor) !== strtolower($nombreCajero))
+      ? ($nombreVendedor . ' (Caja: ' . $nombreCajero . ')')
+      : ($nombreVendedor ?: ($nombreCajero ? ('Caja: ' . $nombreCajero) : 'Mostrador')),
+  ];
 
 }
 

@@ -1220,7 +1220,7 @@ body.dc-low-resource *::after {
         if (pesoPollEnCurso) return;
         pesoPollEnCurso = true;
         try {
-            const response = await fetch('api_caja.php?action=peso&_=' + Date.now(), { cache: 'no-store' });
+            const response = await fetch('api_caja.php?action=peso&no_remote_fallback=1&_=' + Date.now(), { cache: 'no-store' });
             const data = await response.json();
             if (data && data.success && data.data) {
                 const fuente = (data.data && typeof data.data === 'object') ? data.data : {};
